@@ -223,11 +223,17 @@
       display: none;
     }
 
-    /* Vertical Sliders (Pan Zoom & Eraser Size) */
-    #right-zoom-tools, #right-eraser-tools {
+    /* Vertical Zoom Slider (Pan Mode Right Rail) */
+    #right-zoom-tools {
       justify-content: center;
       flex: 1;
       gap: 8px;
+      padding: 6px 2px;
+    }
+
+    #right-eraser-tools {
+      justify-content: center;
+      gap: 6px;
       padding: 6px 2px;
     }
 
@@ -434,7 +440,7 @@
       <input type="color" id="color-picker" value="#0a84ff" title="Custom color">
     </div>
 
-    <!-- Contextual Text Box Controls (Layout Wrap Shape + Size + Move + Anchor + Edit + Color) -->
+    <!-- Contextual Text Box Controls -->
     <div id="right-text-tools" class="rail-section hidden">
       <button id="btn-text-edit" title="Edit selected text box">Edit</button>
       <button id="btn-text-inc" title="Increase text size">A+</button>
@@ -457,14 +463,12 @@
       <button id="btn-zoom-reset" title="Reset zoom to 100%">100%</button>
     </div>
 
-    <!-- Contextual Eraser Mode: Thickness Slider + Stroke/Item Mode -->
+    <!-- Contextual Eraser Mode: Plus/Minus Width Buttons + Stroke/Item Mode -->
     <div id="right-eraser-tools" class="rail-section hidden">
-      <span class="slider-ticks">Lg</span>
+      <button id="btn-eraser-inc" title="Increase eraser width">+</button>
       <span id="eraser-size-value" class="slider-val">24</span>
-      <div class="vertical-slider-wrap">
-        <input type="range" id="eraser-size-slider" class="vertical-slider" min="8" max="64" step="4" value="24" aria-label="Eraser size">
-      </div>
-      <span class="slider-ticks">Sm</span>
+      <button id="btn-eraser-dec" title="Decrease eraser width">-</button>
+      <div class="rail-divider"></div>
       <button id="btn-eraser-mode" title="Toggle Stroke erase vs Delete whole item">Stroke</button>
     </div>
 
@@ -476,7 +480,7 @@
   </div>
 
   <script>
-    const STORAGE_KEY = 'canvas_notes_autosave_v5';
+    const STORAGE_KEY = 'canvas_notes_autosave_v6';
     const canvas = document.getElementById('canvas');
     const ctx = canvas.getContext('2d');
     const textOverlay = document.getElementById('text-input-overlay');
@@ -491,7 +495,7 @@
     let zoomIndex = 3; // 100%
     let scale = ZOOM_STEPS[zoomIndex];
 
-    // Text layout wrap shapes (reshapes word flow, not decorative borders)
+    // Text layout wrap shapes
     const TEXT_WRAPS = ['flow', 'words3', 'column', 'strip'];
     const TEXT_WRAP_LABELS = { flow: 'Flow', words3: '3-Word', column: 'Col', strip: 'Strip' };
     const TEXT_COLORS = ['auto', '#0a84ff', '#ff3b30', '#34c759', '#ff9500', '#af52de'];
@@ -509,6 +513,9 @@
 
     // Eraser state
     let eraserSize = 24;
+    const MIN_ERASER_SIZE = 8;
+    const MAX_ERASER_SIZE = 64;
+    const ERASER_STEP = 4;
     let eraserDeleteWholeItem = false;
 
     // Text box editing/selection state
@@ -565,8 +572,9 @@
     }
 
     function syncEraserUI() {
-      eraserSizeSlider.value = String(eraserSize);
       eraserSizeValue.textContent = String(eraserSize);
+      btnEraserDec.disabled = eraserSize <= MIN_ERASER_SIZE;
+      btnEraserInc.disabled = eraserSize >= MAX_ERASER_SIZE;
       btnEraserMode.textContent = eraserDeleteWholeItem ? 'Item' : 'Stroke';
       btnEraserMode.classList.toggle('active', eraserDeleteWholeItem);
     }
@@ -614,7 +622,9 @@
         }
         if (typeof data.isDarkTheme === 'boolean') isDarkTheme = data.isDarkTheme;
         if (typeof data.selectedColor === 'string') selectedColor = data.selectedColor;
-        if (typeof data.eraserSize === 'number') eraserSize = data.eraserSize;
+        if (typeof data.eraserSize === 'number') {
+          eraserSize = Math.max(MIN_ERASER_SIZE, Math.min(MAX_ERASER_SIZE, data.eraserSize));
+        }
         if (typeof data.eraserDeleteWholeItem === 'boolean') eraserDeleteWholeItem = data.eraserDeleteWholeItem;
       } catch (err) {}
     }
@@ -666,25 +676,16 @@
       return colorVal === 'auto' ? getDefaultInkColor() : colorVal;
     }
 
-    // Reshapes text lines according to wrap mode: 'flow' | 'words3' | 'column' | 'strip'
     function getShapedLines(text, wrapMode) {
       const rawLines = text.split('\n');
       const mode = wrapMode || 'flow';
 
-      if (mode === 'flow') {
-        return rawLines;
-      }
-
-      if (mode === 'strip') {
-        return [rawLines.join(' ').replace(/\s+/g, ' ').trim()].filter(Boolean);
-      }
+      if (mode === 'flow') return rawLines;
+      if (mode === 'strip') return [rawLines.join(' ').replace(/\s+/g, ' ').trim()].filter(Boolean);
 
       const words = text.replace(/\n+/g, ' ').trim().split(/\s+/).filter(Boolean);
       if (words.length === 0) return [''];
-
-      if (mode === 'column') {
-        return words; // 1 word per line vertically
-      }
+      if (mode === 'column') return words;
 
       if (mode === 'words3') {
         const grouped = [];
@@ -693,7 +694,6 @@
         }
         return grouped;
       }
-
       return rawLines;
     }
 
@@ -1137,7 +1137,8 @@
     const zoomSliderValue = document.getElementById('zoom-slider-value');
     const btnZoomReset = document.getElementById('btn-zoom-reset');
 
-    const eraserSizeSlider = document.getElementById('eraser-size-slider');
+    const btnEraserInc = document.getElementById('btn-eraser-inc');
+    const btnEraserDec = document.getElementById('btn-eraser-dec');
     const eraserSizeValue = document.getElementById('eraser-size-value');
     const btnEraserMode = document.getElementById('btn-eraser-mode');
 
@@ -1201,8 +1202,14 @@
 
     btnZoomReset.addEventListener('click', () => applyZoomAtIndex(3));
 
-    eraserSizeSlider.addEventListener('input', (e) => {
-      eraserSize = Number(e.target.value);
+    btnEraserInc.addEventListener('click', () => {
+      eraserSize = Math.min(MAX_ERASER_SIZE, eraserSize + ERASER_STEP);
+      syncEraserUI();
+      persistState(false);
+    });
+
+    btnEraserDec.addEventListener('click', () => {
+      eraserSize = Math.max(MIN_ERASER_SIZE, eraserSize - ERASER_STEP);
       syncEraserUI();
       persistState(false);
     });
