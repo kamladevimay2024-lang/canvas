@@ -2,8 +2,10 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>Infinite Notes Canvas</title>
+  <link rel="manifest" href="/canvas/manifest.json">
+  <meta name="theme-color" id="theme-color-meta" content="#ffffff">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <style>
     * {
@@ -15,9 +17,11 @@
       touch-action: none;
     }
 
-    body, html {
+    html, body {
       width: 100%;
       height: 100%;
+      height: 100dvh;
+      min-height: 100dvh;
       overflow: hidden;
       background-color: #ffffff;
       font-family: system-ui, -apple-system, sans-serif;
@@ -32,13 +36,14 @@
       display: block;
       width: 100%;
       height: 100%;
+      height: 100dvh;
       cursor: crosshair;
     }
 
     /* Temporary Zoom Indicator */
     #zoom-indicator {
       position: fixed;
-      top: 18px;
+      top: calc(14px + env(safe-area-inset-top));
       left: 50%;
       transform: translateX(-50%) translateY(-6px);
       display: flex;
@@ -104,12 +109,12 @@
       position: fixed;
       display: none;
       min-width: 140px;
-      max-width: 85vw;
+      max-width: 72vw;
       min-height: 36px;
       padding: 6px 10px;
       border: 2px dashed #0a84ff;
       border-radius: 8px;
-      background: rgba(255, 255, 255, 0.9);
+      background: rgba(255, 255, 255, 0.92);
       color: #111;
       font-family: system-ui, -apple-system, sans-serif;
       font-size: 20px;
@@ -124,47 +129,63 @@
     }
 
     body.dark #text-input-overlay {
-      background: rgba(28, 28, 30, 0.9);
+      background: rgba(28, 28, 30, 0.92);
       color: #f2f2f7;
     }
 
-    /* Minimizable Toolbar */
-    #toolbar {
+    /* Split Left & Right Margin Rails */
+    .rail {
       position: fixed;
-      bottom: 14px;
-      left: 50%;
-      transform: translateX(-50%);
+      top: 50%;
+      transform: translateY(-50%);
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 8px;
-      padding: 9px 12px;
-      background: rgba(242, 242, 247, 0.94);
+      gap: 6px;
+      padding: 8px 6px;
+      max-height: calc(100dvh - 28px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+      overflow-y: auto;
+      background: rgba(242, 242, 247, 0.92);
       backdrop-filter: blur(10px);
       border: 1px solid rgba(0, 0, 0, 0.1);
       border-radius: 16px;
-      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.18);
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.16);
       z-index: 100;
-      max-width: 96vw;
-      transition: all 0.2s ease;
+      scrollbar-width: none;
     }
 
-    body.dark #toolbar {
-      background: rgba(28, 28, 30, 0.94);
+    .rail::-webkit-scrollbar {
+      display: none;
+    }
+
+    body.dark .rail {
+      background: rgba(28, 28, 30, 0.92);
       border: 1px solid rgba(255, 255, 255, 0.12);
       box-shadow: 0 4px 20px rgba(0, 0, 0, 0.45);
     }
 
-    #toolbar.collapsed {
+    #rail-left {
+      left: calc(8px + env(safe-area-inset-left));
+    }
+
+    #rail-right {
+      right: calc(8px + env(safe-area-inset-right));
+    }
+
+    .rail.collapsed {
       display: none;
     }
 
-    .toolbar-row {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: center;
-      align-items: center;
-      gap: 6px;
+    .rail-divider {
+      width: 22px;
+      height: 1px;
+      background: rgba(0, 0, 0, 0.15);
+      margin: 2px 0;
+      flex-shrink: 0;
+    }
+
+    body.dark .rail-divider {
+      background: rgba(255, 255, 255, 0.2);
     }
 
     /* Color swatches */
@@ -172,9 +193,10 @@
       width: 24px;
       height: 24px;
       border-radius: 50%;
-      border: 2px solid rgba(0, 0, 0, 0.2);
+      border: 2px solid rgba(0, 0, 0, 0.22);
       cursor: pointer;
       padding: 0;
+      flex-shrink: 0;
       transition: transform 0.12s, border-color 0.12s;
     }
 
@@ -183,7 +205,7 @@
     }
 
     .swatch.selected {
-      transform: scale(1.2);
+      transform: scale(1.18);
       border-color: #0a84ff;
       box-shadow: 0 0 0 2px rgba(10, 132, 255, 0.35);
     }
@@ -196,12 +218,13 @@
       border-radius: 50%;
       background: transparent;
       cursor: pointer;
+      flex-shrink: 0;
     }
 
     #fab-expand {
       position: fixed;
-      bottom: 18px;
-      right: 18px;
+      bottom: calc(16px + env(safe-area-inset-bottom));
+      right: calc(16px + env(safe-area-inset-right));
       width: 48px;
       height: 48px;
       border-radius: 50%;
@@ -232,12 +255,14 @@
     button {
       border: none;
       border-radius: 10px;
-      padding: 7px 10px;
-      font-size: 13px;
-      font-weight: 600;
+      padding: 7px 8px;
+      min-width: 44px;
+      font-size: 11px;
+      font-weight: 700;
       color: #1c1c1e;
       background: #e5e5ea;
       cursor: pointer;
+      flex-shrink: 0;
       transition: background 0.15s, transform 0.1s;
     }
 
@@ -264,17 +289,6 @@
       background: #30d158 !important;
       color: #111 !important;
     }
-
-    .divider {
-      width: 1px;
-      height: 20px;
-      background: rgba(0, 0, 0, 0.15);
-      margin: 0 2px;
-    }
-
-    body.dark .divider {
-      background: rgba(255, 255, 255, 0.2);
-    }
   </style>
 </head>
 <body>
@@ -293,33 +307,33 @@
 
   <button id="fab-expand" title="Open toolbar">≡</button>
 
-  <div id="toolbar">
-    <div class="toolbar-row">
-      <button id="btn-pen" class="active">Pen</button>
-      <button id="btn-text">Text</button>
-      <button id="btn-eraser">Eraser</button>
-      <button id="btn-pan">Pan</button>
-      <div class="divider"></div>
-      <button id="btn-undo">Undo</button>
-      <button id="btn-clear" class="danger">Clear</button>
-      <div class="divider"></div>
-      <button id="btn-theme">Dark</button>
-      <div class="divider"></div>
-      <button id="btn-save-png" class="save">PNG</button>
-      <button id="btn-save-pdf" class="save">PDF</button>
-      <div class="divider"></div>
-      <button id="btn-minimize" title="Minimize toolbar">×</button>
-    </div>
+  <!-- Left Margin Rail: Tools & History -->
+  <div id="rail-left" class="rail">
+    <button id="btn-pen" class="active">Pen</button>
+    <button id="btn-text">Text</button>
+    <button id="btn-eraser">Eraser</button>
+    <button id="btn-pan">Pan</button>
+    <div class="rail-divider"></div>
+    <button id="btn-undo">Undo</button>
+    <button id="btn-clear" class="danger">Clear</button>
+    <div class="rail-divider"></div>
+    <button id="btn-minimize" title="Minimize toolbar">×</button>
+  </div>
 
-    <div class="toolbar-row" id="color-row">
-      <button class="swatch selected" data-color="auto" id="swatch-auto" title="Default ink (auto black/white)" style="background:#111111;"></button>
-      <button class="swatch" data-color="#0a84ff" style="background:#0a84ff;" title="Blue"></button>
-      <button class="swatch" data-color="#ff3b30" style="background:#ff3b30;" title="Red"></button>
-      <button class="swatch" data-color="#34c759" style="background:#34c759;" title="Green"></button>
-      <button class="swatch" data-color="#ff9500" style="background:#ff9500;" title="Orange"></button>
-      <button class="swatch" data-color="#af52de" style="background:#af52de;" title="Purple"></button>
-      <input type="color" id="color-picker" value="#0a84ff" title="Custom color">
-    </div>
+  <!-- Right Margin Rail: Colors, Theme & Export -->
+  <div id="rail-right" class="rail">
+    <button class="swatch selected" data-color="auto" id="swatch-auto" title="Default ink (auto black/white)" style="background:#111111;"></button>
+    <button class="swatch" data-color="#0a84ff" style="background:#0a84ff;" title="Blue"></button>
+    <button class="swatch" data-color="#ff3b30" style="background:#ff3b30;" title="Red"></button>
+    <button class="swatch" data-color="#34c759" style="background:#34c759;" title="Green"></button>
+    <button class="swatch" data-color="#ff9500" style="background:#ff9500;" title="Orange"></button>
+    <button class="swatch" data-color="#af52de" style="background:#af52de;" title="Purple"></button>
+    <input type="color" id="color-picker" value="#0a84ff" title="Custom color">
+    <div class="rail-divider"></div>
+    <button id="btn-theme">Dark</button>
+    <div class="rail-divider"></div>
+    <button id="btn-save-png" class="save">PNG</button>
+    <button id="btn-save-pdf" class="save">PDF</button>
   </div>
 
   <script>
@@ -329,6 +343,7 @@
     const zoomIndicator = document.getElementById('zoom-indicator');
     const zoomText = document.getElementById('zoom-text');
     const zoomFill = document.getElementById('zoom-fill');
+    const themeMeta = document.getElementById('theme-color-meta');
 
     // State
     let mode = 'pen'; // 'pen' | 'text' | 'eraser' | 'pan'
@@ -363,7 +378,6 @@
       const pct = Math.round(scale * 100);
       zoomText.textContent = `${pct}%`;
 
-      // Logarithmic progress bar so 100% sits nicely in the middle-left
       const minLog = Math.log(MIN_SCALE);
       const maxLog = Math.log(MAX_SCALE);
       const progress = ((Math.log(scale) - minLog) / (maxLog - minLog)) * 100;
@@ -462,7 +476,6 @@
       ctx.restore();
     }
 
-    // Commit active text box onto canvas
     function commitTextOverlay() {
       if (!activeTextWorldPos) return;
       const text = textOverlay.value.trim();
@@ -491,7 +504,6 @@
       commitTextOverlay();
     });
 
-    // Pointer events
     canvas.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       canvas.setPointerCapture(e.pointerId);
@@ -519,8 +531,8 @@
       if (mode === 'text') {
         const pt = getWorldPoint(e.clientX, e.clientY);
         activeTextWorldPos = pt;
-        textOverlay.style.left = Math.min(window.innerWidth - 160, Math.max(8, e.clientX)) + 'px';
-        textOverlay.style.top = Math.min(window.innerHeight - 120, Math.max(8, e.clientY)) + 'px';
+        textOverlay.style.left = Math.min(window.innerWidth - 220, Math.max(64, e.clientX)) + 'px';
+        textOverlay.style.top = Math.min(window.innerHeight - 120, Math.max(16, e.clientY)) + 'px';
         textOverlay.style.color = resolveColor(selectedColor);
         textOverlay.style.height = 'auto';
         textOverlay.style.display = 'block';
@@ -615,7 +627,6 @@
     canvas.addEventListener('pointerup', endPointer);
     canvas.addEventListener('pointercancel', endPointer);
 
-    // Mouse wheel zoom for desktop
     canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
       const rect = canvas.getBoundingClientRect();
@@ -631,8 +642,9 @@
       render();
     }, { passive: false });
 
-    // Toolbar controls
-    const toolbar = document.getElementById('toolbar');
+    // Rail controls
+    const railLeft = document.getElementById('rail-left');
+    const railRight = document.getElementById('rail-right');
     const fabExpand = document.getElementById('fab-expand');
     const btnPen = document.getElementById('btn-pen');
     const btnText = document.getElementById('btn-text');
@@ -700,20 +712,22 @@
       document.body.classList.toggle('dark', isDarkTheme);
       btnTheme.textContent = isDarkTheme ? 'Light' : 'Dark';
       swatchAuto.style.background = getDefaultInkColor();
+      if (themeMeta) themeMeta.content = getBgColor();
       render();
     });
 
     btnMinimize.addEventListener('click', () => {
-      toolbar.classList.add('collapsed');
+      railLeft.classList.add('collapsed');
+      railRight.classList.add('collapsed');
       fabExpand.classList.add('visible');
     });
 
     fabExpand.addEventListener('click', () => {
-      toolbar.classList.remove('collapsed');
+      railLeft.classList.remove('collapsed');
+      railRight.classList.remove('collapsed');
       fabExpand.classList.remove('visible');
     });
 
-    // High-resolution export canvas (3x scale for sharp PNG & PDF)
     function createExportCanvas() {
       if (activeTextWorldPos) commitTextOverlay();
 
@@ -802,6 +816,10 @@
       pdf.addImage(imgData, 'PNG', 0, 0, w, h, undefined, 'NONE');
       pdf.save(`note-${Date.now()}.pdf`);
     });
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/canvas/sw.js').catch(() => {});
+    }
 
     resizeCanvas();
   </script>
