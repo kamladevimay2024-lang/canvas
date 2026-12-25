@@ -104,6 +104,27 @@
       opacity: 0.65;
     }
 
+    /* Auto-save Toast */
+    #save-toast {
+      position: fixed;
+      top: calc(14px + env(safe-area-inset-top));
+      right: calc(14px + env(safe-area-inset-right));
+      padding: 6px 10px;
+      border-radius: 10px;
+      font-size: 11px;
+      font-weight: 700;
+      background: rgba(28, 28, 30, 0.78);
+      color: #f2f2f7;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.25s ease;
+      z-index: 190;
+    }
+
+    #save-toast.show {
+      opacity: 1;
+    }
+
     /* Inline floating text input for keyboard/voice typing */
     #text-input-overlay {
       position: fixed;
@@ -141,9 +162,9 @@
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 6px;
-      padding: 8px 6px;
-      max-height: calc(100dvh - 28px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+      gap: 5px;
+      padding: 7px 5px;
+      max-height: calc(100dvh - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
       overflow-y: auto;
       background: rgba(242, 242, 247, 0.92);
       backdrop-filter: blur(10px);
@@ -165,11 +186,11 @@
     }
 
     #rail-left {
-      left: calc(8px + env(safe-area-inset-left));
+      left: calc(6px + env(safe-area-inset-left));
     }
 
     #rail-right {
-      right: calc(8px + env(safe-area-inset-right));
+      right: calc(6px + env(safe-area-inset-right));
     }
 
     .rail.collapsed {
@@ -180,7 +201,7 @@
       width: 22px;
       height: 1px;
       background: rgba(0, 0, 0, 0.15);
-      margin: 2px 0;
+      margin: 1px 0;
       flex-shrink: 0;
     }
 
@@ -190,8 +211,9 @@
 
     /* Color swatches */
     .swatch {
-      width: 24px;
-      height: 24px;
+      width: 22px;
+      height: 22px;
+      min-width: 22px;
       border-radius: 50%;
       border: 2px solid rgba(0, 0, 0, 0.22);
       cursor: pointer;
@@ -205,14 +227,14 @@
     }
 
     .swatch.selected {
-      transform: scale(1.18);
+      transform: scale(1.16);
       border-color: #0a84ff;
       box-shadow: 0 0 0 2px rgba(10, 132, 255, 0.35);
     }
 
     #color-picker {
-      width: 26px;
-      height: 26px;
+      width: 24px;
+      height: 24px;
       border: none;
       padding: 0;
       border-radius: 50%;
@@ -255,7 +277,7 @@
     button {
       border: none;
       border-radius: 10px;
-      padding: 7px 8px;
+      padding: 6px 7px;
       min-width: 44px;
       font-size: 11px;
       font-weight: 700;
@@ -295,6 +317,8 @@
 
   <canvas id="canvas"></canvas>
 
+  <div id="save-toast">Saved</div>
+
   <div id="zoom-indicator">
     <span id="zoom-text">100%</span>
     <div class="zoom-track">
@@ -307,7 +331,7 @@
 
   <button id="fab-expand" title="Open toolbar">≡</button>
 
-  <!-- Left Margin Rail: Tools & History -->
+  <!-- Left Margin Rail: Tools, History & Theme -->
   <div id="rail-left" class="rail">
     <button id="btn-pen" class="active">Pen</button>
     <button id="btn-text">Text</button>
@@ -317,10 +341,11 @@
     <button id="btn-undo">Undo</button>
     <button id="btn-clear" class="danger">Clear</button>
     <div class="rail-divider"></div>
+    <button id="btn-theme">Dark</button>
     <button id="btn-minimize" title="Minimize toolbar">×</button>
   </div>
 
-  <!-- Right Margin Rail: Colors, Theme & Export -->
+  <!-- Right Margin Rail: Colors & Export -->
   <div id="rail-right" class="rail">
     <button class="swatch selected" data-color="auto" id="swatch-auto" title="Default ink (auto black/white)" style="background:#111111;"></button>
     <button class="swatch" data-color="#0a84ff" style="background:#0a84ff;" title="Blue"></button>
@@ -330,25 +355,25 @@
     <button class="swatch" data-color="#af52de" style="background:#af52de;" title="Purple"></button>
     <input type="color" id="color-picker" value="#0a84ff" title="Custom color">
     <div class="rail-divider"></div>
-    <button id="btn-theme">Dark</button>
-    <div class="rail-divider"></div>
     <button id="btn-save-png" class="save">PNG</button>
     <button id="btn-save-pdf" class="save">PDF</button>
   </div>
 
   <script>
+    const STORAGE_KEY = 'canvas_notes_autosave_v1';
     const canvas = document.getElementById('canvas');
     const ctx = canvas.getContext('2d');
     const textOverlay = document.getElementById('text-input-overlay');
     const zoomIndicator = document.getElementById('zoom-indicator');
     const zoomText = document.getElementById('zoom-text');
     const zoomFill = document.getElementById('zoom-fill');
+    const saveToast = document.getElementById('save-toast');
     const themeMeta = document.getElementById('theme-color-meta');
 
     // State
-    let mode = 'pen'; // 'pen' | 'text' | 'eraser' | 'pan'
+    let mode = 'pen';
     let isDarkTheme = false;
-    let selectedColor = 'auto'; // 'auto' | hex string
+    let selectedColor = 'auto';
     let items = [];
     let currentStroke = null;
     let isDrawing = false;
@@ -358,12 +383,14 @@
     // Text placement state
     let activeTextWorldPos = null;
 
-    // Camera state (true 2-axis pan + zoom)
+    // Camera state
     let offset = { x: 0, y: 0 };
     let scale = 1;
     const MIN_SCALE = 0.2;
     const MAX_SCALE = 8;
     let zoomHideTimer = null;
+    let saveTimer = null;
+    let toastTimer = null;
 
     // Two-finger pan & pinch-zoom tracking
     const activePointers = new Map();
@@ -371,8 +398,66 @@
     let lastGestureCenter = null;
     let lastGestureDist = 0;
 
-    // Export resolution multiplier for crisp PNG/PDF
     const EXPORT_SCALE = 3;
+
+    function showToast(msg = 'Saved') {
+      saveToast.textContent = msg;
+      saveToast.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => saveToast.classList.remove('show'), 900);
+    }
+
+    function persistState(showIndicator = false) {
+      try {
+        const payload = JSON.stringify({
+          items,
+          offset,
+          scale,
+          isDarkTheme,
+          selectedColor,
+          savedAt: Date.now()
+        });
+        localStorage.setItem(STORAGE_KEY, payload);
+        if (showIndicator) showToast('Auto-saved');
+      } catch (err) {
+        // Ignore quota errors on very large drawings
+      }
+    }
+
+    function scheduleSave() {
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(() => persistState(false), 250);
+    }
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return;
+        const data = JSON.parse(raw);
+        if (Array.isArray(data.items)) items = data.items;
+        if (data.offset && typeof data.offset.x === 'number' && typeof data.offset.y === 'number') {
+          offset = data.offset;
+        }
+        if (typeof data.scale === 'number' && data.scale >= MIN_SCALE && data.scale <= MAX_SCALE) {
+          scale = data.scale;
+        }
+        if (typeof data.isDarkTheme === 'boolean') {
+          isDarkTheme = data.isDarkTheme;
+        }
+        if (typeof data.selectedColor === 'string') {
+          selectedColor = data.selectedColor;
+        }
+      } catch (err) {
+        // Ignore malformed saved state
+      }
+    }
+
+    function applyThemeUI() {
+      document.body.classList.toggle('dark', isDarkTheme);
+      btnTheme.textContent = isDarkTheme ? 'Light' : 'Dark';
+      swatchAuto.style.background = getDefaultInkColor();
+      if (themeMeta) themeMeta.content = getBgColor();
+    }
 
     function showZoomIndicator() {
       const pct = Math.round(scale * 100);
@@ -402,7 +487,6 @@
       return colorVal === 'auto' ? getDefaultInkColor() : colorVal;
     }
 
-    // High-DPI canvas sizing
     function resizeCanvas() {
       const dpr = window.devicePixelRatio || 1;
       const rect = canvas.getBoundingClientRect();
@@ -489,6 +573,7 @@
           fontSize: 20 / scale
         });
         render();
+        persistState(true);
       }
       textOverlay.value = '';
       textOverlay.style.display = 'none';
@@ -569,10 +654,8 @@
         const rect = canvas.getBoundingClientRect();
         const { center, dist } = getTwoFingerMetrics();
 
-        const dx = center.x - lastGestureCenter.x;
-        const dy = center.y - lastGestureCenter.y;
-        offset.x += dx;
-        offset.y += dy;
+        offset.x += center.x - lastGestureCenter.x;
+        offset.y += center.y - lastGestureCenter.y;
 
         if (lastGestureDist > 0 && dist > 0) {
           const zoomFactor = dist / lastGestureDist;
@@ -593,6 +676,7 @@
         lastGestureCenter = center;
         lastGestureDist = dist;
         render();
+        scheduleSave();
         return;
       }
 
@@ -601,6 +685,7 @@
         offset.x = e.clientX - panStart.x;
         offset.y = e.clientY - panStart.y;
         render();
+        scheduleSave();
         return;
       }
 
@@ -611,6 +696,7 @@
     });
 
     function endPointer(e) {
+      const wasDrawing = isDrawing;
       activePointers.delete(e.pointerId);
       if (activePointers.size < 2) {
         isTwoFingerGesture = false;
@@ -621,6 +707,7 @@
         isDrawing = false;
         isPanning = false;
         currentStroke = null;
+        if (wasDrawing) persistState(false);
       }
     }
 
@@ -640,6 +727,7 @@
       scale = newScale;
       showZoomIndicator();
       render();
+      scheduleSave();
     }, { passive: false });
 
     // Rail controls
@@ -660,6 +748,18 @@
     const swatches = document.querySelectorAll('.swatch');
     const colorPicker = document.getElementById('color-picker');
 
+    function syncSwatchSelection() {
+      let matched = false;
+      swatches.forEach((s) => {
+        const isMatch = s.dataset.color === selectedColor;
+        s.classList.toggle('selected', isMatch);
+        if (isMatch) matched = true;
+      });
+      if (!matched && selectedColor !== 'auto') {
+        colorPicker.value = selectedColor;
+      }
+    }
+
     function setMode(newMode) {
       if (activeTextWorldPos) commitTextOverlay();
       mode = newMode;
@@ -677,16 +777,17 @@
 
     swatches.forEach((swatch) => {
       swatch.addEventListener('click', () => {
-        swatches.forEach(s => s.classList.remove('selected'));
-        swatch.classList.add('selected');
         selectedColor = swatch.dataset.color;
+        syncSwatchSelection();
+        persistState(false);
         if (mode === 'eraser' || mode === 'pan') setMode('pen');
       });
     });
 
     colorPicker.addEventListener('input', (e) => {
-      swatches.forEach(s => s.classList.remove('selected'));
       selectedColor = e.target.value;
+      syncSwatchSelection();
+      persistState(false);
       if (mode === 'eraser' || mode === 'pan') setMode('pen');
     });
 
@@ -694,6 +795,7 @@
       if (items.length > 0) {
         items.pop();
         render();
+        persistState(false);
       }
     });
 
@@ -704,16 +806,15 @@
         offset = { x: 0, y: 0 };
         scale = 1;
         render();
+        persistState(true);
       }
     });
 
     btnTheme.addEventListener('click', () => {
       isDarkTheme = !isDarkTheme;
-      document.body.classList.toggle('dark', isDarkTheme);
-      btnTheme.textContent = isDarkTheme ? 'Light' : 'Dark';
-      swatchAuto.style.background = getDefaultInkColor();
-      if (themeMeta) themeMeta.content = getBgColor();
+      applyThemeUI();
       render();
+      persistState(false);
     });
 
     btnMinimize.addEventListener('click', () => {
@@ -817,10 +918,34 @@
       pdf.save(`note-${Date.now()}.pdf`);
     });
 
+    // Save on backgrounding, tab hide, or reload
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        if (activeTextWorldPos) commitTextOverlay();
+        persistState(false);
+      }
+    });
+    window.addEventListener('pagehide', () => persistState(false));
+    window.addEventListener('beforeunload', () => persistState(false));
+
+    // Back-press guard for accidental Android back gestures
+    history.pushState({ canvasGuard: true }, '');
+    window.addEventListener('popstate', () => {
+      persistState(false);
+      if (items.length === 0 || confirm('Leave canvas? Your work is auto-saved locally.')) {
+        history.back();
+      } else {
+        history.pushState({ canvasGuard: true }, '');
+      }
+    });
+
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('/canvas/sw.js').catch(() => {});
     }
 
+    loadState();
+    applyThemeUI();
+    syncSwatchSelection();
     resizeCanvas();
   </script>
 </body>
