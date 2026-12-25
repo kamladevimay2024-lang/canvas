@@ -157,7 +157,7 @@
       color: #f2f2f7;
     }
 
-    /* Split Left & Right Margin Rails (scrollable vertically on tilted/short screens) */
+    /* Split Left & Right Margin Rails */
     .rail {
       position: fixed;
       top: calc(10px + env(safe-area-inset-top));
@@ -219,6 +219,51 @@
 
     .rail-section.hidden {
       display: none;
+    }
+
+    /* Vertical Zoom Slider (Pan Mode Right Rail) */
+    #right-zoom-tools {
+      justify-content: center;
+      flex: 1;
+      gap: 10px;
+      padding: 6px 2px;
+    }
+
+    .zoom-label-val {
+      font-size: 11px;
+      font-weight: 800;
+      color: #0a84ff;
+    }
+
+    .zoom-slider-wrap {
+      position: relative;
+      width: 38px;
+      flex: 1;
+      min-height: 150px;
+      max-height: 320px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    #zoom-slider {
+      writing-mode: vertical-lr;
+      direction: rtl;
+      appearance: none;
+      -webkit-appearance: slider-vertical;
+      width: 28px;
+      height: 100%;
+      background: transparent;
+      cursor: pointer;
+      touch-action: none;
+    }
+
+    .zoom-ticks {
+      font-size: 9px;
+      font-weight: 600;
+      opacity: 0.65;
+      line-height: 1.3;
+      text-align: center;
     }
 
     .rail-divider {
@@ -374,7 +419,7 @@
     <button id="btn-minimize" title="Minimize toolbar">×</button>
   </div>
 
-  <!-- Right Margin Rail: Contextual (Colors in Pen mode, Text Box Controls in Text mode) -->
+  <!-- Right Margin Rail: Contextual (Colors, Text Box Tools, or Zoom Slider in Pan mode) -->
   <div id="rail-right" class="rail">
     <!-- Pen / Default Color Section -->
     <div id="right-colors" class="rail-section">
@@ -398,13 +443,26 @@
       <button id="btn-text-color" title="Cycle text color" style="min-width: 44px;">Color</button>
     </div>
 
-    <div class="rail-divider"></div>
-    <button id="btn-save-png" class="save">PNG</button>
-    <button id="btn-save-pdf" class="save">PDF</button>
+    <!-- Contextual Pan Mode: Zoom Slider Only -->
+    <div id="right-zoom-tools" class="rail-section hidden">
+      <span class="zoom-ticks">400%</span>
+      <span id="zoom-slider-value" class="zoom-label-val">100%</span>
+      <div class="zoom-slider-wrap">
+        <input type="range" id="zoom-slider" min="0" max="5" step="1" value="3" aria-label="Zoom level">
+      </div>
+      <span class="zoom-ticks">25%</span>
+      <button id="btn-zoom-reset" title="Reset zoom to 100%">100%</button>
+    </div>
+
+    <div id="right-export-section" class="rail-section">
+      <div class="rail-divider"></div>
+      <button id="btn-save-png" class="save">PNG</button>
+      <button id="btn-save-pdf" class="save">PDF</button>
+    </div>
   </div>
 
   <script>
-    const STORAGE_KEY = 'canvas_notes_autosave_v3';
+    const STORAGE_KEY = 'canvas_notes_autosave_v4';
     const canvas = document.getElementById('canvas');
     const ctx = canvas.getContext('2d');
     const textOverlay = document.getElementById('text-input-overlay');
@@ -479,6 +537,12 @@
       btnRedo.disabled = redoStack.length === 0;
     }
 
+    function syncZoomSliderUI() {
+      const pct = Math.round(ZOOM_STEPS[zoomIndex] * 100);
+      zoomSlider.value = String(zoomIndex);
+      zoomSliderValue.textContent = `${pct}%`;
+    }
+
     function pushItem(item) {
       items.push(item);
       redoStack = [];
@@ -528,15 +592,19 @@
       if (clamped === zoomIndex) return;
 
       const rect = canvas.getBoundingClientRect();
+      const fx = typeof focalClientX === 'number' ? focalClientX : rect.left + rect.width / 2;
+      const fy = typeof focalClientY === 'number' ? focalClientY : rect.top + rect.height / 2;
+
       const newScale = ZOOM_STEPS[clamped];
-      const cx = focalClientX - rect.left;
-      const cy = focalClientY - rect.top;
+      const cx = fx - rect.left;
+      const cy = fy - rect.top;
 
       offset.x = cx - ((cx - offset.x) * (newScale / scale));
       offset.y = cy - ((cy - offset.y) * (newScale / scale));
       zoomIndex = clamped;
       scale = newScale;
 
+      syncZoomSliderUI();
       showZoomIndicator();
       render();
       scheduleSave();
@@ -921,6 +989,8 @@
     const railRight = document.getElementById('rail-right');
     const rightColors = document.getElementById('right-colors');
     const rightTextTools = document.getElementById('right-text-tools');
+    const rightZoomTools = document.getElementById('right-zoom-tools');
+    const rightExportSection = document.getElementById('right-export-section');
     const fabExpand = document.getElementById('fab-expand');
 
     const btnPen = document.getElementById('btn-pen');
@@ -941,6 +1011,10 @@
     const btnTextAnchor = document.getElementById('btn-text-anchor');
     const btnTextShape = document.getElementById('btn-text-shape');
     const btnTextColor = document.getElementById('btn-text-color');
+
+    const zoomSlider = document.getElementById('zoom-slider');
+    const zoomSliderValue = document.getElementById('zoom-slider-value');
+    const btnZoomReset = document.getElementById('btn-zoom-reset');
 
     const swatchAuto = document.getElementById('swatch-auto');
     const swatches = document.querySelectorAll('.swatch');
@@ -973,12 +1047,18 @@
       btnEraser.classList.toggle('active', mode === 'eraser');
       btnPan.classList.toggle('active', mode === 'pan');
 
+      const isPanMode = mode === 'pan';
       const isTextMode = mode === 'text';
-      rightColors.classList.toggle('hidden', isTextMode);
-      rightTextTools.classList.toggle('hidden', !isTextMode);
+
+      rightZoomTools.classList.toggle('hidden', !isPanMode);
+      rightColors.classList.toggle('hidden', isPanMode || isTextMode);
+      rightTextTools.classList.toggle('hidden', isPanMode || !isTextMode);
+      rightExportSection.classList.toggle('hidden', isPanMode);
+
+      if (isPanMode) syncZoomSliderUI();
       if (isTextMode) syncTextToolsUI();
 
-      canvas.style.cursor = mode === 'pan' ? 'grab' : (isTextMode ? (isTextMoveMode ? 'move' : 'text') : 'crosshair');
+      canvas.style.cursor = isPanMode ? 'grab' : (isTextMode ? (isTextMoveMode ? 'move' : 'text') : 'crosshair');
       render();
     }
 
@@ -986,6 +1066,15 @@
     btnText.addEventListener('click', () => setMode('text'));
     btnEraser.addEventListener('click', () => setMode('eraser'));
     btnPan.addEventListener('click', () => setMode('pan'));
+
+    zoomSlider.addEventListener('input', (e) => {
+      const targetIdx = Number(e.target.value);
+      applyZoomAtIndex(targetIdx);
+    });
+
+    btnZoomReset.addEventListener('click', () => {
+      applyZoomAtIndex(3);
+    });
 
     btnTextInc.addEventListener('click', () => {
       const item = getSelectedTextItem();
@@ -1100,6 +1189,7 @@
         offset = { x: 0, y: 0 };
         zoomIndex = 3;
         scale = ZOOM_STEPS[zoomIndex];
+        syncZoomSliderUI();
         updateHistoryButtons();
         syncTextToolsUI();
         render();
@@ -1239,6 +1329,7 @@
     applyThemeUI();
     syncSwatchSelection();
     syncTextToolsUI();
+    syncZoomSliderUI();
     updateHistoryButtons();
     resizeCanvas();
   </script>
