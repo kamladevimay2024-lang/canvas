@@ -35,17 +35,45 @@
       cursor: crosshair;
     }
 
+    /* Inline floating text input for keyboard/voice typing */
+    #text-input-overlay {
+      position: fixed;
+      display: none;
+      min-width: 140px;
+      max-width: 85vw;
+      min-height: 36px;
+      padding: 6px 10px;
+      border: 2px dashed #0a84ff;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.9);
+      color: #111;
+      font-family: system-ui, -apple-system, sans-serif;
+      font-size: 20px;
+      line-height: 1.3;
+      outline: none;
+      resize: none;
+      z-index: 150;
+      -webkit-user-select: text;
+      user-select: text;
+      touch-action: auto;
+      overflow: hidden;
+    }
+
+    body.dark #text-input-overlay {
+      background: rgba(28, 28, 30, 0.9);
+      color: #f2f2f7;
+    }
+
     /* Minimizable Toolbar */
     #toolbar {
       position: fixed;
-      bottom: 16px;
+      bottom: 14px;
       left: 50%;
       transform: translateX(-50%);
       display: flex;
-      flex-wrap: wrap;
-      justify-content: center;
+      flex-direction: column;
       align-items: center;
-      gap: 7px;
+      gap: 8px;
       padding: 9px 12px;
       background: rgba(242, 242, 247, 0.94);
       backdrop-filter: blur(10px);
@@ -65,6 +93,45 @@
 
     #toolbar.collapsed {
       display: none;
+    }
+
+    .toolbar-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      align-items: center;
+      gap: 6px;
+    }
+
+    /* Color swatches */
+    .swatch {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      border: 2px solid rgba(0, 0, 0, 0.2);
+      cursor: pointer;
+      padding: 0;
+      transition: transform 0.12s, border-color 0.12s;
+    }
+
+    body.dark .swatch {
+      border-color: rgba(255, 255, 255, 0.28);
+    }
+
+    .swatch.selected {
+      transform: scale(1.2);
+      border-color: #0a84ff;
+      box-shadow: 0 0 0 2px rgba(10, 132, 255, 0.35);
+    }
+
+    #color-picker {
+      width: 26px;
+      height: 26px;
+      border: none;
+      padding: 0;
+      border-radius: 50%;
+      background: transparent;
+      cursor: pointer;
     }
 
     #fab-expand {
@@ -101,7 +168,7 @@
     button {
       border: none;
       border-radius: 10px;
-      padding: 8px 11px;
+      padding: 7px 10px;
       font-size: 13px;
       font-weight: 600;
       color: #1c1c1e;
@@ -136,7 +203,7 @@
 
     .divider {
       width: 1px;
-      height: 22px;
+      height: 20px;
       background: rgba(0, 0, 0, 0.15);
       margin: 0 2px;
     }
@@ -149,37 +216,57 @@
 <body>
 
   <canvas id="canvas"></canvas>
+  <textarea id="text-input-overlay" rows="1" placeholder="Type here..."></textarea>
 
   <button id="fab-expand" title="Open toolbar">≡</button>
 
   <div id="toolbar">
-    <button id="btn-pen" class="active">Pen</button>
-    <button id="btn-eraser">Eraser</button>
-    <button id="btn-pan">Pan</button>
-    <div class="divider"></div>
-    <button id="btn-undo">Undo</button>
-    <button id="btn-clear" class="danger">Clear</button>
-    <div class="divider"></div>
-    <button id="btn-theme">Dark</button>
-    <div class="divider"></div>
-    <button id="btn-save-png" class="save">PNG</button>
-    <button id="btn-save-pdf" class="save">PDF</button>
-    <div class="divider"></div>
-    <button id="btn-minimize" title="Minimize toolbar">×</button>
+    <div class="toolbar-row">
+      <button id="btn-pen" class="active">Pen</button>
+      <button id="btn-text">Text</button>
+      <button id="btn-eraser">Eraser</button>
+      <button id="btn-pan">Pan</button>
+      <div class="divider"></div>
+      <button id="btn-undo">Undo</button>
+      <button id="btn-clear" class="danger">Clear</button>
+      <div class="divider"></div>
+      <button id="btn-theme">Dark</button>
+      <div class="divider"></div>
+      <button id="btn-save-png" class="save">PNG</button>
+      <button id="btn-save-pdf" class="save">PDF</button>
+      <div class="divider"></div>
+      <button id="btn-minimize" title="Minimize toolbar">×</button>
+    </div>
+
+    <div class="toolbar-row" id="color-row">
+      <button class="swatch selected" data-color="auto" id="swatch-auto" title="Default ink (auto black/white)" style="background:#111111;"></button>
+      <button class="swatch" data-color="#0a84ff" style="background:#0a84ff;" title="Blue"></button>
+      <button class="swatch" data-color="#ff3b30" style="background:#ff3b30;" title="Red"></button>
+      <button class="swatch" data-color="#34c759" style="background:#34c759;" title="Green"></button>
+      <button class="swatch" data-color="#ff9500" style="background:#ff9500;" title="Orange"></button>
+      <button class="swatch" data-color="#af52de" style="background:#af52de;" title="Purple"></button>
+      <input type="color" id="color-picker" value="#0a84ff" title="Custom color">
+    </div>
   </div>
 
   <script>
     const canvas = document.getElementById('canvas');
     const ctx = canvas.getContext('2d');
+    const textOverlay = document.getElementById('text-input-overlay');
 
     // State
-    let mode = 'pen'; // 'pen' | 'eraser' | 'pan'
+    let mode = 'pen'; // 'pen' | 'text' | 'eraser' | 'pan'
     let isDarkTheme = false;
-    let strokes = []; // Each stroke: { points: [{x, y}], width, isEraser }
+    let selectedColor = 'auto'; // 'auto' | hex string
+    // Unified items array so Undo works seamlessly for strokes, erases, and text
+    let items = [];
     let currentStroke = null;
     let isDrawing = false;
     let isPanning = false;
     let panStart = { x: 0, y: 0 };
+
+    // Text placement state
+    let activeTextWorldPos = null;
 
     // Camera state (true 2-axis pan + zoom)
     let offset = { x: 0, y: 0 };
@@ -200,8 +287,12 @@
       return isDarkTheme ? '#141416' : '#ffffff';
     }
 
-    function getInkColor() {
+    function getDefaultInkColor() {
       return isDarkTheme ? '#f2f2f7' : '#111111';
+    }
+
+    function resolveColor(colorVal) {
+      return colorVal === 'auto' ? getDefaultInkColor() : colorVal;
     }
 
     // High-DPI canvas sizing
@@ -216,7 +307,6 @@
 
     window.addEventListener('resize', resizeCanvas);
 
-    // Convert screen coordinates to world coordinates (accounts for both pan & zoom)
     function getWorldPoint(clientX, clientY) {
       const rect = canvas.getBoundingClientRect();
       return {
@@ -238,47 +328,91 @@
       };
     }
 
-    function drawStrokesOnContext(targetCtx, bgColor, inkColor) {
+    function drawItemsOnContext(targetCtx, bgColor) {
       targetCtx.lineCap = 'round';
       targetCtx.lineJoin = 'round';
+      targetCtx.textBaseline = 'top';
 
-      for (const stroke of strokes) {
-        if (stroke.points.length < 2) continue;
-        targetCtx.beginPath();
-        targetCtx.strokeStyle = stroke.isEraser ? bgColor : inkColor;
-        targetCtx.lineWidth = stroke.width;
-        targetCtx.moveTo(stroke.points[0].x, stroke.points[0].y);
-        for (let i = 1; i < stroke.points.length; i++) {
-          targetCtx.lineTo(stroke.points[i].x, stroke.points[i].y);
+      for (const item of items) {
+        if (item.type === 'stroke') {
+          if (item.points.length < 2) continue;
+          targetCtx.beginPath();
+          targetCtx.strokeStyle = item.isEraser ? bgColor : resolveColor(item.color);
+          targetCtx.lineWidth = item.width;
+          targetCtx.moveTo(item.points[0].x, item.points[0].y);
+          for (let i = 1; i < item.points.length; i++) {
+            targetCtx.lineTo(item.points[i].x, item.points[i].y);
+          }
+          targetCtx.stroke();
+        } else if (item.type === 'text') {
+          targetCtx.fillStyle = resolveColor(item.color);
+          targetCtx.font = `${item.fontSize}px system-ui, -apple-system, sans-serif`;
+          const lines = item.text.split('\n');
+          const lineHeight = item.fontSize * 1.3;
+          lines.forEach((line, idx) => {
+            targetCtx.fillText(line, item.x, item.y + idx * lineHeight);
+          });
         }
-        targetCtx.stroke();
       }
     }
 
     function render() {
       const rect = canvas.getBoundingClientRect();
       const bg = getBgColor();
-      const ink = getInkColor();
 
       ctx.save();
       ctx.fillStyle = bg;
       ctx.fillRect(0, 0, rect.width, rect.height);
       ctx.translate(offset.x, offset.y);
       ctx.scale(scale, scale);
-      drawStrokesOnContext(ctx, bg, ink);
+      drawItemsOnContext(ctx, bg);
       ctx.restore();
     }
 
-    // Pointer events (1-finger draw/pan + 2-finger simultaneous pan & pinch-zoom)
+    // Commit active text box onto canvas
+    function commitTextOverlay() {
+      if (!activeTextWorldPos) return;
+      const text = textOverlay.value.trim();
+      if (text.length > 0) {
+        items.push({
+          type: 'text',
+          x: activeTextWorldPos.x,
+          y: activeTextWorldPos.y,
+          text: textOverlay.value,
+          color: selectedColor,
+          fontSize: 20 / scale
+        });
+        render();
+      }
+      textOverlay.value = '';
+      textOverlay.style.display = 'none';
+      activeTextWorldPos = null;
+    }
+
+    // Auto-grow textarea height as user types
+    textOverlay.addEventListener('input', () => {
+      textOverlay.style.height = 'auto';
+      textOverlay.style.height = textOverlay.scrollHeight + 'px';
+    });
+
+    textOverlay.addEventListener('blur', () => {
+      commitTextOverlay();
+    });
+
+    // Pointer events
     canvas.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       canvas.setPointerCapture(e.pointerId);
       activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
+      // Commit any open text box if user taps canvas
+      if (activeTextWorldPos) {
+        commitTextOverlay();
+      }
+
       if (activePointers.size >= 2) {
-        // Cancel accidental dot/line from the first finger
         if (isDrawing && currentStroke) {
-          strokes.pop();
+          items.pop();
           currentStroke = null;
           isDrawing = false;
         }
@@ -291,6 +425,18 @@
         return;
       }
 
+      if (mode === 'text') {
+        const pt = getWorldPoint(e.clientX, e.clientY);
+        activeTextWorldPos = pt;
+        textOverlay.style.left = Math.min(window.innerWidth - 160, Math.max(8, e.clientX)) + 'px';
+        textOverlay.style.top = Math.min(window.innerHeight - 120, Math.max(8, e.clientY)) + 'px';
+        textOverlay.style.color = resolveColor(selectedColor);
+        textOverlay.style.height = 'auto';
+        textOverlay.style.display = 'block';
+        setTimeout(() => textOverlay.focus(), 10);
+        return;
+      }
+
       if (mode === 'pan') {
         isPanning = true;
         panStart = { x: e.clientX - offset.x, y: e.clientY - offset.y };
@@ -300,11 +446,13 @@
       isDrawing = true;
       const pt = getWorldPoint(e.clientX, e.clientY);
       currentStroke = {
+        type: 'stroke',
         points: [pt],
+        color: selectedColor,
         width: (mode === 'eraser' ? 24 : 3) / scale,
         isEraser: mode === 'eraser'
       };
-      strokes.push(currentStroke);
+      items.push(currentStroke);
       render();
     });
 
@@ -318,13 +466,11 @@
         const rect = canvas.getBoundingClientRect();
         const { center, dist } = getTwoFingerMetrics();
 
-        // 1. Pan by midpoint movement
         const dx = center.x - lastGestureCenter.x;
         const dy = center.y - lastGestureCenter.y;
         offset.x += dx;
         offset.y += dy;
 
-        // 2. Pinch-to-zoom anchored to the new midpoint
         if (lastGestureDist > 0 && dist > 0) {
           const zoomFactor = dist / lastGestureDist;
           const newScale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale * zoomFactor));
@@ -373,7 +519,7 @@
     canvas.addEventListener('pointerup', endPointer);
     canvas.addEventListener('pointercancel', endPointer);
 
-    // Optional: mouse wheel zoom for desktop testing
+    // Mouse wheel zoom for desktop
     canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
       const rect = canvas.getBoundingClientRect();
@@ -392,6 +538,7 @@
     const toolbar = document.getElementById('toolbar');
     const fabExpand = document.getElementById('fab-expand');
     const btnPen = document.getElementById('btn-pen');
+    const btnText = document.getElementById('btn-text');
     const btnEraser = document.getElementById('btn-eraser');
     const btnPan = document.getElementById('btn-pan');
     const btnUndo = document.getElementById('btn-undo');
@@ -400,30 +547,52 @@
     const btnSavePng = document.getElementById('btn-save-png');
     const btnSavePdf = document.getElementById('btn-save-pdf');
     const btnMinimize = document.getElementById('btn-minimize');
+    const swatchAuto = document.getElementById('swatch-auto');
+    const swatches = document.querySelectorAll('.swatch');
+    const colorPicker = document.getElementById('color-picker');
 
     function setMode(newMode) {
+      if (activeTextWorldPos) commitTextOverlay();
       mode = newMode;
       btnPen.classList.toggle('active', mode === 'pen');
+      btnText.classList.toggle('active', mode === 'text');
       btnEraser.classList.toggle('active', mode === 'eraser');
       btnPan.classList.toggle('active', mode === 'pan');
-      canvas.style.cursor = mode === 'pan' ? 'grab' : 'crosshair';
+      canvas.style.cursor = mode === 'pan' ? 'grab' : (mode === 'text' ? 'text' : 'crosshair');
     }
 
     btnPen.addEventListener('click', () => setMode('pen'));
+    btnText.addEventListener('click', () => setMode('text'));
     btnEraser.addEventListener('click', () => setMode('eraser'));
     btnPan.addEventListener('click', () => setMode('pan'));
 
+    // Color swatch selection
+    swatches.forEach((swatch) => {
+      swatch.addEventListener('click', () => {
+        swatches.forEach(s => s.classList.remove('selected'));
+        swatch.classList.add('selected');
+        selectedColor = swatch.dataset.color;
+        if (mode === 'eraser' || mode === 'pan') setMode('pen');
+      });
+    });
+
+    colorPicker.addEventListener('input', (e) => {
+      swatches.forEach(s => s.classList.remove('selected'));
+      selectedColor = e.target.value;
+      if (mode === 'eraser' || mode === 'pan') setMode('pen');
+    });
+
     btnUndo.addEventListener('click', () => {
-      if (strokes.length > 0) {
-        strokes.pop();
+      if (items.length > 0) {
+        items.pop();
         render();
       }
     });
 
     btnClear.addEventListener('click', () => {
-      if (strokes.length === 0) return;
+      if (items.length === 0) return;
       if (confirm('Clear the entire canvas?')) {
-        strokes = [];
+        items = [];
         offset = { x: 0, y: 0 };
         scale = 1;
         render();
@@ -434,6 +603,7 @@
       isDarkTheme = !isDarkTheme;
       document.body.classList.toggle('dark', isDarkTheme);
       btnTheme.textContent = isDarkTheme ? 'Light' : 'Dark';
+      swatchAuto.style.background = getDefaultInkColor();
       render();
     });
 
@@ -449,19 +619,34 @@
 
     // High-resolution export canvas (3x scale for sharp PNG & PDF)
     function createExportCanvas() {
-      const nonEmpty = strokes.filter(s => s.points.length > 0 && !s.isEraser);
-      if (nonEmpty.length === 0) {
-        alert('Canvas is empty. Draw something first.');
+      if (activeTextWorldPos) commitTextOverlay();
+
+      const visibleItems = items.filter(it => (it.type === 'stroke' && !it.isEraser && it.points.length > 0) || it.type === 'text');
+      if (visibleItems.length === 0) {
+        alert('Canvas is empty. Draw or type something first.');
         return null;
       }
 
       let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-      for (const stroke of nonEmpty) {
-        for (const p of stroke.points) {
-          if (p.x < minX) minX = p.x;
-          if (p.y < minY) minY = p.y;
-          if (p.x > maxX) maxX = p.x;
-          if (p.y > maxY) maxY = p.y;
+      const measureCtx = document.createElement('canvas').getContext('2d');
+
+      for (const item of visibleItems) {
+        if (item.type === 'stroke') {
+          for (const p of item.points) {
+            if (p.x < minX) minX = p.x;
+            if (p.y < minY) minY = p.y;
+            if (p.x > maxX) maxX = p.x;
+            if (p.y > maxY) maxY = p.y;
+          }
+        } else if (item.type === 'text') {
+          measureCtx.font = `${item.fontSize}px system-ui, -apple-system, sans-serif`;
+          const lines = item.text.split('\n');
+          const maxLineW = Math.max(...lines.map(l => measureCtx.measureText(l).width), 20);
+          const totalH = lines.length * item.fontSize * 1.3;
+          if (item.x < minX) minX = item.x;
+          if (item.y < minY) minY = item.y;
+          if (item.x + maxLineW > maxX) maxX = item.x + maxLineW;
+          if (item.y + totalH > maxY) maxY = item.y + totalH;
         }
       }
 
@@ -475,13 +660,11 @@
       const ectx = exportCanvas.getContext('2d');
 
       const bg = getBgColor();
-      const ink = getInkColor();
-
       ectx.scale(EXPORT_SCALE, EXPORT_SCALE);
       ectx.fillStyle = bg;
       ectx.fillRect(0, 0, logicalWidth, logicalHeight);
       ectx.translate(-minX + padding, -minY + padding);
-      drawStrokesOnContext(ectx, bg, ink);
+      drawItemsOnContext(ectx, bg);
 
       return { canvas: exportCanvas, logicalWidth, logicalHeight };
     }
