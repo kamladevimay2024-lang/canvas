@@ -128,17 +128,17 @@
       opacity: 1;
     }
 
-    /* Inline floating text input for keyboard/voice typing */
+    /* Inline floating text input for keyboard/voice typing & double-tap editing */
     #text-input-overlay {
       position: fixed;
       display: none;
-      min-width: 140px;
-      max-width: 72vw;
+      min-width: 120px;
+      max-width: 74vw;
       min-height: 36px;
       padding: 6px 10px;
       border: 2px dashed #0a84ff;
       border-radius: 8px;
-      background: rgba(255, 255, 255, 0.94);
+      background: rgba(255, 255, 255, 0.95);
       color: #111;
       font-family: system-ui, -apple-system, sans-serif;
       font-size: 20px;
@@ -150,10 +150,12 @@
       user-select: text;
       touch-action: auto;
       overflow: hidden;
+      white-space: pre-wrap;
+      word-break: break-word;
     }
 
     body.dark #text-input-overlay {
-      background: rgba(28, 28, 30, 0.94);
+      background: rgba(28, 28, 30, 0.95);
       color: #f2f2f7;
     }
 
@@ -221,32 +223,32 @@
       display: none;
     }
 
-    /* Vertical Zoom Slider (Pan Mode Right Rail) */
-    #right-zoom-tools {
+    /* Vertical Sliders (Pan Zoom & Eraser Size) */
+    #right-zoom-tools, #right-eraser-tools {
       justify-content: center;
       flex: 1;
-      gap: 10px;
+      gap: 8px;
       padding: 6px 2px;
     }
 
-    .zoom-label-val {
+    .slider-val {
       font-size: 11px;
       font-weight: 800;
       color: #0a84ff;
     }
 
-    .zoom-slider-wrap {
+    .vertical-slider-wrap {
       position: relative;
       width: 38px;
       flex: 1;
-      min-height: 150px;
-      max-height: 320px;
+      min-height: 130px;
+      max-height: 280px;
       display: flex;
       align-items: center;
       justify-content: center;
     }
 
-    #zoom-slider {
+    .vertical-slider {
       writing-mode: vertical-lr;
       direction: rtl;
       appearance: none;
@@ -258,7 +260,7 @@
       touch-action: none;
     }
 
-    .zoom-ticks {
+    .slider-ticks {
       font-size: 9px;
       font-weight: 600;
       opacity: 0.65;
@@ -419,9 +421,9 @@
     <button id="btn-minimize" title="Minimize toolbar">×</button>
   </div>
 
-  <!-- Right Margin Rail: Contextual (Colors, Text Box Tools, or Zoom Slider in Pan mode) -->
+  <!-- Right Margin Rail: Contextual by active left tool -->
   <div id="rail-right" class="rail">
-    <!-- Pen / Default Color Section -->
+    <!-- Pen Color Section -->
     <div id="right-colors" class="rail-section">
       <button class="swatch selected" data-color="auto" id="swatch-auto" title="Default ink (auto black/white)" style="background:#111111;"></button>
       <button class="swatch" data-color="#0a84ff" style="background:#0a84ff;" title="Blue"></button>
@@ -432,26 +434,38 @@
       <input type="color" id="color-picker" value="#0a84ff" title="Custom color">
     </div>
 
-    <!-- Contextual Text Box Controls -->
+    <!-- Contextual Text Box Controls (Layout Wrap Shape + Size + Move + Anchor + Edit + Color) -->
     <div id="right-text-tools" class="rail-section hidden">
+      <button id="btn-text-edit" title="Edit selected text box">Edit</button>
       <button id="btn-text-inc" title="Increase text size">A+</button>
       <button id="btn-text-dec" title="Decrease text size">A-</button>
       <button id="btn-text-move" title="Move selected text box">Move</button>
       <button id="btn-text-anchor" title="Lock/unlock text box position">Free</button>
-      <button id="btn-text-shape" title="Change text box shape">None</button>
+      <button id="btn-text-wrap" title="Reshape text flow (Flow / 3-Word / Column / Strip)">Flow</button>
       <div class="rail-divider"></div>
-      <button id="btn-text-color" title="Cycle text color" style="min-width: 44px;">Color</button>
+      <button id="btn-text-color" title="Cycle text color">Color</button>
     </div>
 
     <!-- Contextual Pan Mode: Zoom Slider Only -->
     <div id="right-zoom-tools" class="rail-section hidden">
-      <span class="zoom-ticks">400%</span>
-      <span id="zoom-slider-value" class="zoom-label-val">100%</span>
-      <div class="zoom-slider-wrap">
-        <input type="range" id="zoom-slider" min="0" max="5" step="1" value="3" aria-label="Zoom level">
+      <span class="slider-ticks">400%</span>
+      <span id="zoom-slider-value" class="slider-val">100%</span>
+      <div class="vertical-slider-wrap">
+        <input type="range" id="zoom-slider" class="vertical-slider" min="0" max="5" step="1" value="3" aria-label="Zoom level">
       </div>
-      <span class="zoom-ticks">25%</span>
+      <span class="slider-ticks">25%</span>
       <button id="btn-zoom-reset" title="Reset zoom to 100%">100%</button>
+    </div>
+
+    <!-- Contextual Eraser Mode: Thickness Slider + Stroke/Item Mode -->
+    <div id="right-eraser-tools" class="rail-section hidden">
+      <span class="slider-ticks">Lg</span>
+      <span id="eraser-size-value" class="slider-val">24</span>
+      <div class="vertical-slider-wrap">
+        <input type="range" id="eraser-size-slider" class="vertical-slider" min="8" max="64" step="4" value="24" aria-label="Eraser size">
+      </div>
+      <span class="slider-ticks">Sm</span>
+      <button id="btn-eraser-mode" title="Toggle Stroke erase vs Delete whole item">Stroke</button>
     </div>
 
     <div id="right-export-section" class="rail-section">
@@ -462,7 +476,7 @@
   </div>
 
   <script>
-    const STORAGE_KEY = 'canvas_notes_autosave_v4';
+    const STORAGE_KEY = 'canvas_notes_autosave_v5';
     const canvas = document.getElementById('canvas');
     const ctx = canvas.getContext('2d');
     const textOverlay = document.getElementById('text-input-overlay');
@@ -474,12 +488,12 @@
 
     // Fixed Zoom Steps
     const ZOOM_STEPS = [0.25, 0.5, 0.75, 1.0, 2.0, 4.0];
-    let zoomIndex = 3; // Starts at 100% (1.0)
+    let zoomIndex = 3; // 100%
     let scale = ZOOM_STEPS[zoomIndex];
 
-    // Text Box Shapes & Colors
-    const TEXT_SHAPES = ['none', 'rect', 'pill', 'note'];
-    const TEXT_SHAPE_LABELS = { none: 'None', rect: 'Box', pill: 'Pill', note: 'Note' };
+    // Text layout wrap shapes (reshapes word flow, not decorative borders)
+    const TEXT_WRAPS = ['flow', 'words3', 'column', 'strip'];
+    const TEXT_WRAP_LABELS = { flow: 'Flow', words3: '3-Word', column: 'Col', strip: 'Strip' };
     const TEXT_COLORS = ['auto', '#0a84ff', '#ff3b30', '#34c759', '#ff9500', '#af52de'];
 
     // State
@@ -493,14 +507,21 @@
     let isPanning = false;
     let panStart = { x: 0, y: 0 };
 
+    // Eraser state
+    let eraserSize = 24;
+    let eraserDeleteWholeItem = false;
+
     // Text box editing/selection state
     let activeTextWorldPos = null;
+    let editingTextIndex = -1;
     let selectedTextIndex = -1;
     let isTextMoveMode = false;
     let isDraggingText = false;
     let dragTextOffset = { x: 0, y: 0 };
     let defaultTextSize = 22;
-    let defaultTextShape = 'none';
+    let defaultTextWrap = 'flow';
+    let lastTapTime = 0;
+    let lastTapTextIndex = -1;
 
     // Camera state
     let offset = { x: 0, y: 0 };
@@ -543,6 +564,13 @@
       zoomSliderValue.textContent = `${pct}%`;
     }
 
+    function syncEraserUI() {
+      eraserSizeSlider.value = String(eraserSize);
+      eraserSizeValue.textContent = String(eraserSize);
+      btnEraserMode.textContent = eraserDeleteWholeItem ? 'Item' : 'Stroke';
+      btnEraserMode.classList.toggle('active', eraserDeleteWholeItem);
+    }
+
     function pushItem(item) {
       items.push(item);
       redoStack = [];
@@ -557,6 +585,8 @@
           zoomIndex,
           isDarkTheme,
           selectedColor,
+          eraserSize,
+          eraserDeleteWholeItem,
           savedAt: Date.now()
         });
         localStorage.setItem(STORAGE_KEY, payload);
@@ -584,6 +614,8 @@
         }
         if (typeof data.isDarkTheme === 'boolean') isDarkTheme = data.isDarkTheme;
         if (typeof data.selectedColor === 'string') selectedColor = data.selectedColor;
+        if (typeof data.eraserSize === 'number') eraserSize = data.eraserSize;
+        if (typeof data.eraserDeleteWholeItem === 'boolean') eraserDeleteWholeItem = data.eraserDeleteWholeItem;
       } catch (err) {}
     }
 
@@ -634,18 +666,49 @@
       return colorVal === 'auto' ? getDefaultInkColor() : colorVal;
     }
 
+    // Reshapes text lines according to wrap mode: 'flow' | 'words3' | 'column' | 'strip'
+    function getShapedLines(text, wrapMode) {
+      const rawLines = text.split('\n');
+      const mode = wrapMode || 'flow';
+
+      if (mode === 'flow') {
+        return rawLines;
+      }
+
+      if (mode === 'strip') {
+        return [rawLines.join(' ').replace(/\s+/g, ' ').trim()].filter(Boolean);
+      }
+
+      const words = text.replace(/\n+/g, ' ').trim().split(/\s+/).filter(Boolean);
+      if (words.length === 0) return [''];
+
+      if (mode === 'column') {
+        return words; // 1 word per line vertically
+      }
+
+      if (mode === 'words3') {
+        const grouped = [];
+        for (let i = 0; i < words.length; i += 3) {
+          grouped.push(words.slice(i, i + 3).join(' '));
+        }
+        return grouped;
+      }
+
+      return rawLines;
+    }
+
     function getTextBounds(targetCtx, item) {
       targetCtx.font = `${item.fontSize}px system-ui, -apple-system, sans-serif`;
-      const lines = item.text.split('\n');
+      const lines = getShapedLines(item.text, item.wrap);
       const maxLineW = Math.max(...lines.map(l => targetCtx.measureText(l).width), 24);
       const lineHeight = item.fontSize * 1.3;
       const totalH = lines.length * lineHeight;
-      const pad = item.shape && item.shape !== 'none' ? 10 : 4;
       return {
-        x: item.x - pad,
-        y: item.y - pad,
-        w: maxLineW + pad * 2,
-        h: totalH + pad * 2,
+        x: item.x - 4,
+        y: item.y - 4,
+        w: maxLineW + 8,
+        h: totalH + 8,
+        lines,
         lineHeight
       };
     }
@@ -660,17 +723,6 @@
         }
       }
       return -1;
-    }
-
-    function drawRoundedRect(targetCtx, x, y, w, h, r) {
-      const radius = Math.min(r, w / 2, h / 2);
-      targetCtx.beginPath();
-      targetCtx.moveTo(x + radius, y);
-      targetCtx.arcTo(x + w, y, x + w, y + h, radius);
-      targetCtx.arcTo(x + w, y + h, x, y + h, radius);
-      targetCtx.arcTo(x, y + h, x, y, radius);
-      targetCtx.arcTo(x, y, x + w, y, radius);
-      targetCtx.closePath();
     }
 
     function drawItemsOnContext(targetCtx, bgColor, showSelection = false) {
@@ -690,33 +742,10 @@
           }
           targetCtx.stroke();
         } else if (item.type === 'text') {
-          const shape = item.shape || 'none';
           const b = getTextBounds(targetCtx, item);
-          const ink = resolveColor(item.color);
-
-          if (shape === 'rect') {
-            drawRoundedRect(targetCtx, b.x, b.y, b.w, b.h, 6);
-            targetCtx.strokeStyle = ink;
-            targetCtx.lineWidth = 2;
-            targetCtx.stroke();
-          } else if (shape === 'pill') {
-            drawRoundedRect(targetCtx, b.x, b.y, b.w, b.h, b.h / 2);
-            targetCtx.strokeStyle = ink;
-            targetCtx.lineWidth = 2;
-            targetCtx.stroke();
-          } else if (shape === 'note') {
-            drawRoundedRect(targetCtx, b.x, b.y, b.w, b.h, 8);
-            targetCtx.fillStyle = isDarkTheme ? 'rgba(255, 214, 10, 0.22)' : 'rgba(255, 235, 130, 0.65)';
-            targetCtx.fill();
-            targetCtx.strokeStyle = isDarkTheme ? 'rgba(255, 214, 10, 0.55)' : 'rgba(200, 165, 20, 0.55)';
-            targetCtx.lineWidth = 1.5;
-            targetCtx.stroke();
-          }
-
-          targetCtx.fillStyle = ink;
+          targetCtx.fillStyle = resolveColor(item.color);
           targetCtx.font = `${item.fontSize}px system-ui, -apple-system, sans-serif`;
-          const lines = item.text.split('\n');
-          lines.forEach((line, lIdx) => {
+          b.lines.forEach((line, lIdx) => {
             targetCtx.fillText(line, item.x, item.y + lIdx * b.lineHeight);
           });
 
@@ -783,19 +812,55 @@
 
     function syncTextToolsUI() {
       const item = getSelectedTextItem();
-      const shape = item ? (item.shape || 'none') : defaultTextShape;
+      const wrap = item ? (item.wrap || 'flow') : defaultTextWrap;
       const anchored = item ? Boolean(item.anchored) : false;
 
-      btnTextShape.textContent = TEXT_SHAPE_LABELS[shape] || 'None';
+      btnTextWrap.textContent = TEXT_WRAP_LABELS[wrap] || 'Flow';
       btnTextAnchor.textContent = anchored ? 'Fixed' : 'Free';
       btnTextAnchor.classList.toggle('active', anchored);
       btnTextMove.classList.toggle('active', isTextMoveMode);
+      btnTextEdit.disabled = !item;
+    }
+
+    function openTextEditorAt(worldPt, screenX, screenY, existingIndex = -1) {
+      activeTextWorldPos = worldPt;
+      editingTextIndex = existingIndex;
+
+      const existing = existingIndex >= 0 ? items[existingIndex] : null;
+      textOverlay.value = existing ? existing.text : '';
+      textOverlay.style.color = resolveColor(existing ? existing.color : selectedColor);
+      const fontPx = existing ? Math.max(12, Math.round(existing.fontSize * scale)) : defaultTextSize;
+      textOverlay.style.fontSize = `${fontPx}px`;
+
+      textOverlay.style.left = Math.min(window.innerWidth - 220, Math.max(64, screenX)) + 'px';
+      textOverlay.style.top = Math.min(window.innerHeight - 120, Math.max(16, screenY)) + 'px';
+      textOverlay.style.height = 'auto';
+      textOverlay.style.display = 'block';
+      setTimeout(() => {
+        textOverlay.focus();
+        textOverlay.style.height = textOverlay.scrollHeight + 'px';
+      }, 10);
     }
 
     function commitTextOverlay() {
       if (!activeTextWorldPos) return;
       const text = textOverlay.value.trim();
-      if (text.length > 0) {
+
+      if (editingTextIndex >= 0 && editingTextIndex < items.length) {
+        if (text.length === 0) {
+          items.splice(editingTextIndex, 1);
+          selectedTextIndex = -1;
+          redoStack = [];
+        } else {
+          items[editingTextIndex].text = textOverlay.value;
+          selectedTextIndex = editingTextIndex;
+          redoStack = [];
+        }
+        updateHistoryButtons();
+        syncTextToolsUI();
+        render();
+        persistState(true);
+      } else if (text.length > 0) {
         const newItem = {
           type: 'text',
           x: activeTextWorldPos.x,
@@ -803,7 +868,7 @@
           text: textOverlay.value,
           color: selectedColor,
           fontSize: defaultTextSize / scale,
-          shape: defaultTextShape,
+          wrap: defaultTextWrap,
           anchored: false
         };
         pushItem(newItem);
@@ -812,9 +877,43 @@
         render();
         persistState(true);
       }
+
       textOverlay.value = '';
       textOverlay.style.display = 'none';
       activeTextWorldPos = null;
+      editingTextIndex = -1;
+    }
+
+    function eraseWholeItemAt(worldPt) {
+      const threshold = Math.max(12, eraserSize * 0.6) / scale;
+      for (let i = items.length - 1; i >= 0; i--) {
+        const it = items[i];
+        if (it.type === 'text') {
+          const b = getTextBounds(ctx, it);
+          if (worldPt.x >= b.x - threshold && worldPt.x <= b.x + b.w + threshold &&
+              worldPt.y >= b.y - threshold && worldPt.y <= b.y + b.h + threshold) {
+            items.splice(i, 1);
+            if (selectedTextIndex === i) selectedTextIndex = -1;
+            redoStack = [];
+            updateHistoryButtons();
+            syncTextToolsUI();
+            render();
+            scheduleSave();
+            return;
+          }
+        } else if (it.type === 'stroke' && !it.isEraser) {
+          for (const p of it.points) {
+            if (Math.hypot(p.x - worldPt.x, p.y - worldPt.y) <= threshold) {
+              items.splice(i, 1);
+              redoStack = [];
+              updateHistoryButtons();
+              render();
+              scheduleSave();
+              return;
+            }
+          }
+        }
+      }
     }
 
     textOverlay.addEventListener('input', () => {
@@ -854,10 +953,21 @@
       if (mode === 'text') {
         const pt = getWorldPoint(e.clientX, e.clientY);
         const hitIdx = hitTestText(pt.x, pt.y);
+        const now = Date.now();
 
         if (hitIdx !== -1) {
+          const isDoubleTap = (hitIdx === lastTapTextIndex && now - lastTapTime < 360);
+          lastTapTime = now;
+          lastTapTextIndex = hitIdx;
           selectedTextIndex = hitIdx;
           syncTextToolsUI();
+
+          if (isDoubleTap) {
+            const hitItem = items[hitIdx];
+            openTextEditorAt({ x: hitItem.x, y: hitItem.y }, e.clientX, e.clientY, hitIdx);
+            return;
+          }
+
           const hitItem = items[hitIdx];
           if (isTextMoveMode && !hitItem.anchored) {
             isDraggingText = true;
@@ -867,19 +977,14 @@
           return;
         }
 
+        lastTapTime = 0;
+        lastTapTextIndex = -1;
         if (isTextMoveMode) {
           render();
           return;
         }
 
-        activeTextWorldPos = pt;
-        textOverlay.style.left = Math.min(window.innerWidth - 220, Math.max(64, e.clientX)) + 'px';
-        textOverlay.style.top = Math.min(window.innerHeight - 120, Math.max(16, e.clientY)) + 'px';
-        textOverlay.style.color = resolveColor(selectedColor);
-        textOverlay.style.fontSize = `${defaultTextSize}px`;
-        textOverlay.style.height = 'auto';
-        textOverlay.style.display = 'block';
-        setTimeout(() => textOverlay.focus(), 10);
+        openTextEditorAt(pt, e.clientX, e.clientY, -1);
         return;
       }
 
@@ -889,13 +994,19 @@
         return;
       }
 
-      isDrawing = true;
       const pt = getWorldPoint(e.clientX, e.clientY);
+      if (mode === 'eraser' && eraserDeleteWholeItem) {
+        isDrawing = true;
+        eraseWholeItemAt(pt);
+        return;
+      }
+
+      isDrawing = true;
       currentStroke = {
         type: 'stroke',
         points: [pt],
         color: selectedColor,
-        width: (mode === 'eraser' ? 24 : 3) / scale,
+        width: (mode === 'eraser' ? eraserSize : 3) / scale,
         isEraser: mode === 'eraser'
       };
       pushItem(currentStroke);
@@ -952,9 +1063,17 @@
         return;
       }
 
-      if (!isDrawing || !currentStroke) return;
+      if (!isDrawing) return;
       e.preventDefault();
-      currentStroke.points.push(getWorldPoint(e.clientX, e.clientY));
+      const pt = getWorldPoint(e.clientX, e.clientY);
+
+      if (mode === 'eraser' && eraserDeleteWholeItem) {
+        eraseWholeItemAt(pt);
+        return;
+      }
+
+      if (!currentStroke) return;
+      currentStroke.points.push(pt);
       render();
     });
 
@@ -990,6 +1109,7 @@
     const rightColors = document.getElementById('right-colors');
     const rightTextTools = document.getElementById('right-text-tools');
     const rightZoomTools = document.getElementById('right-zoom-tools');
+    const rightEraserTools = document.getElementById('right-eraser-tools');
     const rightExportSection = document.getElementById('right-export-section');
     const fabExpand = document.getElementById('fab-expand');
 
@@ -1005,16 +1125,21 @@
     const btnSavePdf = document.getElementById('btn-save-pdf');
     const btnMinimize = document.getElementById('btn-minimize');
 
+    const btnTextEdit = document.getElementById('btn-text-edit');
     const btnTextInc = document.getElementById('btn-text-inc');
     const btnTextDec = document.getElementById('btn-text-dec');
     const btnTextMove = document.getElementById('btn-text-move');
     const btnTextAnchor = document.getElementById('btn-text-anchor');
-    const btnTextShape = document.getElementById('btn-text-shape');
+    const btnTextWrap = document.getElementById('btn-text-wrap');
     const btnTextColor = document.getElementById('btn-text-color');
 
     const zoomSlider = document.getElementById('zoom-slider');
     const zoomSliderValue = document.getElementById('zoom-slider-value');
     const btnZoomReset = document.getElementById('btn-zoom-reset');
+
+    const eraserSizeSlider = document.getElementById('eraser-size-slider');
+    const eraserSizeValue = document.getElementById('eraser-size-value');
+    const btnEraserMode = document.getElementById('btn-eraser-mode');
 
     const swatchAuto = document.getElementById('swatch-auto');
     const swatches = document.querySelectorAll('.swatch');
@@ -1049,13 +1174,16 @@
 
       const isPanMode = mode === 'pan';
       const isTextMode = mode === 'text';
+      const isEraserMode = mode === 'eraser';
 
       rightZoomTools.classList.toggle('hidden', !isPanMode);
-      rightColors.classList.toggle('hidden', isPanMode || isTextMode);
-      rightTextTools.classList.toggle('hidden', isPanMode || !isTextMode);
-      rightExportSection.classList.toggle('hidden', isPanMode);
+      rightEraserTools.classList.toggle('hidden', !isEraserMode);
+      rightTextTools.classList.toggle('hidden', !isTextMode);
+      rightColors.classList.toggle('hidden', mode !== 'pen');
+      rightExportSection.classList.toggle('hidden', isPanMode || isEraserMode);
 
       if (isPanMode) syncZoomSliderUI();
+      if (isEraserMode) syncEraserUI();
       if (isTextMode) syncTextToolsUI();
 
       canvas.style.cursor = isPanMode ? 'grab' : (isTextMode ? (isTextMoveMode ? 'move' : 'text') : 'crosshair');
@@ -1068,12 +1196,30 @@
     btnPan.addEventListener('click', () => setMode('pan'));
 
     zoomSlider.addEventListener('input', (e) => {
-      const targetIdx = Number(e.target.value);
-      applyZoomAtIndex(targetIdx);
+      applyZoomAtIndex(Number(e.target.value));
     });
 
-    btnZoomReset.addEventListener('click', () => {
-      applyZoomAtIndex(3);
+    btnZoomReset.addEventListener('click', () => applyZoomAtIndex(3));
+
+    eraserSizeSlider.addEventListener('input', (e) => {
+      eraserSize = Number(e.target.value);
+      syncEraserUI();
+      persistState(false);
+    });
+
+    btnEraserMode.addEventListener('click', () => {
+      eraserDeleteWholeItem = !eraserDeleteWholeItem;
+      syncEraserUI();
+      persistState(false);
+    });
+
+    btnTextEdit.addEventListener('click', () => {
+      const item = getSelectedTextItem();
+      if (!item) return;
+      const rect = canvas.getBoundingClientRect();
+      const sx = rect.left + offset.x + item.x * scale;
+      const sy = rect.top + offset.y + item.y * scale;
+      openTextEditorAt({ x: item.x, y: item.y }, sx, sy, selectedTextIndex);
     });
 
     btnTextInc.addEventListener('click', () => {
@@ -1113,16 +1259,16 @@
       persistState(false);
     });
 
-    btnTextShape.addEventListener('click', () => {
+    btnTextWrap.addEventListener('click', () => {
       const item = getSelectedTextItem();
-      const current = item ? (item.shape || 'none') : defaultTextShape;
-      const next = TEXT_SHAPES[(TEXT_SHAPES.indexOf(current) + 1) % TEXT_SHAPES.length];
+      const current = item ? (item.wrap || 'flow') : defaultTextWrap;
+      const next = TEXT_WRAPS[(TEXT_WRAPS.indexOf(current) + 1) % TEXT_WRAPS.length];
       if (item) {
-        item.shape = next;
+        item.wrap = next;
         render();
         persistState(false);
       } else {
-        defaultTextShape = next;
+        defaultTextWrap = next;
       }
       syncTextToolsUI();
     });
@@ -1147,7 +1293,7 @@
         selectedColor = swatch.dataset.color;
         syncSwatchSelection();
         persistState(false);
-        if (mode === 'eraser' || mode === 'pan') setMode('pen');
+        if (mode !== 'pen') setMode('pen');
       });
     });
 
@@ -1155,7 +1301,7 @@
       selectedColor = e.target.value;
       syncSwatchSelection();
       persistState(false);
-      if (mode === 'eraser' || mode === 'pan') setMode('pen');
+      if (mode !== 'pen') setMode('pen');
     });
 
     btnUndo.addEventListener('click', () => {
@@ -1330,6 +1476,7 @@
     syncSwatchSelection();
     syncTextToolsUI();
     syncZoomSliderUI();
+    syncEraserUI();
     updateHistoryButtons();
     resizeCanvas();
   </script>
