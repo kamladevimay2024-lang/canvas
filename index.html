@@ -157,29 +157,39 @@
       color: #f2f2f7;
     }
 
-    /* Split Left & Right Margin Rails */
+    /* Split Left & Right Margin Rails (scrollable vertically on tilted/short screens) */
     .rail {
       position: fixed;
-      top: 50%;
-      transform: translateY(-50%);
+      top: calc(10px + env(safe-area-inset-top));
+      bottom: calc(10px + env(safe-area-inset-bottom));
       display: flex;
       flex-direction: column;
       align-items: center;
       gap: 5px;
-      padding: 7px 5px;
-      max-height: calc(100dvh - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+      padding: 8px 5px;
       overflow-y: auto;
+      overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch;
+      touch-action: pan-y;
       background: rgba(242, 242, 247, 0.92);
       backdrop-filter: blur(10px);
       border: 1px solid rgba(0, 0, 0, 0.1);
       border-radius: 16px;
       box-shadow: 0 4px 20px rgba(0, 0, 0, 0.16);
       z-index: 100;
-      scrollbar-width: none;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(120, 120, 128, 0.45) transparent;
+      -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 10px, #000 calc(100% - 14px), transparent 100%);
+      mask-image: linear-gradient(to bottom, transparent 0%, #000 10px, #000 calc(100% - 14px), transparent 100%);
     }
 
     .rail::-webkit-scrollbar {
-      display: none;
+      width: 3px;
+    }
+
+    .rail::-webkit-scrollbar-thumb {
+      background: rgba(120, 120, 128, 0.45);
+      border-radius: 999px;
     }
 
     body.dark .rail {
@@ -299,7 +309,13 @@
       background: #e5e5ea;
       cursor: pointer;
       flex-shrink: 0;
-      transition: background 0.15s, transform 0.1s;
+      touch-action: manipulation;
+      transition: background 0.15s, transform 0.1s, opacity 0.15s;
+    }
+
+    button:disabled {
+      opacity: 0.4;
+      cursor: default;
     }
 
     body.dark button {
@@ -307,7 +323,7 @@
       background: #3a3a3c;
     }
 
-    button:active {
+    button:active:not(:disabled) {
       transform: scale(0.95);
     }
 
@@ -350,7 +366,8 @@
     <button id="btn-eraser">Eraser</button>
     <button id="btn-pan">Pan</button>
     <div class="rail-divider"></div>
-    <button id="btn-undo">Undo</button>
+    <button id="btn-undo" disabled>Undo</button>
+    <button id="btn-redo" disabled>Redo</button>
     <button id="btn-clear" class="danger">Clear</button>
     <div class="rail-divider"></div>
     <button id="btn-theme">Dark</button>
@@ -387,7 +404,7 @@
   </div>
 
   <script>
-    const STORAGE_KEY = 'canvas_notes_autosave_v2';
+    const STORAGE_KEY = 'canvas_notes_autosave_v3';
     const canvas = document.getElementById('canvas');
     const ctx = canvas.getContext('2d');
     const textOverlay = document.getElementById('text-input-overlay');
@@ -412,6 +429,7 @@
     let isDarkTheme = false;
     let selectedColor = 'auto';
     let items = [];
+    let redoStack = [];
     let currentStroke = null;
     let isDrawing = false;
     let isPanning = false;
@@ -454,6 +472,17 @@
       saveToast.classList.add('show');
       clearTimeout(toastTimer);
       toastTimer = setTimeout(() => saveToast.classList.remove('show'), 900);
+    }
+
+    function updateHistoryButtons() {
+      btnUndo.disabled = items.length === 0;
+      btnRedo.disabled = redoStack.length === 0;
+    }
+
+    function pushItem(item) {
+      items.push(item);
+      redoStack = [];
+      updateHistoryButtons();
     }
 
     function persistState(showIndicator = false) {
@@ -709,7 +738,7 @@
           shape: defaultTextShape,
           anchored: false
         };
-        items.push(newItem);
+        pushItem(newItem);
         selectedTextIndex = items.length - 1;
         syncTextToolsUI();
         render();
@@ -739,6 +768,7 @@
       if (activePointers.size >= 2) {
         if (isDrawing && currentStroke) {
           items.pop();
+          updateHistoryButtons();
           currentStroke = null;
           isDrawing = false;
         }
@@ -800,7 +830,7 @@
         width: (mode === 'eraser' ? 24 : 3) / scale,
         isEraser: mode === 'eraser'
       };
-      items.push(currentStroke);
+      pushItem(currentStroke);
       render();
     });
 
@@ -813,12 +843,10 @@
         e.preventDefault();
         const { center, dist } = getTwoFingerMetrics();
 
-        // Two-finger pan
         offset.x += center.x - lastGestureCenter.x;
         offset.y += center.y - lastGestureCenter.y;
         lastGestureCenter = center;
 
-        // Stepped pinch-to-zoom using ratio thresholds
         const ratio = dist / pinchBaseDist;
         let stepShift = 0;
         if (ratio >= 1.28) stepShift = Math.floor((ratio - 1) / 0.28);
@@ -882,7 +910,6 @@
     canvas.addEventListener('pointerup', endPointer);
     canvas.addEventListener('pointercancel', endPointer);
 
-    // Desktop mouse-wheel stepped zoom
     canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
       const dir = e.deltaY < 0 ? 1 : -1;
@@ -901,6 +928,7 @@
     const btnEraser = document.getElementById('btn-eraser');
     const btnPan = document.getElementById('btn-pan');
     const btnUndo = document.getElementById('btn-undo');
+    const btnRedo = document.getElementById('btn-redo');
     const btnClear = document.getElementById('btn-clear');
     const btnTheme = document.getElementById('btn-theme');
     const btnSavePng = document.getElementById('btn-save-png');
@@ -959,7 +987,6 @@
     btnEraser.addEventListener('click', () => setMode('eraser'));
     btnPan.addEventListener('click', () => setMode('pan'));
 
-    // Contextual Text Box Tool handlers
     btnTextInc.addEventListener('click', () => {
       const item = getSelectedTextItem();
       if (item) {
@@ -1043,23 +1070,37 @@
     });
 
     btnUndo.addEventListener('click', () => {
-      if (items.length > 0) {
-        items.pop();
-        if (selectedTextIndex >= items.length) selectedTextIndex = -1;
-        syncTextToolsUI();
-        render();
-        persistState(false);
-      }
+      if (items.length === 0) return;
+      const undone = items.pop();
+      redoStack.push(undone);
+      if (selectedTextIndex >= items.length) selectedTextIndex = items.length - 1;
+      updateHistoryButtons();
+      syncTextToolsUI();
+      render();
+      persistState(false);
+    });
+
+    btnRedo.addEventListener('click', () => {
+      if (redoStack.length === 0) return;
+      const restored = redoStack.pop();
+      items.push(restored);
+      if (restored.type === 'text') selectedTextIndex = items.length - 1;
+      updateHistoryButtons();
+      syncTextToolsUI();
+      render();
+      persistState(false);
     });
 
     btnClear.addEventListener('click', () => {
       if (items.length === 0) return;
       if (confirm('Clear the entire canvas?')) {
         items = [];
+        redoStack = [];
         selectedTextIndex = -1;
         offset = { x: 0, y: 0 };
         zoomIndex = 3;
         scale = ZOOM_STEPS[zoomIndex];
+        updateHistoryButtons();
         syncTextToolsUI();
         render();
         persistState(true);
@@ -1198,6 +1239,7 @@
     applyThemeUI();
     syncSwatchSelection();
     syncTextToolsUI();
+    updateHistoryButtons();
     resizeCanvas();
   </script>
 </body>
