@@ -174,19 +174,11 @@
       color: var(--accent);
     }
 
-    .top-hud {
+    #zoomToast {
       position: fixed;
       top: max(14px, env(safe-area-inset-top));
       left: 50%;
       transform: translateX(-50%);
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      z-index: 40;
-      pointer-events: none;
-    }
-
-    #zoomToast {
       padding: 6px 14px;
       border-radius: 999px;
       background: var(--panel);
@@ -194,25 +186,12 @@
       box-shadow: var(--shadow);
       font-size: 13px;
       font-weight: 600;
+      pointer-events: none;
       opacity: 0;
       transition: opacity 0.25s;
+      z-index: 40;
     }
     #zoomToast.show { opacity: 1; }
-
-    #returnHintBtn {
-      display: none;
-      pointer-events: auto;
-      padding: 6px 13px;
-      border-radius: 999px;
-      background: var(--panel);
-      border: 1px solid var(--accent);
-      color: var(--accent);
-      box-shadow: var(--shadow);
-      font-size: 12px;
-      font-weight: 700;
-      cursor: pointer;
-    }
-    #returnHintBtn.visible { display: inline-flex; align-items: center; gap: 5px; }
 
     #textEditor {
       position: fixed;
@@ -289,10 +268,7 @@
   <textarea id="textEditor" spellcheck="true"></textarea>
   <input type="file" id="imageInput" accept="image/*" />
 
-  <div class="top-hud">
-    <div id="zoomToast">100%</div>
-    <button id="returnHintBtn" title="Jump back to last active area">⌖ Back to work</button>
-  </div>
+  <div id="zoomToast">100%</div>
 
   <!-- LEFT MARGIN RAIL -->
   <div class="rail rail-left" id="leftRail">
@@ -343,7 +319,6 @@
     const leftRail = document.getElementById('leftRail');
     const insertSubmenu = document.getElementById('insertSubmenu');
     const zoomToast = document.getElementById('zoomToast');
-    const returnHintBtn = document.getElementById('returnHintBtn');
     const textEditor = document.getElementById('textEditor');
     const imageInput = document.getElementById('imageInput');
     const modalOverlay = document.getElementById('modalOverlay');
@@ -357,6 +332,7 @@
     const MAX_ZOOM = ZOOM_STEPS[ZOOM_STEPS.length - 1];
 
     let lastActivePos = null; // { x, y } in world space
+    let arrowHitBox = null;   // { x, y, r } in screen space for tapping the small arrow
     let penColor = '#18181b';
     let penSize = 3;
     let eraserSize = 24;
@@ -368,7 +344,7 @@
     }
 
     // Scene Objects
-    // items: { id, type: 'text'|'image', x, y, w, h, anchored?: boolean, text, color, fontSize, src, imgEl }
+    // anchored = true means locked onto the canvas background (moves/zooms with world, cannot be dragged/moved in Pan)
     let strokes = [];
     let items = [];
     let undoStack = [];
@@ -526,122 +502,93 @@
       return lines;
     }
 
-    function getItemRectScreen(it) {
-      if (it.anchored) {
-        return { x: it.x, y: it.y, w: it.w, h: it.h };
-      }
-      const p = worldToScreen(it.x, it.y);
-      return { x: p.x, y: p.y, w: it.w * cam.zoom, h: it.h * cam.zoom };
-    }
-
-    function getHandlesScreen(rect) {
-      const mx = rect.x + rect.w / 2;
-      const my = rect.y + rect.h / 2;
+    function getHandles(it) {
+      const mx = it.x + it.w / 2;
+      const my = it.y + it.h / 2;
       return [
-        { name: 'nw', x: rect.x, y: rect.y },
-        { name: 'n',  x: mx,     y: rect.y },
-        { name: 'ne', x: rect.x + rect.w, y: rect.y },
-        { name: 'e',  x: rect.x + rect.w, y: my },
-        { name: 'se', x: rect.x + rect.w, y: rect.y + rect.h },
-        { name: 's',  x: mx,     y: rect.y + rect.h },
-        { name: 'sw', x: rect.x, y: rect.y + rect.h },
-        { name: 'w',  x: rect.x, y: my }
+        { name: 'nw', x: it.x, y: it.y },
+        { name: 'n',  x: mx,   y: it.y },
+        { name: 'ne', x: it.x + it.w, y: it.y },
+        { name: 'e',  x: it.x + it.w, y: my },
+        { name: 'se', x: it.x + it.w, y: it.y + it.h },
+        { name: 's',  x: mx,   y: it.y + it.h },
+        { name: 'sw', x: it.x, y: it.y + it.h },
+        { name: 'w',  x: it.x, y: my }
       ];
     }
 
-    function hitHandleScreen(sx, sy, it) {
-      const handles = getHandlesScreen(getItemRectScreen(it));
+    function hitHandle(sx, sy, it) {
+      const handles = getHandles(it);
       for (const h of handles) {
-        if (Math.hypot(sx - h.x, sy - h.y) <= HANDLE_HIT) return h.name;
+        const p = worldToScreen(h.x, h.y);
+        if (Math.hypot(sx - p.x, sy - p.y) <= HANDLE_HIT) return h.name;
       }
       return null;
     }
 
-    function hitItemScreen(sx, sy) {
+    function hitItem(wx, wy) {
       for (let i = items.length - 1; i >= 0; i--) {
         const it = items[i];
-        const r = getItemRectScreen(it);
-        if (sx >= r.x && sx <= r.x + r.w && sy >= r.y && sy <= r.y + r.h) {
+        if (wx >= it.x && wx <= it.x + it.w && wy >= it.y && wy <= it.y + it.h) {
           return it;
         }
       }
       return null;
     }
 
-    function drawItem(c, it, isExport = false) {
-      if (it.id === editingId && !isExport) return;
-      const isPinned = !!it.anchored && !isExport;
-
-      c.save();
-      if (isPinned) {
-        c.setTransform(1, 0, 0, 1, 0, 0);
-      }
-
-      if (it.type === 'image' && it.imgEl && it.imgEl.complete) {
-        c.drawImage(it.imgEl, it.x, it.y, it.w, it.h);
-      } else if (it.type === 'text') {
-        const lines = wrapText(c, it.text, it.w, it.fontSize);
-        c.fillStyle = it.color || (dark ? '#f1f5f9' : '#18181b');
-        c.font = `500 ${it.fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
-        c.textBaseline = 'top';
-        const lineH = it.fontSize * 1.35;
-        for (let i = 0; i < lines.length; i++) {
-          const ly = it.y + 6 + i * lineH;
-          if (ly + lineH > it.y + it.h + 4 && cropMode && !isExport) break;
-          c.fillText(lines[i], it.x + 6, ly);
-        }
-      }
-
-      if (!isExport && it.id === selectedId) {
-        const inv = isPinned ? 1 : 1 / cam.zoom;
-        c.strokeStyle = dark ? '#3b82f6' : '#2563eb';
-        c.lineWidth = (cropMode ? 2.5 : 1.5) * inv;
-        if (!cropMode) c.setLineDash([6 * inv, 4 * inv]);
-        c.strokeRect(it.x, it.y, it.w, it.h);
-        c.setLineDash([]);
-
-        if (cropMode) {
-          const mx = it.x + it.w / 2;
-          const my = it.y + it.h / 2;
-          const handles = [
-            { name: 'nw', x: it.x, y: it.y },
-            { name: 'n',  x: mx,   y: it.y },
-            { name: 'ne', x: it.x + it.w, y: it.y },
-            { name: 'e',  x: it.x + it.w, y: my },
-            { name: 'se', x: it.x + it.w, y: it.y + it.h },
-            { name: 's',  x: mx,   y: it.y + it.h },
-            { name: 'sw', x: it.x, y: it.y + it.h },
-            { name: 'w',  x: it.x, y: my }
-          ];
-          for (const h of handles) {
-            const isCorner = h.name.length === 2;
-            if (isCorner) {
-              const sz = 11 * inv;
-              c.fillStyle = '#ffffff';
-              c.strokeStyle = dark ? '#3b82f6' : '#2563eb';
-              c.lineWidth = 2.5 * inv;
-              c.fillRect(h.x - sz / 2, h.y - sz / 2, sz, sz);
-              c.strokeRect(h.x - sz / 2, h.y - sz / 2, sz, sz);
-            } else {
-              const horiz = (h.name === 'n' || h.name === 's');
-              const bw = (horiz ? 22 : 6) * inv;
-              const bh = (horiz ? 6 : 22) * inv;
-              c.fillStyle = dark ? '#3b82f6' : '#2563eb';
-              c.fillRect(h.x - bw / 2, h.y - bh / 2, bw, bh);
-            }
+    function drawSceneContent(c, isExport = false) {
+      // All items live in world space (anchored images stay locked to the background grid, keeping full resized bounds)
+      for (const it of items) {
+        if (it.id === editingId && !isExport) continue;
+        if (it.type === 'image' && it.imgEl && it.imgEl.complete) {
+          c.drawImage(it.imgEl, it.x, it.y, it.w, it.h);
+        } else if (it.type === 'text') {
+          const lines = wrapText(c, it.text, it.w, it.fontSize);
+          c.fillStyle = it.color || (dark ? '#f1f5f9' : '#18181b');
+          c.font = `500 ${it.fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+          c.textBaseline = 'top';
+          const lineH = it.fontSize * 1.35;
+          for (let i = 0; i < lines.length; i++) {
+            const ly = it.y + 6 + i * lineH;
+            if (ly + lineH > it.y + it.h + 4 && cropMode && !isExport) break;
+            c.fillText(lines[i], it.x + 6, ly);
           }
         }
-      }
-      c.restore();
-    }
 
-    function drawSceneContent(c, isExport = false) {
-      // Unanchored items in world space
-      for (const it of items) {
-        if (!it.anchored) drawItem(c, it, isExport);
+        if (!isExport && it.id === selectedId) {
+          c.save();
+          const inv = 1 / cam.zoom;
+          c.strokeStyle = it.anchored ? (dark ? '#10b981' : '#059669') : (dark ? '#3b82f6' : '#2563eb');
+          c.lineWidth = (cropMode ? 2.5 : 1.5) * inv;
+          if (!cropMode) c.setLineDash([6 * inv, 4 * inv]);
+          c.strokeRect(it.x, it.y, it.w, it.h);
+          c.setLineDash([]);
+
+          if (cropMode) {
+            const handles = getHandles(it);
+            for (const h of handles) {
+              const isCorner = h.name.length === 2;
+              if (isCorner) {
+                const sz = 11 * inv;
+                c.fillStyle = '#ffffff';
+                c.strokeStyle = dark ? '#3b82f6' : '#2563eb';
+                c.lineWidth = 2.5 * inv;
+                c.fillRect(h.x - sz / 2, h.y - sz / 2, sz, sz);
+                c.strokeRect(h.x - sz / 2, h.y - sz / 2, sz, sz);
+              } else {
+                const horiz = (h.name === 'n' || h.name === 's');
+                const bw = (horiz ? 22 : 6) * inv;
+                const bh = (horiz ? 6 : 22) * inv;
+                c.fillStyle = dark ? '#3b82f6' : '#2563eb';
+                c.fillRect(h.x - bw / 2, h.y - bh / 2, bw, bh);
+              }
+            }
+          }
+          c.restore();
+        }
       }
 
-      // Freehand Strokes in world space
+      // Freehand Strokes
       c.lineCap = 'round';
       c.lineJoin = 'round';
       for (const s of strokes) {
@@ -667,54 +614,33 @@
         c.lineTo(last.x, last.y);
         c.stroke();
       }
-
-      // Anchored (screen-pinned) items on top
-      if (!isExport) {
-        for (const it of items) {
-          if (it.anchored) drawItem(c, it, false);
-        }
-      }
     }
 
-    function drawLastActiveHint(vw, vh) {
-      if (!lastActivePos) {
-        returnHintBtn.classList.remove('visible');
-        return;
-      }
+    function drawLastActiveArrow(vw, vh) {
+      arrowHitBox = null;
+      if (!lastActivePos) return;
       const p = worldToScreen(lastActivePos.x, lastActivePos.y);
-      const marginX = vw * 0.42;
-      const marginY = vh * 0.42;
       const dx = p.x - vw / 2;
       const dy = p.y - vh / 2;
-      const farAway = Math.abs(dx) > marginX || Math.abs(dy) > marginY;
-
-      returnHintBtn.classList.toggle('visible', farAway);
+      const farAway = Math.abs(dx) > vw * 0.42 || Math.abs(dy) > vh * 0.42;
       if (!farAway) return;
 
-      // Clamp hint indicator inside viewport edge
       const pad = 68;
       const angle = Math.atan2(dy, dx);
       const cx = Math.max(pad, Math.min(vw - pad, p.x));
       const cy = Math.max(pad, Math.min(vh - pad, p.y));
+      arrowHitBox = { x: cx, y: cy, r: 24 };
 
       ctx.save();
       ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.strokeStyle = dark ? 'rgba(96, 165, 250, 0.7)' : 'rgba(37, 99, 235, 0.65)';
-      ctx.fillStyle = dark ? 'rgba(96, 165, 250, 0.85)' : 'rgba(37, 99, 235, 0.85)';
-      ctx.lineWidth = 2;
-      ctx.setLineDash([4, 4]);
-      ctx.beginPath();
-      ctx.arc(cx, cy, 14, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      // Directional arrow toward last active point
       ctx.translate(cx, cy);
       ctx.rotate(angle);
+      ctx.fillStyle = dark ? 'rgba(96, 165, 250, 0.9)' : 'rgba(37, 99, 235, 0.85)';
       ctx.beginPath();
-      ctx.moveTo(22, 0);
-      ctx.lineTo(15, -5);
-      ctx.lineTo(15, 5);
+      ctx.moveTo(13, 0);
+      ctx.lineTo(-9, -8);
+      ctx.lineTo(-5, 0);
+      ctx.lineTo(-9, 8);
       ctx.closePath();
       ctx.fill();
       ctx.restore();
@@ -756,17 +682,9 @@
       }
 
       drawSceneContent(ctx, false);
-      drawLastActiveHint(vw, vh);
+      drawLastActiveArrow(vw, vh);
       ctx.restore();
     }
-
-    returnHintBtn.onclick = () => {
-      if (!lastActivePos) return;
-      cam.x = lastActivePos.x;
-      cam.y = lastActivePos.y;
-      saveToLocal();
-      render();
-    };
 
     function setZoom(newZoom, centerScreen = null, snap = false) {
       const target = snap ? snapToZoomStep(newZoom) : Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, newZoom));
@@ -807,19 +725,10 @@
         rightRail.appendChild(cropBtn);
 
         if (sel.type === 'image') {
-          const pinBtn = makeBtn('📌', sel.anchored ? 'Unanchor (moves with pan)' : 'Anchor (stays fixed on screen)', () => {
+          const pinBtn = makeBtn('📌', sel.anchored ? 'Unanchor image' : 'Anchor to background', () => {
             pushHistory();
-            if (!sel.anchored) {
-              const r = getItemRectScreen(sel);
-              sel.x = r.x; sel.y = r.y; sel.w = r.w; sel.h = r.h;
-              sel.anchored = true;
-            } else {
-              const w = screenToWorld(sel.x, sel.y);
-              sel.x = w.x; sel.y = w.y;
-              sel.w = Math.max(40, sel.w / cam.zoom);
-              sel.h = Math.max(40, sel.h / cam.zoom);
-              sel.anchored = false;
-            }
+            sel.anchored = !sel.anchored;
+            if (sel.anchored) cropMode = false;
             updateRightRail();
             render();
           }, !!sel.anchored);
@@ -936,14 +845,13 @@
 
     function startEditingText(it) {
       editingId = it.id;
-      const r = getItemRectScreen(it);
-      const scale = it.anchored ? 1 : cam.zoom;
+      const p = worldToScreen(it.x, it.y);
       textEditor.style.display = 'block';
-      textEditor.style.left = r.x + 'px';
-      textEditor.style.top = r.y + 'px';
-      textEditor.style.width = Math.max(80, r.w) + 'px';
-      textEditor.style.minHeight = Math.max(40, r.h) + 'px';
-      textEditor.style.fontSize = (it.fontSize * scale) + 'px';
+      textEditor.style.left = p.x + 'px';
+      textEditor.style.top = p.y + 'px';
+      textEditor.style.width = Math.max(80, it.w * cam.zoom) + 'px';
+      textEditor.style.minHeight = Math.max(40, it.h * cam.zoom) + 'px';
+      textEditor.style.fontSize = (it.fontSize * cam.zoom) + 'px';
       textEditor.style.color = it.color;
       textEditor.value = it.text || '';
       textEditor.focus();
@@ -963,7 +871,7 @@
           pushHistory();
           it.text = textEditor.value;
           autoFitTextHeight(it);
-          if (!it.anchored) markActive(it.x + it.w / 2, it.y + it.h / 2);
+          markActive(it.x + it.w / 2, it.y + it.h / 2);
         }
       }
       editingId = null;
@@ -1008,6 +916,15 @@
       insertSubmenu.classList.remove('open');
       if (editingId) commitTextEdit();
 
+      // Tap the small directional arrow to jump back to last active area
+      if (arrowHitBox && Math.hypot(e.clientX - arrowHitBox.x, e.clientY - arrowHitBox.y) <= arrowHitBox.r && lastActivePos) {
+        cam.x = lastActivePos.x;
+        cam.y = lastActivePos.y;
+        saveToLocal();
+        render();
+        return;
+      }
+
       canvas.setPointerCapture(e.pointerId);
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
@@ -1025,17 +942,16 @@
 
       if (selectedId && cropMode) {
         const sel = items.find(i => i.id === selectedId);
-        if (sel) {
-          const handle = hitHandleScreen(e.clientX, e.clientY, sel);
+        if (sel && !sel.anchored) {
+          const handle = hitHandle(e.clientX, e.clientY, sel);
           if (handle) {
             pushHistory();
-            const coord = sel.anchored ? { x: e.clientX, y: e.clientY } : w;
             draggingItem = {
               id: sel.id,
               mode: 'handle',
               handle,
-              startX: coord.x,
-              startY: coord.y,
+              startX: w.x,
+              startY: w.y,
               orig: { x: sel.x, y: sel.y, w: sel.w, h: sel.h }
             };
             return;
@@ -1044,7 +960,7 @@
       }
 
       if (tool === 'pan') {
-        const hit = hitItemScreen(e.clientX, e.clientY);
+        const hit = hitItem(w.x, w.y);
         if (hit) {
           const now = Date.now();
           if (hit.type === 'text' && lastTap.id === hit.id && now - lastTap.time < 320) {
@@ -1056,16 +972,24 @@
           }
           lastTap = { time: now, id: hit.id };
           selectedId = hit.id;
+          updateRightRail();
+
+          // Anchored images stay locked onto the canvas background (pan with the canvas instead of dragging)
+          if (hit.anchored) {
+            cropMode = false;
+            lastPanCenter = { x: e.clientX, y: e.clientY };
+            render();
+            return;
+          }
+
           pushHistory();
-          const coord = hit.anchored ? { x: e.clientX, y: e.clientY } : w;
           draggingItem = {
             id: hit.id,
             mode: 'move',
-            startX: coord.x,
-            startY: coord.y,
+            startX: w.x,
+            startY: w.y,
             orig: { x: hit.x, y: hit.y, w: hit.w, h: hit.h }
           };
-          updateRightRail();
           render();
           return;
         } else {
@@ -1117,10 +1041,9 @@
 
       if (draggingItem) {
         const it = items.find(i => i.id === draggingItem.id);
-        if (!it) return;
-        const curr = it.anchored ? { x: e.clientX, y: e.clientY } : w;
-        const dx = curr.x - draggingItem.startX;
-        const dy = curr.y - draggingItem.startY;
+        if (!it || it.anchored) return;
+        const dx = w.x - draggingItem.startX;
+        const dy = w.y - draggingItem.startY;
         const o = draggingItem.orig;
 
         if (draggingItem.mode === 'move') {
@@ -1147,7 +1070,7 @@
             autoFitTextHeight(it);
           }
         }
-        if (!it.anchored) markActive(it.x + it.w / 2, it.y + it.h / 2);
+        markActive(it.x + it.w / 2, it.y + it.h / 2);
         render();
         return;
       }
@@ -1328,7 +1251,6 @@
         }
       }
       for (const it of items) {
-        if (it.anchored) continue;
         minX = Math.min(minX, it.x);
         minY = Math.min(minY, it.y);
         maxX = Math.max(maxX, it.x + it.w);
