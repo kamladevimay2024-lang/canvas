@@ -6,10 +6,10 @@
   <title>Canvas</title>
   <style>
     html, body { margin: 0; height: 100%; overflow: hidden; background: #111; touch-action: none; }
-    canvas { display: block; width: 100vw; height: 100vh; }
+    canvas { display: block; width: 100vw; height: 100vh; touch-action: none; }
     .bar {
       position: fixed; left: 12px; bottom: 12px; display: flex; gap: 8px;
-      background: rgba(25,25,28,.9); padding: 8px; border-radius: 10px;
+      background: rgba(25,25,28,.9); padding: 8px; border-radius: 10px; z-index: 10;
     }
     button { background: #2b2b30; color: #fff; border: 0; padding: 8px 12px; border-radius: 6px; }
   </style>
@@ -23,24 +23,60 @@
   <script>
     const canvas = document.getElementById('c');
     const ctx = canvas.getContext('2d');
-    let dpr = 1, panX = 0, panY = 0, scale = 1, drawing = false, panning = false, last = null;
+
+    let dpr = 1;
+    let panX = 0, panY = 0, scale = 1;
     const strokes = [];
+    const pointers = new Map(); // pointerId -> { x, y }
+
+    let mode = 'idle'; // 'idle' | 'draw' | 'pan'
+    let lastPanMid = null;
+    let lastPinchDist = null;
+    let lastMousePan = null;
 
     function resize() {
       dpr = window.devicePixelRatio || 1;
-      canvas.width = innerWidth * dpr;
-      canvas.height = innerHeight * dpr;
+      const rect = canvas.getBoundingClientRect();
+      canvas.width = Math.max(1, Math.round(rect.width * dpr));
+      canvas.height = Math.max(1, Math.round(rect.height * dpr));
       draw();
     }
-    function toWorld(x, y) { return { x: (x - panX) / scale, y: (y - panY) / scale }; }
+
+    function clientToCanvas(clientX, clientY) {
+      const rect = canvas.getBoundingClientRect();
+      return { x: clientX - rect.left, y: clientY - rect.top };
+    }
+
+    function toWorld(x, y) {
+      return { x: (x - panX) / scale, y: (y - panY) / scale };
+    }
+
+    function getTwoPointers() {
+      const arr = Array.from(pointers.values());
+      return arr.length >= 2 ? [arr[0], arr[1]] : null;
+    }
+
+    function dist(a, b) {
+      return Math.hypot(b.x - a.x, b.y - a.y);
+    }
+
+    function mid(a, b) {
+      return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    }
+
     function draw() {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.fillStyle = '#141417';
-      ctx.fillRect(0, 0, innerWidth, innerHeight);
+      ctx.fillRect(0, 0, canvas.width / dpr, canvas.height / dpr);
+
       ctx.save();
       ctx.translate(panX, panY);
       ctx.scale(scale, scale);
-      ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 3;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 3 / Math.sqrt(scale);
+
       for (const s of strokes) {
         if (!s.length) continue;
         ctx.beginPath();
@@ -50,34 +86,121 @@
       }
       ctx.restore();
     }
-    canvas.addEventListener('pointerdown', e => {
-      canvas.setPointerCapture(e.pointerId);
-      if (e.button === 1 || e.shiftKey) { panning = true; last = { x: e.clientX, y: e.clientY }; return; }
-      drawing = true;
-      strokes.push([toWorld(e.clientX, e.clientY)]);
-      draw();
-    });
-    canvas.addEventListener('pointermove', e => {
-      if (panning && last) {
-        panX += e.clientX - last.x; panY += e.clientY - last.y;
-        last = { x: e.clientX, y: e.clientY }; draw(); return;
+
+    function startGesture() {
+      if (pointers.size >= 2) {
+        // Cancel an accidental 1-finger stroke when a second finger lands
+        if (mode === 'draw' && strokes.length && strokes[strokes.length - 1].length < 3) {
+          strokes.pop();
+        }
+        mode = 'pan';
+        const [a, b] = getTwoPointers();
+        lastPanMid = mid(a, b);
+        lastPinchDist = dist(a, b);
+        draw();
+      } else if (pointers.size === 1) {
+        const [p] = Array.from(pointers.values());
+        mode = 'draw';
+        strokes.push([toWorld(p.x, p.y)]);
+        draw();
+      } else {
+        mode = 'idle';
+        lastPanMid = null;
+        lastPinchDist = null;
       }
-      if (!drawing) return;
-      strokes[strokes.length - 1].push(toWorld(e.clientX, e.clientY));
-      draw();
-    });
-    canvas.addEventListener('pointerup', () => { drawing = false; panning = false; last = null; });
-    canvas.addEventListener('wheel', e => {
+    }
+
+    canvas.addEventListener('pointerdown', (e) => {
       e.preventDefault();
-      const f = e.deltaY < 0 ? 1.1 : 0.9;
-      panX = e.clientX - (e.clientX - panX) * f;
-      panY = e.clientY - (e.clientY - panY) * f;
-      scale = Math.min(8, Math.max(0.2, scale * f));
+      canvas.setPointerCapture(e.pointerId);
+
+      const pt = clientToCanvas(e.clientX, e.clientY);
+      if (e.pointerType === 'mouse' && (e.button === 1 || e.shiftKey)) {
+        mode = 'mouse-pan';
+        lastMousePan = pt;
+        return;
+      }
+
+      pointers.set(e.pointerId, pt);
+      startGesture();
+    });
+
+    canvas.addEventListener('pointermove', (e) => {
+      const pt = clientToCanvas(e.clientX, e.clientY);
+
+      if (mode === 'mouse-pan' && lastMousePan) {
+        panX += pt.x - lastMousePan.x;
+        panY += pt.y - lastMousePan.y;
+        lastMousePan = pt;
+        draw();
+        return;
+      }
+
+      if (!pointers.has(e.pointerId)) return;
+      pointers.set(e.pointerId, pt);
+
+      if (mode === 'pan' && pointers.size >= 2) {
+        const [a, b] = getTwoPointers();
+        const curMid = mid(a, b);
+        const curDist = dist(a, b);
+
+        if (lastPanMid) {
+          panX += curMid.x - lastPanMid.x;
+          panY += curMid.y - lastPanMid.y;
+        }
+        if (lastPinchDist && curDist > 0) {
+          const factor = curDist / lastPinchDist;
+          const nextScale = Math.min(8, Math.max(0.2, scale * factor));
+          const ratio = nextScale / scale;
+          panX = curMid.x - (curMid.x - panX) * ratio;
+          panY = curMid.y - (curMid.y - panY) * ratio;
+          scale = nextScale;
+        }
+
+        lastPanMid = curMid;
+        lastPinchDist = curDist;
+        draw();
+      } else if (mode === 'draw' && pointers.size === 1) {
+        const stroke = strokes[strokes.length - 1];
+        if (stroke) {
+          stroke.push(toWorld(pt.x, pt.y));
+          draw();
+        }
+      }
+    });
+
+    function endPointer(e) {
+      if (canvas.hasPointerCapture(e.pointerId)) {
+        canvas.releasePointerCapture(e.pointerId);
+      }
+      if (mode === 'mouse-pan') {
+        mode = 'idle';
+        lastMousePan = null;
+        return;
+      }
+      pointers.delete(e.pointerId);
+      startGesture();
+    }
+
+    canvas.addEventListener('pointerup', endPointer);
+    canvas.addEventListener('pointercancel', endPointer);
+
+    canvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const pt = clientToCanvas(e.clientX, e.clientY);
+      const factor = e.deltaY < 0 ? 1.1 : 0.9;
+      const nextScale = Math.min(8, Math.max(0.2, scale * factor));
+      const ratio = nextScale / scale;
+      panX = pt.x - (pt.x - panX) * ratio;
+      panY = pt.y - (pt.y - panY) * ratio;
+      scale = nextScale;
       draw();
     }, { passive: false });
+
     document.getElementById('clear').onclick = () => { strokes.length = 0; draw(); };
     document.getElementById('resetView').onclick = () => { panX = 0; panY = 0; scale = 1; draw(); };
-    addEventListener('resize', resize);
+
+    window.addEventListener('resize', resize);
     resize();
   </script>
 </body>
