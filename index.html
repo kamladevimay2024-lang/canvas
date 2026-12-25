@@ -81,6 +81,8 @@
     .rail::-webkit-scrollbar { display: none; }
     .rail-left { left: max(8px, env(safe-area-inset-left)); }
     .rail-right { right: max(8px, env(safe-area-inset-right)); }
+    .rail.minimized .hide-on-min { display: none; }
+    .rail-right.minimized { display: none; }
 
     .btn {
       width: 44px;
@@ -172,11 +174,19 @@
       color: var(--accent);
     }
 
-    #zoomToast {
+    .top-hud {
       position: fixed;
       top: max(14px, env(safe-area-inset-top));
       left: 50%;
       transform: translateX(-50%);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      z-index: 40;
+      pointer-events: none;
+    }
+
+    #zoomToast {
       padding: 6px 14px;
       border-radius: 999px;
       background: var(--panel);
@@ -184,12 +194,25 @@
       box-shadow: var(--shadow);
       font-size: 13px;
       font-weight: 600;
-      pointer-events: none;
       opacity: 0;
       transition: opacity 0.25s;
-      z-index: 40;
     }
     #zoomToast.show { opacity: 1; }
+
+    #returnHintBtn {
+      display: none;
+      pointer-events: auto;
+      padding: 6px 13px;
+      border-radius: 999px;
+      background: var(--panel);
+      border: 1px solid var(--accent);
+      color: var(--accent);
+      box-shadow: var(--shadow);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    #returnHintBtn.visible { display: inline-flex; align-items: center; gap: 5px; }
 
     #textEditor {
       position: fixed;
@@ -219,8 +242,6 @@
       text-align: center;
       line-height: 1.1;
     }
-
-    .rail.minimized .hide-on-min { display: none; }
 
     #modalOverlay {
       position: fixed;
@@ -268,7 +289,10 @@
   <textarea id="textEditor" spellcheck="true"></textarea>
   <input type="file" id="imageInput" accept="image/*" />
 
-  <div id="zoomToast">100%</div>
+  <div class="top-hud">
+    <div id="zoomToast">100%</div>
+    <button id="returnHintBtn" title="Jump back to last active area">⌖ Back to work</button>
+  </div>
 
   <!-- LEFT MARGIN RAIL -->
   <div class="rail rail-left" id="leftRail">
@@ -319,18 +343,20 @@
     const leftRail = document.getElementById('leftRail');
     const insertSubmenu = document.getElementById('insertSubmenu');
     const zoomToast = document.getElementById('zoomToast');
+    const returnHintBtn = document.getElementById('returnHintBtn');
     const textEditor = document.getElementById('textEditor');
     const imageInput = document.getElementById('imageInput');
     const modalOverlay = document.getElementById('modalOverlay');
 
     // App State
     let tool = 'pen'; // 'pen' | 'eraser' | 'pan'
-    let eraserMode = 'stroke'; // 'stroke' (remove whole stroke) | 'area' (partial cut)
+    let eraserMode = 'stroke'; // 'stroke' | 'area'
     let cam = { x: 0, y: 0, zoom: 1 };
     const ZOOM_STEPS = [0.5, 0.75, 1, 2, 3];
     const MIN_ZOOM = ZOOM_STEPS[0];
     const MAX_ZOOM = ZOOM_STEPS[ZOOM_STEPS.length - 1];
 
+    let lastActivePos = null; // { x, y } in world space
     let penColor = '#18181b';
     let penSize = 3;
     let eraserSize = 24;
@@ -342,8 +368,9 @@
     }
 
     // Scene Objects
-    let strokes = []; // { points: [{x,y}], color, size }
-    let items = [];   // { id, type: 'text'|'image', x, y, w, h, text, color, fontSize, src, imgEl }
+    // items: { id, type: 'text'|'image', x, y, w, h, anchored?: boolean, text, color, fontSize, src, imgEl }
+    let strokes = [];
+    let items = [];
     let undoStack = [];
     let redoStack = [];
 
@@ -389,6 +416,11 @@
       };
     }
 
+    function markActive(wx, wy) {
+      lastActivePos = { x: wx, y: wy };
+      try { localStorage.setItem('infinite_canvas_active_v2', JSON.stringify(lastActivePos)); } catch (e) {}
+    }
+
     function snapToZoomStep(z) {
       let best = ZOOM_STEPS[0];
       let minDiff = Math.abs(z - best);
@@ -415,6 +447,7 @@
         strokes,
         items: items.map(it => ({
           id: it.id, type: it.type, x: it.x, y: it.y, w: it.w, h: it.h,
+          anchored: !!it.anchored,
           text: it.text, color: it.color, fontSize: it.fontSize, src: it.src
         }))
       });
@@ -454,6 +487,8 @@
           cam = JSON.parse(c);
           cam.zoom = snapToZoomStep(cam.zoom || 1);
         }
+        const a = localStorage.getItem('infinite_canvas_active_v2');
+        if (a) lastActivePos = JSON.parse(a);
       } catch (e) {}
     }
 
@@ -491,94 +526,122 @@
       return lines;
     }
 
-    function getHandles(it) {
-      const mx = it.x + it.w / 2;
-      const my = it.y + it.h / 2;
+    function getItemRectScreen(it) {
+      if (it.anchored) {
+        return { x: it.x, y: it.y, w: it.w, h: it.h };
+      }
+      const p = worldToScreen(it.x, it.y);
+      return { x: p.x, y: p.y, w: it.w * cam.zoom, h: it.h * cam.zoom };
+    }
+
+    function getHandlesScreen(rect) {
+      const mx = rect.x + rect.w / 2;
+      const my = rect.y + rect.h / 2;
       return [
-        { name: 'nw', x: it.x, y: it.y },
-        { name: 'n',  x: mx,   y: it.y },
-        { name: 'ne', x: it.x + it.w, y: it.y },
-        { name: 'e',  x: it.x + it.w, y: my },
-        { name: 'se', x: it.x + it.w, y: it.y + it.h },
-        { name: 's',  x: mx,   y: it.y + it.h },
-        { name: 'sw', x: it.x, y: it.y + it.h },
-        { name: 'w',  x: it.x, y: my }
+        { name: 'nw', x: rect.x, y: rect.y },
+        { name: 'n',  x: mx,     y: rect.y },
+        { name: 'ne', x: rect.x + rect.w, y: rect.y },
+        { name: 'e',  x: rect.x + rect.w, y: my },
+        { name: 'se', x: rect.x + rect.w, y: rect.y + rect.h },
+        { name: 's',  x: mx,     y: rect.y + rect.h },
+        { name: 'sw', x: rect.x, y: rect.y + rect.h },
+        { name: 'w',  x: rect.x, y: my }
       ];
     }
 
-    function hitHandle(sx, sy, it) {
-      const handles = getHandles(it);
+    function hitHandleScreen(sx, sy, it) {
+      const handles = getHandlesScreen(getItemRectScreen(it));
       for (const h of handles) {
-        const p = worldToScreen(h.x, h.y);
-        if (Math.hypot(sx - p.x, sy - p.y) <= HANDLE_HIT) return h.name;
+        if (Math.hypot(sx - h.x, sy - h.y) <= HANDLE_HIT) return h.name;
       }
       return null;
     }
 
-    function hitItem(wx, wy) {
+    function hitItemScreen(sx, sy) {
       for (let i = items.length - 1; i >= 0; i--) {
         const it = items[i];
-        if (wx >= it.x && wx <= it.x + it.w && wy >= it.y && wy <= it.y + it.h) {
+        const r = getItemRectScreen(it);
+        if (sx >= r.x && sx <= r.x + r.w && sy >= r.y && sy <= r.y + r.h) {
           return it;
         }
       }
       return null;
     }
 
-    function drawSceneContent(c, isExport = false) {
-      // Draw Items
-      for (const it of items) {
-        if (it.id === editingId && !isExport) continue;
-        if (it.type === 'image' && it.imgEl && it.imgEl.complete) {
-          c.drawImage(it.imgEl, it.x, it.y, it.w, it.h);
-        } else if (it.type === 'text') {
-          const lines = wrapText(c, it.text, it.w, it.fontSize);
-          c.fillStyle = it.color || (dark ? '#f1f5f9' : '#18181b');
-          c.font = `500 ${it.fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
-          c.textBaseline = 'top';
-          const lineH = it.fontSize * 1.35;
-          for (let i = 0; i < lines.length; i++) {
-            const ly = it.y + 6 + i * lineH;
-            if (ly + lineH > it.y + it.h + 4 && cropMode && !isExport) break;
-            c.fillText(lines[i], it.x + 6, ly);
-          }
-        }
+    function drawItem(c, it, isExport = false) {
+      if (it.id === editingId && !isExport) return;
+      const isPinned = !!it.anchored && !isExport;
 
-        // Selection & Crop Handles (screen only)
-        if (!isExport && it.id === selectedId) {
-          c.save();
-          const inv = 1 / cam.zoom;
-          c.strokeStyle = dark ? '#3b82f6' : '#2563eb';
-          c.lineWidth = (cropMode ? 2.5 : 1.5) * inv;
-          if (!cropMode) c.setLineDash([6 * inv, 4 * inv]);
-          c.strokeRect(it.x, it.y, it.w, it.h);
-          c.setLineDash([]);
+      c.save();
+      if (isPinned) {
+        c.setTransform(1, 0, 0, 1, 0, 0);
+      }
 
-          if (cropMode) {
-            const handles = getHandles(it);
-            for (const h of handles) {
-              const isCorner = h.name.length === 2;
-              if (isCorner) {
-                const sz = 11 * inv;
-                c.fillStyle = '#ffffff';
-                c.strokeStyle = dark ? '#3b82f6' : '#2563eb';
-                c.lineWidth = 2.5 * inv;
-                c.fillRect(h.x - sz / 2, h.y - sz / 2, sz, sz);
-                c.strokeRect(h.x - sz / 2, h.y - sz / 2, sz, sz);
-              } else {
-                const horiz = (h.name === 'n' || h.name === 's');
-                const bw = (horiz ? 22 : 6) * inv;
-                const bh = (horiz ? 6 : 22) * inv;
-                c.fillStyle = dark ? '#3b82f6' : '#2563eb';
-                c.fillRect(h.x - bw / 2, h.y - bh / 2, bw, bh);
-              }
-            }
-          }
-          c.restore();
+      if (it.type === 'image' && it.imgEl && it.imgEl.complete) {
+        c.drawImage(it.imgEl, it.x, it.y, it.w, it.h);
+      } else if (it.type === 'text') {
+        const lines = wrapText(c, it.text, it.w, it.fontSize);
+        c.fillStyle = it.color || (dark ? '#f1f5f9' : '#18181b');
+        c.font = `500 ${it.fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+        c.textBaseline = 'top';
+        const lineH = it.fontSize * 1.35;
+        for (let i = 0; i < lines.length; i++) {
+          const ly = it.y + 6 + i * lineH;
+          if (ly + lineH > it.y + it.h + 4 && cropMode && !isExport) break;
+          c.fillText(lines[i], it.x + 6, ly);
         }
       }
 
-      // Draw Freehand Strokes
+      if (!isExport && it.id === selectedId) {
+        const inv = isPinned ? 1 : 1 / cam.zoom;
+        c.strokeStyle = dark ? '#3b82f6' : '#2563eb';
+        c.lineWidth = (cropMode ? 2.5 : 1.5) * inv;
+        if (!cropMode) c.setLineDash([6 * inv, 4 * inv]);
+        c.strokeRect(it.x, it.y, it.w, it.h);
+        c.setLineDash([]);
+
+        if (cropMode) {
+          const mx = it.x + it.w / 2;
+          const my = it.y + it.h / 2;
+          const handles = [
+            { name: 'nw', x: it.x, y: it.y },
+            { name: 'n',  x: mx,   y: it.y },
+            { name: 'ne', x: it.x + it.w, y: it.y },
+            { name: 'e',  x: it.x + it.w, y: my },
+            { name: 'se', x: it.x + it.w, y: it.y + it.h },
+            { name: 's',  x: mx,   y: it.y + it.h },
+            { name: 'sw', x: it.x, y: it.y + it.h },
+            { name: 'w',  x: it.x, y: my }
+          ];
+          for (const h of handles) {
+            const isCorner = h.name.length === 2;
+            if (isCorner) {
+              const sz = 11 * inv;
+              c.fillStyle = '#ffffff';
+              c.strokeStyle = dark ? '#3b82f6' : '#2563eb';
+              c.lineWidth = 2.5 * inv;
+              c.fillRect(h.x - sz / 2, h.y - sz / 2, sz, sz);
+              c.strokeRect(h.x - sz / 2, h.y - sz / 2, sz, sz);
+            } else {
+              const horiz = (h.name === 'n' || h.name === 's');
+              const bw = (horiz ? 22 : 6) * inv;
+              const bh = (horiz ? 6 : 22) * inv;
+              c.fillStyle = dark ? '#3b82f6' : '#2563eb';
+              c.fillRect(h.x - bw / 2, h.y - bh / 2, bw, bh);
+            }
+          }
+        }
+      }
+      c.restore();
+    }
+
+    function drawSceneContent(c, isExport = false) {
+      // Unanchored items in world space
+      for (const it of items) {
+        if (!it.anchored) drawItem(c, it, isExport);
+      }
+
+      // Freehand Strokes in world space
       c.lineCap = 'round';
       c.lineJoin = 'round';
       for (const s of strokes) {
@@ -604,6 +667,57 @@
         c.lineTo(last.x, last.y);
         c.stroke();
       }
+
+      // Anchored (screen-pinned) items on top
+      if (!isExport) {
+        for (const it of items) {
+          if (it.anchored) drawItem(c, it, false);
+        }
+      }
+    }
+
+    function drawLastActiveHint(vw, vh) {
+      if (!lastActivePos) {
+        returnHintBtn.classList.remove('visible');
+        return;
+      }
+      const p = worldToScreen(lastActivePos.x, lastActivePos.y);
+      const marginX = vw * 0.42;
+      const marginY = vh * 0.42;
+      const dx = p.x - vw / 2;
+      const dy = p.y - vh / 2;
+      const farAway = Math.abs(dx) > marginX || Math.abs(dy) > marginY;
+
+      returnHintBtn.classList.toggle('visible', farAway);
+      if (!farAway) return;
+
+      // Clamp hint indicator inside viewport edge
+      const pad = 68;
+      const angle = Math.atan2(dy, dx);
+      const cx = Math.max(pad, Math.min(vw - pad, p.x));
+      const cy = Math.max(pad, Math.min(vh - pad, p.y));
+
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.strokeStyle = dark ? 'rgba(96, 165, 250, 0.7)' : 'rgba(37, 99, 235, 0.65)';
+      ctx.fillStyle = dark ? 'rgba(96, 165, 250, 0.85)' : 'rgba(37, 99, 235, 0.85)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.arc(cx, cy, 14, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Directional arrow toward last active point
+      ctx.translate(cx, cy);
+      ctx.rotate(angle);
+      ctx.beginPath();
+      ctx.moveTo(22, 0);
+      ctx.lineTo(15, -5);
+      ctx.lineTo(15, 5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
     }
 
     function render() {
@@ -642,8 +756,17 @@
       }
 
       drawSceneContent(ctx, false);
+      drawLastActiveHint(vw, vh);
       ctx.restore();
     }
+
+    returnHintBtn.onclick = () => {
+      if (!lastActivePos) return;
+      cam.x = lastActivePos.x;
+      cam.y = lastActivePos.y;
+      saveToLocal();
+      render();
+    };
 
     function setZoom(newZoom, centerScreen = null, snap = false) {
       const target = snap ? snapToZoomStep(newZoom) : Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, newZoom));
@@ -682,6 +805,26 @@
           render();
         }, cropMode);
         rightRail.appendChild(cropBtn);
+
+        if (sel.type === 'image') {
+          const pinBtn = makeBtn('📌', sel.anchored ? 'Unanchor (moves with pan)' : 'Anchor (stays fixed on screen)', () => {
+            pushHistory();
+            if (!sel.anchored) {
+              const r = getItemRectScreen(sel);
+              sel.x = r.x; sel.y = r.y; sel.w = r.w; sel.h = r.h;
+              sel.anchored = true;
+            } else {
+              const w = screenToWorld(sel.x, sel.y);
+              sel.x = w.x; sel.y = w.y;
+              sel.w = Math.max(40, sel.w / cam.zoom);
+              sel.h = Math.max(40, sel.h / cam.zoom);
+              sel.anchored = false;
+            }
+            updateRightRail();
+            render();
+          }, !!sel.anchored);
+          rightRail.appendChild(pinBtn);
+        }
 
         if (sel.type === 'text') {
           rightRail.appendChild(makeBtn('✎', 'Edit Text', () => startEditingText(sel)));
@@ -743,7 +886,6 @@
         rightRail.appendChild(makeBadge(penSize));
         rightRail.appendChild(makeBtn('−', 'Thinner', () => { penSize = Math.max(1, penSize - 1); updateRightRail(); }, false, true));
       } else if (tool === 'eraser') {
-        // Stroke vs Area Eraser Toggle
         rightRail.appendChild(makeBtn('Stroke', 'Remove whole stroke', () => {
           eraserMode = 'stroke';
           updateRightRail();
@@ -757,7 +899,6 @@
         rightRail.appendChild(makeBadge(eraserSize));
         rightRail.appendChild(makeBtn('−', 'Smaller Eraser', () => { eraserSize = Math.max(6, eraserSize - 6); updateRightRail(); }, false, true));
       } else {
-        // Fixed Zoom Presets: 50%, 75%, 100%, 200%, 300%
         for (const z of ZOOM_STEPS) {
           const active = Math.abs(cam.zoom - z) < 0.05;
           rightRail.appendChild(makeBtn(`${Math.round(z * 100)}%`, `Zoom ${Math.round(z * 100)}%`, () => {
@@ -795,13 +936,14 @@
 
     function startEditingText(it) {
       editingId = it.id;
-      const p = worldToScreen(it.x, it.y);
+      const r = getItemRectScreen(it);
+      const scale = it.anchored ? 1 : cam.zoom;
       textEditor.style.display = 'block';
-      textEditor.style.left = p.x + 'px';
-      textEditor.style.top = p.y + 'px';
-      textEditor.style.width = Math.max(80, it.w * cam.zoom) + 'px';
-      textEditor.style.minHeight = Math.max(40, it.h * cam.zoom) + 'px';
-      textEditor.style.fontSize = (it.fontSize * cam.zoom) + 'px';
+      textEditor.style.left = r.x + 'px';
+      textEditor.style.top = r.y + 'px';
+      textEditor.style.width = Math.max(80, r.w) + 'px';
+      textEditor.style.minHeight = Math.max(40, r.h) + 'px';
+      textEditor.style.fontSize = (it.fontSize * scale) + 'px';
       textEditor.style.color = it.color;
       textEditor.value = it.text || '';
       textEditor.focus();
@@ -821,6 +963,7 @@
           pushHistory();
           it.text = textEditor.value;
           autoFitTextHeight(it);
+          if (!it.anchored) markActive(it.x + it.w / 2, it.y + it.h / 2);
         }
       }
       editingId = null;
@@ -830,13 +973,12 @@
     }
     textEditor.addEventListener('blur', commitTextEdit);
 
-    // Eraser supporting both Whole-Stroke and Partial Area erase
     function eraseAt(wx, wy) {
       const r = eraserSize / cam.zoom;
       if (eraserMode === 'stroke') {
         const before = strokes.length;
         strokes = strokes.filter(s => !s.points.some(pt => Math.hypot(pt.x - wx, pt.y - wy) <= r));
-        if (strokes.length !== before) render();
+        if (strokes.length !== before) { markActive(wx, wy); render(); }
       } else {
         let changed = false;
         const nextStrokes = [];
@@ -845,22 +987,18 @@
           for (const pt of s.points) {
             if (Math.hypot(pt.x - wx, pt.y - wy) <= r) {
               changed = true;
-              if (current.length > 1) {
-                nextStrokes.push({ points: current, color: s.color, size: s.size });
-              }
+              if (current.length > 1) nextStrokes.push({ points: current, color: s.color, size: s.size });
               current = [];
             } else {
               current.push(pt);
             }
           }
-          if (current.length > 1) {
-            nextStrokes.push({ points: current, color: s.color, size: s.size });
-          } else if (current.length === 1 && s.points.length === 1) {
-            nextStrokes.push(s);
-          }
+          if (current.length > 1) nextStrokes.push({ points: current, color: s.color, size: s.size });
+          else if (current.length === 1 && s.points.length === 1) nextStrokes.push(s);
         }
         if (changed) {
           strokes = nextStrokes;
+          markActive(wx, wy);
           render();
         }
       }
@@ -888,15 +1026,16 @@
       if (selectedId && cropMode) {
         const sel = items.find(i => i.id === selectedId);
         if (sel) {
-          const handle = hitHandle(e.clientX, e.clientY, sel);
+          const handle = hitHandleScreen(e.clientX, e.clientY, sel);
           if (handle) {
             pushHistory();
+            const coord = sel.anchored ? { x: e.clientX, y: e.clientY } : w;
             draggingItem = {
               id: sel.id,
               mode: 'handle',
               handle,
-              startX: w.x,
-              startY: w.y,
+              startX: coord.x,
+              startY: coord.y,
               orig: { x: sel.x, y: sel.y, w: sel.w, h: sel.h }
             };
             return;
@@ -905,7 +1044,7 @@
       }
 
       if (tool === 'pan') {
-        const hit = hitItem(w.x, w.y);
+        const hit = hitItemScreen(e.clientX, e.clientY);
         if (hit) {
           const now = Date.now();
           if (hit.type === 'text' && lastTap.id === hit.id && now - lastTap.time < 320) {
@@ -918,11 +1057,12 @@
           lastTap = { time: now, id: hit.id };
           selectedId = hit.id;
           pushHistory();
+          const coord = hit.anchored ? { x: e.clientX, y: e.clientY } : w;
           draggingItem = {
             id: hit.id,
             mode: 'move',
-            startX: w.x,
-            startY: w.y,
+            startX: coord.x,
+            startY: coord.y,
             orig: { x: hit.x, y: hit.y, w: hit.w, h: hit.h }
           };
           updateRightRail();
@@ -945,6 +1085,7 @@
         pushHistory();
         drawingStroke = { points: [{ x: w.x, y: w.y }], color: penColor, size: penSize / cam.zoom };
         strokes.push(drawingStroke);
+        markActive(w.x, w.y);
         render();
       } else if (tool === 'eraser') {
         pushHistory();
@@ -977,8 +1118,9 @@
       if (draggingItem) {
         const it = items.find(i => i.id === draggingItem.id);
         if (!it) return;
-        const dx = w.x - draggingItem.startX;
-        const dy = w.y - draggingItem.startY;
+        const curr = it.anchored ? { x: e.clientX, y: e.clientY } : w;
+        const dx = curr.x - draggingItem.startX;
+        const dy = curr.y - draggingItem.startY;
         const o = draggingItem.orig;
 
         if (draggingItem.mode === 'move') {
@@ -1005,6 +1147,7 @@
             autoFitTextHeight(it);
           }
         }
+        if (!it.anchored) markActive(it.x + it.w / 2, it.y + it.h / 2);
         render();
         return;
       }
@@ -1016,6 +1159,7 @@
         render();
       } else if (tool === 'pen' && drawingStroke) {
         drawingStroke.points.push({ x: w.x, y: w.y });
+        markActive(w.x, w.y);
         render();
       } else if (tool === 'eraser') {
         eraseAt(w.x, w.y);
@@ -1027,7 +1171,7 @@
       if (pointers.size < 2) {
         if (isPinching) {
           isPinching = false;
-          setZoom(cam.zoom, null, true); // Snap cleanly to 50/75/100/200/300%
+          setZoom(cam.zoom, null, true);
           updateRightRail();
         }
         lastPinchDist = 0;
@@ -1073,12 +1217,14 @@
         y: cam.y - 30,
         w: 220,
         h: 56,
+        anchored: false,
         text: '',
         color: dark ? '#f1f5f9' : '#18181b',
         fontSize
       };
       items.push(it);
       selectedId = it.id;
+      markActive(cam.x, cam.y);
       setTool('pan');
       startEditingText(it);
     };
@@ -1107,12 +1253,14 @@
             x: cam.x - w / 2,
             y: cam.y - h / 2,
             w, h,
+            anchored: false,
             src: ev.target.result,
             imgEl: img
           };
           items.push(it);
           selectedId = it.id;
           cropMode = true;
+          markActive(cam.x, cam.y);
           setTool('pan');
           saveToLocal();
           render();
@@ -1144,7 +1292,8 @@
       render();
     };
     document.getElementById('btnToggleUI').onclick = () => {
-      leftRail.classList.toggle('minimized');
+      const isMin = leftRail.classList.toggle('minimized');
+      rightRail.classList.toggle('minimized', isMin);
       insertSubmenu.classList.remove('open');
     };
 
@@ -1160,13 +1309,13 @@
       items = [];
       selectedId = null;
       cropMode = false;
+      lastActivePos = null;
       saveToLocal();
       updateRightRail();
       render();
       modalOverlay.classList.remove('open');
     };
 
-    // Tight bounding box + high-res (3x) crisp PNG export
     function getExportBounds() {
       let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
       for (const s of strokes) {
@@ -1179,6 +1328,7 @@
         }
       }
       for (const it of items) {
+        if (it.anchored) continue;
         minX = Math.min(minX, it.x);
         minY = Math.min(minY, it.y);
         maxX = Math.max(maxX, it.x + it.w);
