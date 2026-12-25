@@ -4,7 +4,6 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>Infinite Notes Canvas</title>
-  <!-- jsPDF for clean PDF export -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <style>
     * {
@@ -20,18 +19,23 @@
       width: 100%;
       height: 100%;
       overflow: hidden;
-      background-color: #1e1e1e;
+      background-color: #ffffff;
       font-family: system-ui, -apple-system, sans-serif;
+      transition: background-color 0.2s ease;
+    }
+
+    body.dark {
+      background-color: #141416;
     }
 
     #canvas {
       display: block;
       width: 100%;
       height: 100%;
-      background-color: #ffffff;
       cursor: crosshair;
     }
 
+    /* Minimizable Toolbar */
     #toolbar {
       position: fixed;
       bottom: 16px;
@@ -40,26 +44,75 @@
       display: flex;
       flex-wrap: wrap;
       justify-content: center;
-      gap: 8px;
-      padding: 10px 14px;
-      background: rgba(28, 28, 30, 0.92);
-      backdrop-filter: blur(8px);
+      align-items: center;
+      gap: 7px;
+      padding: 9px 12px;
+      background: rgba(242, 242, 247, 0.94);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(0, 0, 0, 0.1);
       border-radius: 16px;
-      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.35);
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.18);
       z-index: 100;
       max-width: 96vw;
+      transition: all 0.2s ease;
+    }
+
+    body.dark #toolbar {
+      background: rgba(28, 28, 30, 0.94);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.45);
+    }
+
+    #toolbar.collapsed {
+      display: none;
+    }
+
+    #fab-expand {
+      position: fixed;
+      bottom: 18px;
+      right: 18px;
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      border: 1px solid rgba(0, 0, 0, 0.12);
+      background: rgba(242, 242, 247, 0.94);
+      color: #111;
+      font-size: 20px;
+      font-weight: 700;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22);
+      backdrop-filter: blur(10px);
+      z-index: 101;
+      cursor: pointer;
+    }
+
+    body.dark #fab-expand {
+      background: rgba(36, 36, 40, 0.94);
+      color: #f2f2f7;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+    }
+
+    #fab-expand.visible {
+      display: flex;
     }
 
     button {
       border: none;
       border-radius: 10px;
-      padding: 8px 12px;
+      padding: 8px 11px;
       font-size: 13px;
       font-weight: 600;
-      color: #f2f2f7;
-      background: #3a3a3c;
+      color: #1c1c1e;
+      background: #e5e5ea;
       cursor: pointer;
       transition: background 0.15s, transform 0.1s;
+    }
+
+    body.dark button {
+      color: #f2f2f7;
+      background: #3a3a3c;
     }
 
     button:active {
@@ -67,29 +120,37 @@
     }
 
     button.active {
-      background: #0a84ff;
-      color: #fff;
+      background: #0a84ff !important;
+      color: #fff !important;
     }
 
     button.danger {
-      background: #ff453a;
+      background: #ff453a !important;
+      color: #fff !important;
     }
 
     button.save {
-      background: #30d158;
-      color: #111;
+      background: #30d158 !important;
+      color: #111 !important;
     }
 
     .divider {
       width: 1px;
-      background: rgba(255, 255, 255, 0.2);
+      height: 22px;
+      background: rgba(0, 0, 0, 0.15);
       margin: 0 2px;
+    }
+
+    body.dark .divider {
+      background: rgba(255, 255, 255, 0.2);
     }
   </style>
 </head>
 <body>
 
   <canvas id="canvas"></canvas>
+
+  <button id="fab-expand" title="Open toolbar">≡</button>
 
   <div id="toolbar">
     <button id="btn-pen" class="active">Pen</button>
@@ -99,8 +160,12 @@
     <button id="btn-undo">Undo</button>
     <button id="btn-clear" class="danger">Clear</button>
     <div class="divider"></div>
-    <button id="btn-save-png" class="save">Save PNG</button>
-    <button id="btn-save-pdf" class="save">Save PDF</button>
+    <button id="btn-theme">Dark</button>
+    <div class="divider"></div>
+    <button id="btn-save-png" class="save">PNG</button>
+    <button id="btn-save-pdf" class="save">PDF</button>
+    <div class="divider"></div>
+    <button id="btn-minimize" title="Minimize toolbar">×</button>
   </div>
 
   <script>
@@ -109,16 +174,37 @@
 
     // State
     let mode = 'pen'; // 'pen' | 'eraser' | 'pan'
-    let strokes = []; // Each stroke: { points: [{x, y}], color, width, isEraser }
+    let isDarkTheme = false;
+    let strokes = []; // Each stroke: { points: [{x, y}], width, isEraser }
     let currentStroke = null;
     let isDrawing = false;
     let isPanning = false;
     let panStart = { x: 0, y: 0 };
 
-    // Camera offset (for true 2-axis panning)
+    // Camera state (true 2-axis pan + zoom)
     let offset = { x: 0, y: 0 };
+    let scale = 1;
+    const MIN_SCALE = 0.2;
+    const MAX_SCALE = 8;
 
-    // Handle high-DPI displays so lines appear sharp and exact at touch points
+    // Two-finger pan & pinch-zoom tracking
+    const activePointers = new Map();
+    let isTwoFingerGesture = false;
+    let lastGestureCenter = null;
+    let lastGestureDist = 0;
+
+    // Export resolution multiplier for crisp PNG/PDF
+    const EXPORT_SCALE = 3;
+
+    function getBgColor() {
+      return isDarkTheme ? '#141416' : '#ffffff';
+    }
+
+    function getInkColor() {
+      return isDarkTheme ? '#f2f2f7' : '#111111';
+    }
+
+    // High-DPI canvas sizing
     function resizeCanvas() {
       const dpr = window.devicePixelRatio || 1;
       const rect = canvas.getBoundingClientRect();
@@ -130,44 +216,80 @@
 
     window.addEventListener('resize', resizeCanvas);
 
-    // Convert screen pointer coordinates to world (canvas) coordinates
-    function getWorldPoint(e) {
+    // Convert screen coordinates to world coordinates (accounts for both pan & zoom)
+    function getWorldPoint(clientX, clientY) {
       const rect = canvas.getBoundingClientRect();
       return {
-        x: (e.clientX - rect.left) - offset.x,
-        y: (e.clientY - rect.top) - offset.y
+        x: (clientX - rect.left - offset.x) / scale,
+        y: (clientY - rect.top - offset.y) / scale
       };
     }
 
-    // Draw all strokes
-    function render() {
-      const rect = canvas.getBoundingClientRect();
-      ctx.save();
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, rect.width, rect.height);
+    function getTwoFingerMetrics() {
+      const pts = Array.from(activePointers.values());
+      const dx = pts[1].x - pts[0].x;
+      const dy = pts[1].y - pts[0].y;
+      return {
+        center: {
+          x: (pts[0].x + pts[1].x) / 2,
+          y: (pts[0].y + pts[1].y) / 2
+        },
+        dist: Math.hypot(dx, dy)
+      };
+    }
 
-      ctx.translate(offset.x, offset.y);
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
+    function drawStrokesOnContext(targetCtx, bgColor, inkColor) {
+      targetCtx.lineCap = 'round';
+      targetCtx.lineJoin = 'round';
 
       for (const stroke of strokes) {
         if (stroke.points.length < 2) continue;
-        ctx.beginPath();
-        ctx.strokeStyle = stroke.isEraser ? '#ffffff' : stroke.color;
-        ctx.lineWidth = stroke.width;
-        ctx.moveTo(stroke.points[0].x, stroke.points[0].y);
+        targetCtx.beginPath();
+        targetCtx.strokeStyle = stroke.isEraser ? bgColor : inkColor;
+        targetCtx.lineWidth = stroke.width;
+        targetCtx.moveTo(stroke.points[0].x, stroke.points[0].y);
         for (let i = 1; i < stroke.points.length; i++) {
-          ctx.lineTo(stroke.points[i].x, stroke.points[i].y);
+          targetCtx.lineTo(stroke.points[i].x, stroke.points[i].y);
         }
-        ctx.stroke();
+        targetCtx.stroke();
       }
+    }
+
+    function render() {
+      const rect = canvas.getBoundingClientRect();
+      const bg = getBgColor();
+      const ink = getInkColor();
+
+      ctx.save();
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, rect.width, rect.height);
+      ctx.translate(offset.x, offset.y);
+      ctx.scale(scale, scale);
+      drawStrokesOnContext(ctx, bg, ink);
       ctx.restore();
     }
 
-    // Pointer events (works for touch, stylus, and mouse)
+    // Pointer events (1-finger draw/pan + 2-finger simultaneous pan & pinch-zoom)
     canvas.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       canvas.setPointerCapture(e.pointerId);
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (activePointers.size >= 2) {
+        // Cancel accidental dot/line from the first finger
+        if (isDrawing && currentStroke) {
+          strokes.pop();
+          currentStroke = null;
+          isDrawing = false;
+        }
+        isPanning = false;
+        isTwoFingerGesture = true;
+        const { center, dist } = getTwoFingerMetrics();
+        lastGestureCenter = center;
+        lastGestureDist = dist;
+        render();
+        return;
+      }
 
       if (mode === 'pan') {
         isPanning = true;
@@ -176,11 +298,10 @@
       }
 
       isDrawing = true;
-      const pt = getWorldPoint(e);
+      const pt = getWorldPoint(e.clientX, e.clientY);
       currentStroke = {
         points: [pt],
-        color: '#111111',
-        width: mode === 'eraser' ? 24 : 3,
+        width: (mode === 'eraser' ? 24 : 3) / scale,
         isEraser: mode === 'eraser'
       };
       strokes.push(currentStroke);
@@ -188,6 +309,39 @@
     });
 
     canvas.addEventListener('pointermove', (e) => {
+      if (activePointers.has(e.pointerId)) {
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      }
+
+      if (isTwoFingerGesture && activePointers.size >= 2) {
+        e.preventDefault();
+        const rect = canvas.getBoundingClientRect();
+        const { center, dist } = getTwoFingerMetrics();
+
+        // 1. Pan by midpoint movement
+        const dx = center.x - lastGestureCenter.x;
+        const dy = center.y - lastGestureCenter.y;
+        offset.x += dx;
+        offset.y += dy;
+
+        // 2. Pinch-to-zoom anchored to the new midpoint
+        if (lastGestureDist > 0 && dist > 0) {
+          const zoomFactor = dist / lastGestureDist;
+          const newScale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale * zoomFactor));
+          const cx = center.x - rect.left;
+          const cy = center.y - rect.top;
+
+          offset.x = cx - ((cx - offset.x) * (newScale / scale));
+          offset.y = cy - ((cy - offset.y) * (newScale / scale));
+          scale = newScale;
+        }
+
+        lastGestureCenter = center;
+        lastGestureDist = dist;
+        render();
+        return;
+      }
+
       if (isPanning) {
         e.preventDefault();
         offset.x = e.clientX - panStart.x;
@@ -198,27 +352,54 @@
 
       if (!isDrawing || !currentStroke) return;
       e.preventDefault();
-      currentStroke.points.push(getWorldPoint(e));
+      currentStroke.points.push(getWorldPoint(e.clientX, e.clientY));
       render();
     });
 
     function endPointer(e) {
-      isDrawing = false;
-      isPanning = false;
-      currentStroke = null;
+      activePointers.delete(e.pointerId);
+      if (activePointers.size < 2) {
+        isTwoFingerGesture = false;
+        lastGestureCenter = null;
+        lastGestureDist = 0;
+      }
+      if (activePointers.size === 0) {
+        isDrawing = false;
+        isPanning = false;
+        currentStroke = null;
+      }
     }
 
     canvas.addEventListener('pointerup', endPointer);
     canvas.addEventListener('pointercancel', endPointer);
 
-    // Toolbar buttons
+    // Optional: mouse wheel zoom for desktop testing
+    canvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      const zoomFactor = e.deltaY < 0 ? 1.1 : 0.9;
+      const newScale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale * zoomFactor));
+      const cx = e.clientX - rect.left;
+      const cy = e.clientY - rect.top;
+
+      offset.x = cx - ((cx - offset.x) * (newScale / scale));
+      offset.y = cy - ((cy - offset.y) * (newScale / scale));
+      scale = newScale;
+      render();
+    }, { passive: false });
+
+    // Toolbar controls
+    const toolbar = document.getElementById('toolbar');
+    const fabExpand = document.getElementById('fab-expand');
     const btnPen = document.getElementById('btn-pen');
     const btnEraser = document.getElementById('btn-eraser');
     const btnPan = document.getElementById('btn-pan');
     const btnUndo = document.getElementById('btn-undo');
     const btnClear = document.getElementById('btn-clear');
+    const btnTheme = document.getElementById('btn-theme');
     const btnSavePng = document.getElementById('btn-save-png');
     const btnSavePdf = document.getElementById('btn-save-pdf');
+    const btnMinimize = document.getElementById('btn-minimize');
 
     function setMode(newMode) {
       mode = newMode;
@@ -244,11 +425,29 @@
       if (confirm('Clear the entire canvas?')) {
         strokes = [];
         offset = { x: 0, y: 0 };
+        scale = 1;
         render();
       }
     });
 
-    // Helper: Render entire drawing (cropped to bounding box with padding) to an offscreen canvas
+    btnTheme.addEventListener('click', () => {
+      isDarkTheme = !isDarkTheme;
+      document.body.classList.toggle('dark', isDarkTheme);
+      btnTheme.textContent = isDarkTheme ? 'Light' : 'Dark';
+      render();
+    });
+
+    btnMinimize.addEventListener('click', () => {
+      toolbar.classList.add('collapsed');
+      fabExpand.classList.add('visible');
+    });
+
+    fabExpand.addEventListener('click', () => {
+      toolbar.classList.remove('collapsed');
+      fabExpand.classList.remove('visible');
+    });
+
+    // High-resolution export canvas (3x scale for sharp PNG & PDF)
     function createExportCanvas() {
       const nonEmpty = strokes.filter(s => s.points.length > 0 && !s.isEraser);
       if (nonEmpty.length === 0) {
@@ -267,43 +466,31 @@
       }
 
       const padding = 40;
-      const width = Math.max(100, Math.ceil(maxX - minX + padding * 2));
-      const height = Math.max(100, Math.ceil(maxY - minY + padding * 2));
+      const logicalWidth = Math.max(100, Math.ceil(maxX - minX + padding * 2));
+      const logicalHeight = Math.max(100, Math.ceil(maxY - minY + padding * 2));
 
       const exportCanvas = document.createElement('canvas');
-      exportCanvas.width = width;
-      exportCanvas.height = height;
+      exportCanvas.width = logicalWidth * EXPORT_SCALE;
+      exportCanvas.height = logicalHeight * EXPORT_SCALE;
       const ectx = exportCanvas.getContext('2d');
 
-      // White background
-      ectx.fillStyle = '#ffffff';
-      ectx.fillRect(0, 0, width, height);
+      const bg = getBgColor();
+      const ink = getInkColor();
 
+      ectx.scale(EXPORT_SCALE, EXPORT_SCALE);
+      ectx.fillStyle = bg;
+      ectx.fillRect(0, 0, logicalWidth, logicalHeight);
       ectx.translate(-minX + padding, -minY + padding);
-      ectx.lineCap = 'round';
-      ectx.lineJoin = 'round';
+      drawStrokesOnContext(ectx, bg, ink);
 
-      for (const stroke of strokes) {
-        if (stroke.points.length < 2) continue;
-        ectx.beginPath();
-        ectx.strokeStyle = stroke.isEraser ? '#ffffff' : stroke.color;
-        ectx.lineWidth = stroke.width;
-        ectx.moveTo(stroke.points[0].x, stroke.points[0].y);
-        for (let i = 1; i < stroke.points.length; i++) {
-          ectx.lineTo(stroke.points[i].x, stroke.points[i].y);
-        }
-        ectx.stroke();
-      }
-
-      return exportCanvas;
+      return { canvas: exportCanvas, logicalWidth, logicalHeight };
     }
 
-    // Export as real PNG file via Blob
     btnSavePng.addEventListener('click', () => {
-      const exportCanvas = createExportCanvas();
-      if (!exportCanvas) return;
+      const result = createExportCanvas();
+      if (!result) return;
 
-      exportCanvas.toBlob((blob) => {
+      result.canvas.toBlob((blob) => {
         if (!blob) return;
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
@@ -313,32 +500,30 @@
         a.click();
         document.body.removeChild(a);
         URL.revokeObjectURL(url);
-      }, 'image/png');
+      }, 'image/png', 1.0);
     });
 
-    // Export as real PDF file using jsPDF
     btnSavePdf.addEventListener('click', () => {
-      const exportCanvas = createExportCanvas();
-      if (!exportCanvas) return;
+      const result = createExportCanvas();
+      if (!result) return;
 
       const { jsPDF } = window.jspdf;
-      const imgData = exportCanvas.toDataURL('image/png');
-      const w = exportCanvas.width;
-      const h = exportCanvas.height;
+      const imgData = result.canvas.toDataURL('image/png', 1.0);
+      const w = result.logicalWidth;
+      const h = result.logicalHeight;
 
-      // Match PDF orientation and size to the drawing
       const orientation = w >= h ? 'landscape' : 'portrait';
       const pdf = new jsPDF({
         orientation,
         unit: 'px',
-        format: [w, h]
+        format: [w, h],
+        compress: false
       });
 
-      pdf.addImage(imgData, 'PNG', 0, 0, w, h);
+      pdf.addImage(imgData, 'PNG', 0, 0, w, h, undefined, 'NONE');
       pdf.save(`note-${Date.now()}.pdf`);
     });
 
-    // Initialize
     resizeCanvas();
   </script>
 </body>
