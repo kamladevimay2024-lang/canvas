@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Infinite Canvas Notes</title>
+  <style>
+    :root {
+      --bg: #0f1115;
+      --panel: #181c24;
+      --border: #2c3340;
+      --text: #eef2f7;
+      --accent: #4f8cff;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, sans-serif;
+      touch-action: none;
+    }
+    canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      touch-action: none;
+    }
+    .bar {
+      position: fixed;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 6px;
+      padding: 8px;
+      background: rgba(24, 28, 36, 0.92);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      backdrop-filter: blur(8px);
+      z-index: 10;
+      max-width: 96vw;
+      overflow-x: auto;
+    }
+    .top { top: 10px; }
+    .bottom { bottom: 12px; }
+    button, label.btn {
+      border: 1px solid var(--border);
+      background: #222834;
+      color: var(--text);
+      padding: 8px 11px;
+      border-radius: 10px;
+      font-size: 13px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    button.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+      font-weight: 600;
+    }
+    .status {
+      display: flex;
+      align-items: center;
+      padding: 0 8px;
+      font-size: 12px;
+      opacity: 0.85;
+      white-space: nowrap;
+    }
+    #audioBar {
+      position: fixed;
+      right: 10px;
+      top: 66px;
+      display: none;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 8px;
+      z-index: 10;
+    }
+  </style>
+</head>
+<body>
+  <div class="bar top">
+    <button id="toolPen" class="active">Pen</button>
+    <button id="toolPan">Pan</button>
+    <button id="toolErase">Eraser</button>
+    <button id="undoBtn">Undo</button>
+    <button id="resetView">0,0</button>
+  </div>
+
+  <canvas id="c"></canvas>
+  <div id="audioBar"></div>
+
+  <div class="bar bottom">
+    <button id="recBtn">🎙️ Rec</button>
+    <button id="clearBtn">Clear</button>
+    <span class="status" id="status">Ready</span>
+  </div>
+
+  <script>
+    const canvas = document.getElementById("c");
+    const ctx = canvas.getContext("2d");
+    const statusEl = document.getElementById("status");
+    const audioBar = document.getElementById("audioBar");
+
+    const DB_NAME = "InfiniteNotesDB";
+    const STORE = "boards";
+    const BOARD_ID = "main";
+
+    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+    let view = { x: 0, y: 0, scale: 1 };
+    let tool = "pen";
+    let strokes = [];
+    let currentStroke = null;
+    let pointers = new Map();
+    let pinchStart = null;
+    let db = null;
+
+    function resize() {
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.floor(window.innerWidth * dpr);
+      canvas.height = Math.floor(window.innerHeight * dpr);
+      render();
+    }
+    window.addEventListener("resize", resize);
+
+    function openDB() {
+      return new Promise((resolve, reject) => {
+        const req = indexedDB.open(DB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const d = req.result;
+          if (!d.objectStoreNames.contains(STORE)) d.createObjectStore(STORE, { keyPath: "id" });
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    async function saveBoard() {
+      if (!db) return;
+      const tx = db.transaction(STORE, "readwrite");
+      tx.objectStore(STORE).put({ id: BOARD_ID, strokes, view });
+      statusEl.textContent = "Saved";
+    }
+
+    async function loadBoard() {
+      db = await openDB();
+      const tx = db.transaction(STORE, "readonly");
+      const req = tx.objectStore(STORE).get(BOARD_ID);
+      req.onsuccess = () => {
+        if (req.result) {
+          strokes = req.result.strokes || [];
+          view = req.result.view || { x: 0, y: 0, scale: 1 };
+          render();
+          statusEl.textContent = `Loaded (${strokes.length})`;
+        }
+      };
+    }
+
+    function screenToWorld(sx, sy) {
+      return {
+        x: (sx - view.x) / view.scale,
+        y: (sy - view.y) / view.scale
+      };
+    }
+
+    function drawGrid() {
+      const step = 60 * view.scale;
+      if (step < 14) return;
+      const offsetX = view.x % step;
+      const offsetY = view.y % step;
+      ctx.save();
+      ctx.strokeStyle = "rgba(255,255,255,0.05)";
+      ctx.lineWidth = 1;
+      for (let x = offsetX; x < canvas.width / dpr; x += step) {
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height / dpr); ctx.stroke();
+      }
+      for (let y = offsetY; y < canvas.height / dpr; y += step) {
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width / dpr, y); ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    function drawStroke(s) {
+      if (!s.pts || s.pts.length === 0) return;
+      ctx.save();
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.strokeStyle = s.color || "#eef2f7";
+      ctx.lineWidth = s.width || 3;
+      ctx.beginPath();
+      ctx.moveTo(s.pts[0].x, s.pts[0].y);
+      for (let i = 1; i < s.pts.length; i++) {
+        ctx.lineTo(s.pts[i].x, s.pts[i].y);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function render() {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, canvas.width / dpr, canvas.height / dpr);
+      drawGrid();
+      ctx.save();
+      ctx.translate(view.x, view.y);
+      ctx.scale(view.scale, view.scale);
+      for (const s of strokes) drawStroke(s);
+      if (currentStroke) drawStroke(currentStroke);
+      ctx.restore();
+    }
+
+    function dist(a, b) {
+      return Math.hypot(a.x - b.x, a.y - b.y);
+    }
+
+    function mid(a, b) {
+      return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    }
+
+    function eraseAt(wx, wy) {
+      const r = 18 / view.scale;
+      strokes = strokes.filter(s => !s.pts.some(p => Math.hypot(p.x - wx, p.y - wy) < r));
+    }
+
+    canvas.addEventListener("pointerdown", (e) => {
+      canvas.setPointerCapture(e.pointerId);
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (pointers.size === 2) {
+        currentStroke = null;
+        const [a, b] = [...pointers.values()];
+        pinchStart = {
+          dist: dist(a, b),
+          scale: view.scale,
+          mid: mid(a, b),
+          vx: view.x,
+          vy: view.y
+        };
+        return;
+      }
+
+      const pt = screenToWorld(e.clientX, e.clientY);
+      if (tool === "pen") {
+        currentStroke = { color: "#eef2f7", width: 3, pts: [pt] };
+      } else if (tool === "erase") {
+        eraseAt(pt.x, pt.y);
+        render();
+      }
+    });
+
+    canvas.addEventListener("pointermove", (e) => {
+      if (!pointers.has(e.pointerId)) return;
+      const prev = pointers.get(e.pointerId);
+      const curr = { x: e.clientX, y: e.clientY };
+      pointers.set(e.pointerId, curr);
+
+      if (pointers.size === 2 && pinchStart) {
+        const [a, b] = [...pointers.values()];
+        const newDist = dist(a, b);
+        const newMid = mid(a, b);
+        const ratio = newDist / Math.max(pinchStart.dist, 1);
+        const nextScale = Math.min(5, Math.max(0.2, pinchStart.scale * ratio));
+        view.scale = nextScale;
+        view.x = newMid.x - (pinchStart.mid.x - pinchStart.vx) * ratio;
+        view.y = newMid.y - (pinchStart.mid.y - pinchStart.vy) * ratio;
+        render();
+        return;
+      }
+
+      if (tool === "pan" && pointers.size === 1) {
+        view.x += curr.x - prev.x;
+        view.y += curr.y - prev.y;
+        render();
+      } else if (tool === "pen" && currentStroke) {
+        currentStroke.pts.push(screenToWorld(curr.x, curr.y));
+        render();
+      } else if (tool === "erase" && pointers.size === 1) {
+        const pt = screenToWorld(curr.x, curr.y);
+        eraseAt(pt.x, pt.y);
+        render();
+      }
+    });
+
+    function endPointer(e) {
+      pointers.delete(e.pointerId);
+      if (pointers.size < 2) pinchStart = null;
+      if (currentStroke && currentStroke.pts.length > 0) {
+        strokes.push(currentStroke);
+        currentStroke = null;
+        saveBoard();
+      } else if (tool === "erase") {
+        saveBoard();
+      }
+      render();
+    }
+    canvas.addEventListener("pointerup", endPointer);
+    canvas.addEventListener("pointercancel", endPointer);
+
+    function setTool(next) {
+      tool = next;
+      document.getElementById("toolPen").classList.toggle("active", tool === "pen");
+      document.getElementById("toolPan").classList.toggle("active", tool === "pan");
+      document.getElementById("toolErase").classList.toggle("active", tool === "erase");
+    }
+
+    document.getElementById("toolPen").onclick = () => setTool("pen");
+    document.getElementById("toolPan").onclick = () => setTool("pan");
+    document.getElementById("toolErase").onclick = () => setTool("erase");
+    document.getElementById("undoBtn").onclick = () => { strokes.pop(); render(); saveBoard(); };
+    document.getElementById("resetView").onclick = () => { view = { x: 0, y: 0, scale: 1 }; render(); saveBoard(); };
+    document.getElementById("clearBtn").onclick = () => { strokes = []; render(); saveBoard(); };
+
+    let recorder = null;
+    let chunks = [];
+    document.getElementById("recBtn").onclick = async () => {
+      const btn = document.getElementById("recBtn");
+      if (!recorder || recorder.state === "inactive") {
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          chunks = [];
+          recorder = new MediaRecorder(stream);
+          recorder.ondataavailable = (ev) => chunks.push(ev.data);
+          recorder.onstop = () => {
+            const blob = new Blob(chunks, { type: "audio/webm" });
+            const url = URL.createObjectURL(blob);
+            audioBar.style.display = "block";
+            audioBar.innerHTML = `<audio controls src="${url}"></audio>`;
+            stream.getTracks().forEach(t => t.stop());
+          };
+          recorder.start();
+          btn.textContent = "⏹ Stop";
+          statusEl.textContent = "Recording...";
+        } catch {
+          statusEl.textContent = "Mic denied";
+        }
+      } else {
+        recorder.stop();
+        btn.textContent = "🎙️ Rec";
+        statusEl.textContent = "Audio ready";
+      }
+    };
+
+    loadBoard().then(resize);
+  </script>
+</body>
+</html>
