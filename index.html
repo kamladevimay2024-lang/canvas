@@ -8,31 +8,69 @@
     html, body { margin: 0; height: 100%; overflow: hidden; background: #111; touch-action: none; }
     canvas { display: block; width: 100vw; height: 100vh; touch-action: none; }
     .bar {
-      position: fixed; left: 12px; bottom: 12px; display: flex; gap: 8px;
+      position: fixed; left: 12px; bottom: 12px; display: flex; flex-wrap: wrap; gap: 8px;
       background: rgba(25,25,28,.9); padding: 8px; border-radius: 10px; z-index: 10;
+      max-width: calc(100vw - 24px);
     }
-    button { background: #2b2b30; color: #fff; border: 0; padding: 8px 12px; border-radius: 6px; }
+    button {
+      background: #2b2b30; color: #fff; border: 0; padding: 8px 12px;
+      border-radius: 6px; font-size: 14px; cursor: pointer;
+    }
+    button:active { background: #3f3f46; }
+    input[type="file"] { display: none; }
   </style>
 </head>
 <body>
   <canvas id="c"></canvas>
   <div class="bar">
-    <button id="clear">Clear</button>
+    <button id="saveBtn">Save</button>
+    <button id="loadBtn">Load</button>
     <button id="resetView">Reset View</button>
+    <button id="clear">Clear</button>
+    <input type="file" id="fileInput" accept=".json,application/json" />
   </div>
   <script>
     const canvas = document.getElementById('c');
     const ctx = canvas.getContext('2d');
+    const STORAGE_KEY = 'infinite_canvas_autosave_v1';
 
     let dpr = 1;
     let panX = 0, panY = 0, scale = 1;
     const strokes = [];
-    const pointers = new Map(); // pointerId -> { x, y }
+    const pointers = new Map();
 
-    let mode = 'idle'; // 'idle' | 'draw' | 'pan'
+    let mode = 'idle'; // 'idle' | 'draw' | 'pan' | 'mouse-pan'
     let lastPanMid = null;
     let lastPinchDist = null;
     let lastMousePan = null;
+
+    function saveToLocal() {
+      try {
+        const data = { strokes, view: { panX, panY, scale } };
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+      } catch (err) {
+        console.warn('Auto-save skipped:', err);
+      }
+    }
+
+    function loadFromLocal() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return;
+        const data = JSON.parse(raw);
+        if (Array.isArray(data.strokes)) {
+          strokes.length = 0;
+          strokes.push(...data.strokes);
+        }
+        if (data.view) {
+          panX = Number(data.view.panX) || 0;
+          panY = Number(data.view.panY) || 0;
+          scale = Number(data.view.scale) || 1;
+        }
+      } catch (err) {
+        console.warn('Could not restore auto-save:', err);
+      }
+    }
 
     function resize() {
       dpr = window.devicePixelRatio || 1;
@@ -89,7 +127,6 @@
 
     function startGesture() {
       if (pointers.size >= 2) {
-        // Cancel an accidental 1-finger stroke when a second finger lands
         if (mode === 'draw' && strokes.length && strokes[strokes.length - 1].length < 3) {
           strokes.pop();
         }
@@ -107,6 +144,7 @@
         mode = 'idle';
         lastPanMid = null;
         lastPinchDist = null;
+        saveToLocal();
       }
     }
 
@@ -176,6 +214,7 @@
       if (mode === 'mouse-pan') {
         mode = 'idle';
         lastMousePan = null;
+        saveToLocal();
         return;
       }
       pointers.delete(e.pointerId);
@@ -195,11 +234,71 @@
       panY = pt.y - (pt.y - panY) * ratio;
       scale = nextScale;
       draw();
+      saveToLocal();
     }, { passive: false });
 
-    document.getElementById('clear').onclick = () => { strokes.length = 0; draw(); };
-    document.getElementById('resetView').onclick = () => { panX = 0; panY = 0; scale = 1; draw(); };
+    // Save to downloadable .json file
+    document.getElementById('saveBtn').onclick = () => {
+      const payload = {
+        version: 1,
+        savedAt: new Date().toISOString(),
+        view: { panX, panY, scale },
+        strokes
+      };
+      const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+      a.href = url;
+      a.download = `canvas-${stamp}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    };
 
+    // Load from a previously saved .json file
+    const fileInput = document.getElementById('fileInput');
+    document.getElementById('loadBtn').onclick = () => fileInput.click();
+    fileInput.onchange = (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const data = JSON.parse(reader.result);
+          if (!Array.isArray(data.strokes)) {
+            alert('Invalid canvas file.');
+            return;
+          }
+          strokes.length = 0;
+          strokes.push(...data.strokes);
+          if (data.view) {
+            panX = Number(data.view.panX) || 0;
+            panY = Number(data.view.panY) || 0;
+            scale = Number(data.view.scale) || 1;
+          }
+          draw();
+          saveToLocal();
+        } catch {
+          alert('Could not read file.');
+        }
+      };
+      reader.readAsText(file);
+      fileInput.value = '';
+    };
+
+    document.getElementById('clear').onclick = () => {
+      strokes.length = 0;
+      draw();
+      saveToLocal();
+    };
+
+    document.getElementById('resetView').onclick = () => {
+      panX = 0; panY = 0; scale = 1;
+      draw();
+      saveToLocal();
+    };
+
+    loadFromLocal();
     window.addEventListener('resize', resize);
     resize();
   </script>
