@@ -261,6 +261,21 @@
       border-color: var(--accent);
       color: #fff;
     }
+    .room-row {
+      display: flex;
+      gap: 6px;
+    }
+    .room-input {
+      flex: 1;
+      padding: 10px 12px;
+      border-radius: 12px;
+      border: 1px solid var(--panel-border);
+      background: transparent;
+      color: var(--text);
+      font-size: 14px;
+      user-select: text;
+      -webkit-user-select: text;
+    }
   </style>
 </head>
 <body>
@@ -283,7 +298,7 @@
     <div class="divider hide-on-min"></div>
     <button class="btn hide-on-min" id="btnTheme" title="Toggle Theme">◐</button>
     <button class="btn hide-on-min" id="btnFullscreen" title="Fullscreen">⛶</button>
-    <button class="btn hide-on-min" id="btnMenu" title="Save / Export">↓</button>
+    <button class="btn hide-on-min" id="btnMenu" title="Save / Export / Room">↓</button>
   </div>
 
   <!-- PLUS (+) INSERT SUBMENU -->
@@ -301,10 +316,17 @@
   <!-- RIGHT MARGIN RAIL -->
   <div class="rail rail-right" id="rightRail"></div>
 
-  <!-- EXPORT / CLEAR MODAL -->
+  <!-- EXPORT / ROOM / CLEAR MODAL -->
   <div id="modalOverlay">
     <div class="modal">
-      <h3>Canvas Actions</h3>
+      <h3>Shared Room & Actions</h3>
+      <div class="room-row">
+        <input id="roomInput" class="room-input" placeholder="Room code (e.g. bio1)" />
+        <button class="modal-btn primary" id="btnJoinRoom">Join</button>
+      </div>
+      <button class="modal-btn" id="btnCopyInvite">Copy Room Link</button>
+      <div id="syncStatus" class="badge" style="text-align:left;">Offline (Local only)</div>
+      <div class="divider" style="width:100%;"></div>
       <button class="modal-btn primary" id="btnExportPNG">Export Crisp PNG</button>
       <button class="modal-btn" id="btnExportPDF">Export PDF</button>
       <button class="modal-btn" id="btnSaveLocal">Save Drawing Now</button>
@@ -373,6 +395,10 @@
 
     let holdTimer = null;
     let holdStart = null;
+
+    function uid(prefix) {
+      return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    }
 
     function fontStr(sz) {
       return FONT_STACK.replace('{sz}', sz);
@@ -911,6 +937,7 @@
           pushHistory();
           sel.anchored = !sel.anchored;
           if (sel.anchored) cropMode = false;
+          window.syncItem?.(sel);
           updateRightRail();
           render();
         }, !!sel.anchored));
@@ -923,6 +950,7 @@
             sel.fontSize = Math.min(96, sel.fontSize + 2);
             fontSize = sel.fontSize;
             autoFitTextHeight(sel);
+            window.syncItem?.(sel);
             render();
           }, false, true));
           frag.appendChild(makeBadge(sel.fontSize));
@@ -931,12 +959,14 @@
             sel.fontSize = Math.max(9, sel.fontSize - 2);
             fontSize = sel.fontSize;
             autoFitTextHeight(sel);
+            window.syncItem?.(sel);
             render();
           }, false, true));
           frag.appendChild(makeDivider());
           appendSwatches(frag, sel.color, col => {
             pushHistory();
             sel.color = col;
+            window.syncItem?.(sel);
             render();
             updateRightRail();
           });
@@ -946,6 +976,7 @@
         const delBtn = makeBtn('🗑', 'Delete', () => {
           pushHistory();
           items = items.filter(i => i.id !== sel.id);
+          window.deleteItemRemote?.(sel.id);
           selectedId = null;
           cropMode = false;
           updateRightRail();
@@ -1010,6 +1041,7 @@
         const val = textEditor.value.trim();
         if (!val) {
           items = items.filter(i => i.id !== editingId);
+          window.deleteItemRemote?.(editingId);
           selectedId = null;
           cropMode = false;
         } else {
@@ -1017,6 +1049,7 @@
           it.text = textEditor.value;
           autoFitTextHeight(it);
           markActive(it.x + it.w / 2, it.y + it.h / 2);
+          window.syncItem?.(it);
         }
       }
       editingId = null;
@@ -1029,9 +1062,11 @@
     function eraseAt(wx, wy) {
       const r = eraserSize / cam.zoom;
       if (eraserMode === 'stroke') {
-        const next = strokes.filter(s => !s.points.some(pt => Math.hypot(pt.x - wx, pt.y - wy) <= r));
-        if (next.length !== strokes.length) {
-          strokes = next;
+        const removed = strokes.filter(s => s.points.some(pt => Math.hypot(pt.x - wx, pt.y - wy) <= r));
+        if (removed.length) {
+          const removedIds = new Set(removed.map(s => s.id));
+          strokes = strokes.filter(s => !removedIds.has(s.id));
+          for (const s of removed) window.deleteStrokeRemote?.(s.id);
           markActive(wx, wy);
           render();
         }
@@ -1040,22 +1075,39 @@
 
       let changed = false;
       const nextStrokes = [];
+      const removedIds = [];
       for (const s of strokes) {
         let current = [];
+        let hit = false;
         for (const pt of s.points) {
           if (Math.hypot(pt.x - wx, pt.y - wy) <= r) {
             changed = true;
-            if (current.length > 1) nextStrokes.push({ points: current, color: s.color, size: s.size, mode: s.mode });
+            hit = true;
+            if (current.length > 1) {
+              nextStrokes.push({ id: uid('s'), points: current, color: s.color, size: s.size, mode: s.mode });
+            }
             current = [];
           } else {
             current.push(pt);
           }
         }
-        if (current.length > 1) nextStrokes.push({ points: current, color: s.color, size: s.size, mode: s.mode });
-        else if (current.length === 1 && s.points.length === 1) nextStrokes.push(s);
+        if (hit) {
+          if (s.id) removedIds.push(s.id);
+          if (current.length > 1) {
+            nextStrokes.push({ id: uid('s'), points: current, color: s.color, size: s.size, mode: s.mode });
+          } else if (current.length === 1 && s.points.length === 1) {
+            nextStrokes.push(s);
+          }
+        } else {
+          nextStrokes.push(s);
+        }
       }
       if (changed) {
         strokes = nextStrokes;
+        for (const id of removedIds) window.deleteStrokeRemote?.(id);
+        for (const s of nextStrokes) {
+          if (removedIds.length) window.syncStroke?.(s);
+        }
         markActive(wx, wy);
         render();
       }
@@ -1161,6 +1213,7 @@
       pushHistory();
       if (tool === 'pen') {
         drawingStroke = {
+          id: uid('s'),
           points: [{ x: w.x, y: w.y, t: performance.now(), wScale: 1 }],
           color: penColor,
           size: penSize / cam.zoom,
@@ -1265,7 +1318,14 @@
       }
       if (pointers.size === 0) {
         lastPanCenter = null;
-        if (drawingStroke || draggingItem) saveToLocal();
+        if (drawingStroke) {
+          window.syncStroke?.(drawingStroke);
+          saveToLocal();
+        } else if (draggingItem) {
+          const moved = items.find(i => i.id === draggingItem.id);
+          if (moved) window.syncItem?.(moved);
+          saveToLocal();
+        }
         drawingStroke = null;
         draggingItem = null;
       }
@@ -1294,7 +1354,7 @@
     document.getElementById('optInsertText').onclick = () => {
       insertSubmenu.classList.remove('open');
       const it = {
-        id: 't_' + Date.now(), type: 'text', x: cam.x - 110, y: cam.y - 30, w: 220, h: 56,
+        id: uid('t'), type: 'text', x: cam.x - 110, y: cam.y - 30, w: 220, h: 56,
         anchored: false, text: '', color: dark ? WHITE_INK : BLACK_INK, fontSize
       };
       items.push(it);
@@ -1317,20 +1377,33 @@
       reader.onload = ev => {
         const img = new Image();
         img.onload = () => {
+          // Compress for Firebase Realtime Database bandwidth limits
+          const maxUpload = 800;
+          let cw = img.width, ch = img.height;
+          if (cw > ch && cw > maxUpload) { ch = Math.round((ch / cw) * maxUpload); cw = maxUpload; }
+          else if (ch > maxUpload) { cw = Math.round((cw / ch) * maxUpload); ch = maxUpload; }
+          const tmp = document.createElement('canvas');
+          tmp.width = cw;
+          tmp.height = ch;
+          tmp.getContext('2d').drawImage(img, 0, 0, cw, ch);
+          const compressedSrc = tmp.toDataURL('image/jpeg', 0.72);
+
           const maxDim = 260;
           let w = img.width, h = img.height;
           if (w > h && w > maxDim) { h = (h / w) * maxDim; w = maxDim; }
           else if (h > maxDim) { w = (w / h) * maxDim; h = maxDim; }
+
           pushHistory();
           const it = {
-            id: 'i_' + Date.now(), type: 'image', x: cam.x - w / 2, y: cam.y - h / 2,
-            w, h, anchored: false, src: ev.target.result, imgEl: img
+            id: uid('i'), type: 'image', x: cam.x - w / 2, y: cam.y - h / 2,
+            w, h, anchored: false, src: compressedSrc, imgEl: img
           };
           items.push(it);
           selectedId = it.id;
           cropMode = true;
           markActive(cam.x, cam.y);
           setTool('pan');
+          window.syncItem?.(it);
           saveToLocal();
           render();
         };
@@ -1384,6 +1457,7 @@
     document.getElementById('btnClearCanvas').onclick = () => {
       pushHistory();
       strokes = []; items = []; selectedId = null; cropMode = false; lastActivePos = null;
+      window.clearRoomRemote?.();
       saveToLocal(); updateRightRail(); render(); modalOverlay.classList.remove('open');
     };
 
@@ -1437,6 +1511,166 @@
     loadFromLocal();
     updateRightRail();
     resizeCanvas();
+  </script>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+    import {
+      getDatabase, ref, set, remove, onChildAdded, onChildChanged, onChildRemoved
+    } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyBibygEc5Bq5FT811qroQdxMYVTV2kdc0E",
+      authDomain: "studynotesapp-cd6e4.firebaseapp.com",
+      databaseURL: "https://studynotesapp-cd6e4-default-rtdb.firebaseio.com",
+      projectId: "studynotesapp-cd6e4",
+      storageBucket: "studynotesapp-cd6e4.firebasestorage.app",
+      messagingSenderId: "134563347931",
+      appId: "1:134563347931:web:d6f1346ab7a17c11e83bfe",
+      measurementId: "G-BXZT13G9ZY"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+
+    const statusEl = document.getElementById('syncStatus');
+    const roomInput = document.getElementById('roomInput');
+    let currentRoom = '';
+    let unsubs = [];
+
+    function detachListeners() {
+      for (const off of unsubs) off();
+      unsubs = [];
+    }
+
+    function joinRoom(rawRoom) {
+      const roomId = (rawRoom || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+      if (!roomId) return;
+
+      detachListeners();
+      currentRoom = roomId;
+      roomInput.value = roomId;
+
+      const url = new URL(location.href);
+      url.searchParams.set('room', roomId);
+      history.replaceState(null, '', url);
+
+      statusEl.textContent = `Live: canvas_rooms/${roomId}`;
+
+      strokes = [];
+      items = [];
+      selectedId = null;
+      cropMode = false;
+      updateRightRail();
+      render();
+
+      const strokesRef = ref(db, `canvas_rooms/${roomId}/strokes`);
+      const itemsRef = ref(db, `canvas_rooms/${roomId}/items`);
+
+      unsubs.push(
+        onChildAdded(strokesRef, snap => {
+          const s = snap.val();
+          if (!s) return;
+          s.id = s.id || snap.key;
+          if (strokes.some(x => x.id === s.id)) return;
+          strokes.push(s);
+          markActive(s.points[0].x, s.points[0].y);
+          render();
+        }),
+        onChildRemoved(strokesRef, snap => {
+          const id = snap.key;
+          strokes = strokes.filter(x => x.id !== id);
+          render();
+        }),
+        onChildAdded(itemsRef, snap => {
+          const it = snap.val();
+          if (!it) return;
+          it.id = it.id || snap.key;
+          if (items.some(x => x.id === it.id)) return;
+          if (it.type === 'image' && it.src) {
+            const img = new Image();
+            img.onload = render;
+            img.src = it.src;
+            it.imgEl = img;
+          }
+          items.push(it);
+          markActive(it.x + it.w / 2, it.y + it.h / 2);
+          render();
+        }),
+        onChildChanged(itemsRef, snap => {
+          const updated = snap.val();
+          if (!updated) return;
+          updated.id = updated.id || snap.key;
+          const idx = items.findIndex(x => x.id === updated.id);
+          if (idx === -1) return;
+          if (updated.type === 'image' && updated.src) {
+            const img = new Image();
+            img.onload = render;
+            img.src = updated.src;
+            updated.imgEl = img;
+          }
+          items[idx] = updated;
+          render();
+        }),
+        onChildRemoved(itemsRef, snap => {
+          const id = snap.key;
+          items = items.filter(x => x.id !== id);
+          if (selectedId === id) { selectedId = null; cropMode = false; updateRightRail(); }
+          render();
+        })
+      );
+    }
+
+    window.syncStroke = (s) => {
+      if (!currentRoom || !s) return;
+      s.id = s.id || uid('s');
+      set(ref(db, `canvas_rooms/${currentRoom}/strokes/${s.id}`), s).catch(() => {});
+    };
+    window.deleteStrokeRemote = (id) => {
+      if (!currentRoom || !id) return;
+      remove(ref(db, `canvas_rooms/${currentRoom}/strokes/${id}`)).catch(() => {});
+    };
+    window.syncItem = (it) => {
+      if (!currentRoom || !it) return;
+      const { imgEl, ...clean } = it;
+      set(ref(db, `canvas_rooms/${currentRoom}/items/${it.id}`), clean).catch(() => {});
+    };
+    window.deleteItemRemote = (id) => {
+      if (!currentRoom || !id) return;
+      remove(ref(db, `canvas_rooms/${currentRoom}/items/${id}`)).catch(() => {});
+    };
+    window.clearRoomRemote = () => {
+      if (!currentRoom) return;
+      remove(ref(db, `canvas_rooms/${currentRoom}`)).catch(() => {});
+    };
+
+    document.getElementById('btnJoinRoom').onclick = () => {
+      joinRoom(roomInput.value);
+      modalOverlay.classList.remove('open');
+    };
+
+    document.getElementById('btnCopyInvite').onclick = async () => {
+      const code = (roomInput.value || currentRoom || '').trim();
+      if (!code) {
+        statusEl.textContent = 'Enter a room code first';
+        return;
+      }
+      if (!currentRoom) joinRoom(code);
+      const shareUrl = new URL(location.href);
+      shareUrl.searchParams.set('room', code.toLowerCase().replace(/[^a-z0-9_-]/g, ''));
+      try {
+        await navigator.clipboard.writeText(shareUrl.toString());
+        statusEl.textContent = 'Room link copied';
+      } catch (e) {
+        statusEl.textContent = shareUrl.toString();
+      }
+    };
+
+    const initialRoom = new URLSearchParams(location.search).get('room');
+    if (initialRoom) {
+      roomInput.value = initialRoom;
+      joinRoom(initialRoom);
+    }
   </script>
 </body>
 </html>
