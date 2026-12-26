@@ -325,15 +325,19 @@
 
     const BLACK_INK = '#18181b';
     const WHITE_INK = '#f1f5f9';
+    const FONT_STACK = '500 {sz}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    const ZOOM_STEPS = [0.5, 1, 2, 3];
+    const MIN_ZOOM = ZOOM_STEPS[0];
+    const MAX_ZOOM = ZOOM_STEPS[ZOOM_STEPS.length - 1];
+    const COLORS = [BLACK_INK, WHITE_INK, '#ef4444', '#f59e0b', '#10b981', '#2563eb', '#8b5cf6'];
+    const HANDLE_HIT = 18;
+    const HOLD_MS = 450;
 
     // App State
     let tool = 'pen'; // 'pen' | 'eraser' | 'pan'
     let lineMode = 'free'; // 'free' | 'line' | 'dash' | 'dots'
     let eraserMode = 'stroke'; // 'stroke' | 'area'
     let cam = { x: 0, y: 0, zoom: 1 };
-    const ZOOM_STEPS = [0.5, 1, 2];
-    const MIN_ZOOM = ZOOM_STEPS[0];
-    const MAX_ZOOM = ZOOM_STEPS[ZOOM_STEPS.length - 1];
 
     let lastActivePos = null;
     let arrowHitBox = null;
@@ -368,9 +372,9 @@
     let holdTimer = null;
     let holdStart = null;
 
-    const COLORS = [BLACK_INK, WHITE_INK, '#ef4444', '#f59e0b', '#10b981', '#2563eb', '#8b5cf6'];
-    const HANDLE_HIT = 18;
-    const HOLD_MS = 450;
+    function fontStr(sz) {
+      return FONT_STACK.replace('{sz}', sz);
+    }
 
     function isBlackInk(col) {
       const c = (col || '').toLowerCase();
@@ -386,22 +390,21 @@
       return col;
     }
 
+    function flipSnapshotBW(snap) {
+      const d = JSON.parse(snap);
+      for (const s of d.strokes || []) s.color = flipBWColor(s.color);
+      for (const it of d.items || []) if (it.type === 'text') it.color = flipBWColor(it.color);
+      return JSON.stringify(d);
+    }
+
     function interconvertBWInScene() {
       penColor = flipBWColor(penColor);
       for (const s of strokes) s.color = flipBWColor(s.color);
       for (const it of items) {
         if (it.type === 'text') it.color = flipBWColor(it.color);
       }
-      for (const snap of undoStack) {
-        const d = JSON.parse(snap);
-        for (const s of d.strokes || []) s.color = flipBWColor(s.color);
-        for (const it of d.items || []) if (it.type === 'text') it.color = flipBWColor(it.color);
-      }
-      for (const snap of redoStack) {
-        const d = JSON.parse(snap);
-        for (const s of d.strokes || []) s.color = flipBWColor(s.color);
-        for (const it of d.items || []) if (it.type === 'text') it.color = flipBWColor(it.color);
-      }
+      undoStack = undoStack.map(flipSnapshotBW);
+      redoStack = redoStack.map(flipSnapshotBW);
     }
 
     function clearHoldTimer() {
@@ -437,6 +440,12 @@
       };
     }
 
+    function getViewBounds(vw = window.innerWidth, vh = window.innerHeight) {
+      const hw = vw / (2 * cam.zoom);
+      const hh = vh / (2 * cam.zoom);
+      return { left: cam.x - hw, top: cam.y - hh, right: cam.x + hw, bottom: cam.y + hh };
+    }
+
     function markActive(wx, wy) {
       lastActivePos = { x: wx, y: wy };
       try { localStorage.setItem('infinite_canvas_active_v2', JSON.stringify(lastActivePos)); } catch (e) {}
@@ -445,22 +454,14 @@
     function snapToZoomStep(z) {
       let best = ZOOM_STEPS[0];
       let minDiff = Math.abs(z - best);
-      for (const step of ZOOM_STEPS) {
-        const d = Math.abs(z - step);
+      for (let i = 1; i < ZOOM_STEPS.length; i++) {
+        const d = Math.abs(z - ZOOM_STEPS[i]);
         if (d < minDiff) {
           minDiff = d;
-          best = step;
+          best = ZOOM_STEPS[i];
         }
       }
       return best;
-    }
-
-    function pushHistory() {
-      const snap = serializeState();
-      undoStack.push(snap);
-      if (undoStack.length > 40) undoStack.shift();
-      redoStack = [];
-      saveToLocal();
     }
 
     function serializeState() {
@@ -472,6 +473,17 @@
           text: it.text, color: it.color, fontSize: it.fontSize, src: it.src
         }))
       });
+    }
+
+    function pushHistory() {
+      const snap = serializeState();
+      undoStack.push(snap);
+      if (undoStack.length > 40) undoStack.shift();
+      redoStack = [];
+      try {
+        localStorage.setItem('infinite_canvas_data_v2', snap);
+        localStorage.setItem('infinite_canvas_cam_v2', JSON.stringify(cam));
+      } catch (e) {}
     }
 
     function restoreState(json) {
@@ -514,14 +526,13 @@
     }
 
     function wrapText(c, text, maxWidth, fSize) {
-      c.font = `500 ${fSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+      c.font = fontStr(fSize);
       const paragraphs = (text || '').split('\n');
       const lines = [];
-      const pad = 12;
-      const avail = Math.max(24, maxWidth - pad);
+      const avail = Math.max(24, maxWidth - 12);
 
       for (const para of paragraphs) {
-        if (para === '') {
+        if (!para) {
           lines.push('');
           continue;
         }
@@ -547,11 +558,9 @@
       return lines;
     }
 
-    // Scale fontSize to fit inside the resized box without clipping or staying oversized
     function fitTextToBox(it, scaleHint = 1) {
       if (!it || it.type !== 'text') return;
-      const nextSize = Math.max(9, Math.min(96, Math.round((it.fontSize || 20) * scaleHint)));
-      it.fontSize = nextSize;
+      it.fontSize = Math.max(9, Math.min(96, Math.round((it.fontSize || 20) * scaleHint)));
       if (!it.text) {
         it.h = Math.max(36, it.fontSize * 1.35 + 14);
         return;
@@ -599,6 +608,17 @@
       return null;
     }
 
+    function strokeIntersectsBounds(s, b) {
+      if (!b) return true;
+      const pad = s.size * 2;
+      for (const p of s.points) {
+        if (p.x + pad >= b.left && p.x - pad <= b.right && p.y + pad >= b.top && p.y - pad <= b.bottom) {
+          return true;
+        }
+      }
+      return false;
+    }
+
     function drawStroke(c, s) {
       const pts = s.points;
       if (!pts.length) return;
@@ -618,27 +638,22 @@
       }
 
       if (mode === 'line') {
-        const a = pts[0];
-        const b = pts[pts.length - 1];
         c.lineWidth = s.size;
         c.beginPath();
-        c.moveTo(a.x, a.y);
-        c.lineTo(b.x, b.y);
+        c.moveTo(pts[0].x, pts[0].y);
+        c.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y);
         c.stroke();
         c.restore();
         return;
       }
 
       if (mode === 'dash') {
-        const dashLen = Math.max(s.size * 4.5, 10);
-        const gapLen = Math.max(s.size * 3.2, 7);
-        c.setLineDash([dashLen, gapLen]);
+        c.setLineDash([Math.max(s.size * 4.5, 10), Math.max(s.size * 3.2, 7)]);
         c.lineWidth = s.size;
         c.beginPath();
         c.moveTo(pts[0].x, pts[0].y);
         for (let i = 1; i < pts.length; i++) c.lineTo(pts[i].x, pts[i].y);
         c.stroke();
-        c.setLineDash([]);
         c.restore();
         return;
       }
@@ -668,28 +683,36 @@
         return;
       }
 
+      let segStart = 0;
+      let segScale = Math.round((pts[1].wScale || 1) * 10) / 10;
       for (let i = 1; i < pts.length; i++) {
-        const p0 = pts[i - 1];
-        const p1 = pts[i];
-        const wScale = ((p0.wScale || 1) + (p1.wScale || 1)) / 2;
-        c.lineWidth = Math.max(0.5, s.size * wScale);
-        c.beginPath();
-        c.moveTo(p0.x, p0.y);
-        c.lineTo(p1.x, p1.y);
-        c.stroke();
+        const q = Math.round((pts[i].wScale || 1) * 10) / 10;
+        if (q !== segScale || i === pts.length - 1) {
+          const endIdx = q !== segScale ? i : pts.length - 1;
+          c.lineWidth = Math.max(0.5, s.size * segScale);
+          c.beginPath();
+          c.moveTo(pts[segStart].x, pts[segStart].y);
+          for (let j = segStart + 1; j <= endIdx; j++) c.lineTo(pts[j].x, pts[j].y);
+          c.stroke();
+          segStart = endIdx;
+          segScale = q;
+        }
       }
       c.restore();
     }
 
-    function drawSceneContent(c, isExport = false) {
+    function drawSceneContent(c, isExport = false, viewBounds = null) {
       for (const it of items) {
         if (it.id === editingId && !isExport) continue;
+        if (viewBounds && (it.x + it.w < viewBounds.left || it.x > viewBounds.right || it.y + it.h < viewBounds.top || it.y > viewBounds.bottom)) {
+          continue;
+        }
         if (it.type === 'image' && it.imgEl && it.imgEl.complete) {
           c.drawImage(it.imgEl, it.x, it.y, it.w, it.h);
         } else if (it.type === 'text') {
           const lines = wrapText(c, it.text, it.w, it.fontSize);
           c.fillStyle = it.color || (dark ? WHITE_INK : BLACK_INK);
-          c.font = `500 ${it.fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+          c.font = fontStr(it.fontSize);
           c.textBaseline = 'top';
           const lineH = it.fontSize * 1.35;
           for (let i = 0; i < lines.length; i++) {
@@ -720,7 +743,7 @@
                 c.fillRect(h.x - sz / 2, h.y - sz / 2, sz, sz);
                 c.strokeRect(h.x - sz / 2, h.y - sz / 2, sz, sz);
               } else {
-                const horiz = (h.name === 'n' || h.name === 's');
+                const horiz = h.name === 'n' || h.name === 's';
                 const bw = (horiz ? 22 : 6) * inv;
                 const bh = (horiz ? 6 : 22) * inv;
                 c.fillStyle = dark ? '#3b82f6' : '#2563eb';
@@ -732,34 +755,26 @@
         }
       }
 
-      for (const s of strokes) drawStroke(c, s);
+      for (const s of strokes) {
+        if (strokeIntersectsBounds(s, viewBounds)) drawStroke(c, s);
+      }
     }
 
-    function hasContentInViewport(vw, vh) {
-      const left = cam.x - vw / (2 * cam.zoom);
-      const top = cam.y - vh / (2 * cam.zoom);
-      const right = cam.x + vw / (2 * cam.zoom);
-      const bottom = cam.y + vh / (2 * cam.zoom);
-
+    function hasContentInBounds(b) {
       for (const it of items) {
-        if (it.x + it.w >= left && it.x <= right && it.y + it.h >= top && it.y <= bottom) {
+        if (it.x + it.w >= b.left && it.x <= b.right && it.y + it.h >= b.top && it.y <= b.bottom) {
           return true;
         }
       }
       for (const s of strokes) {
-        for (const p of s.points) {
-          if (p.x >= left && p.x <= right && p.y >= top && p.y <= bottom) {
-            return true;
-          }
-        }
+        if (strokeIntersectsBounds(s, b)) return true;
       }
       return false;
     }
 
-    function drawLastActiveArrow(vw, vh) {
+    function drawLastActiveArrow(vw, vh, viewBounds) {
       arrowHitBox = null;
-      if (!lastActivePos) return;
-      if (hasContentInViewport(vw, vh)) return;
+      if (!lastActivePos || hasContentInBounds(viewBounds)) return;
 
       const p = worldToScreen(lastActivePos.x, lastActivePos.y);
       const dx = p.x - vw / 2;
@@ -789,39 +804,35 @@
       const dpr = window.devicePixelRatio || 1;
       const vw = window.innerWidth;
       const vh = window.innerHeight;
+      const b = getViewBounds(vw, vh);
 
       ctx.save();
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
       ctx.fillStyle = dark ? '#111318' : '#f6f7f9';
       ctx.fillRect(0, 0, vw, vh);
-
-      const spacing = 32;
-      const left = cam.x - vw / (2 * cam.zoom);
-      const top = cam.y - vh / (2 * cam.zoom);
-      const right = cam.x + vw / (2 * cam.zoom);
-      const bottom = cam.y + vh / (2 * cam.zoom);
-      const startX = Math.floor(left / spacing) * spacing;
-      const startY = Math.floor(top / spacing) * spacing;
 
       ctx.translate(vw / 2, vh / 2);
       ctx.scale(cam.zoom, cam.zoom);
       ctx.translate(-cam.x, -cam.y);
 
       if (cam.zoom >= 0.4) {
-        ctx.fillStyle = dark ? 'rgba(255,255,255,0.09)' : 'rgba(0,0,0,0.09)';
+        const spacing = 32;
+        const startX = Math.floor(b.left / spacing) * spacing;
+        const startY = Math.floor(b.top / spacing) * spacing;
         const r = 1.3 / cam.zoom;
-        for (let x = startX; x <= right; x += spacing) {
-          for (let y = startY; y <= bottom; y += spacing) {
-            ctx.beginPath();
+        ctx.fillStyle = dark ? 'rgba(255,255,255,0.09)' : 'rgba(0,0,0,0.09)';
+        ctx.beginPath();
+        for (let x = startX; x <= b.right; x += spacing) {
+          for (let y = startY; y <= b.bottom; y += spacing) {
+            ctx.moveTo(x + r, y);
             ctx.arc(x, y, r, 0, Math.PI * 2);
-            ctx.fill();
           }
         }
+        ctx.fill();
       }
 
-      drawSceneContent(ctx, false);
-      drawLastActiveArrow(vw, vh);
+      drawSceneContent(ctx, false, b);
+      drawLastActiveArrow(vw, vh, b);
       ctx.restore();
     }
 
@@ -851,117 +862,6 @@
       toastTimer = setTimeout(() => zoomToast.classList.remove('show'), 1100);
     }
 
-    function updateRightRail() {
-      rightRail.innerHTML = '';
-      const sel = items.find(i => i.id === selectedId);
-
-      if (sel && tool === 'pan') {
-        if (!sel.anchored) {
-          const cropBtn = makeBtn(cropMode ? '✓' : '⬚', cropMode ? 'Done Resizing' : 'Resize / Crop Box', () => {
-            cropMode = !cropMode;
-            updateRightRail();
-            render();
-          }, cropMode);
-          rightRail.appendChild(cropBtn);
-        }
-
-        const pinBtn = makeBtn('📌', sel.anchored ? 'Unanchor' : 'Anchor to background', () => {
-          pushHistory();
-          sel.anchored = !sel.anchored;
-          if (sel.anchored) cropMode = false;
-          updateRightRail();
-          render();
-        }, !!sel.anchored);
-        rightRail.appendChild(pinBtn);
-
-        if (sel.type === 'text') {
-          rightRail.appendChild(makeBtn('✎', 'Edit Text', () => startEditingText(sel)));
-          rightRail.appendChild(makeDivider());
-          rightRail.appendChild(makeBtn('A+', 'Larger Font', () => {
-            pushHistory();
-            sel.fontSize = Math.min(96, sel.fontSize + 2);
-            fontSize = sel.fontSize;
-            autoFitTextHeight(sel);
-            render();
-          }, false, true));
-          rightRail.appendChild(makeBadge(sel.fontSize));
-          rightRail.appendChild(makeBtn('A-', 'Smaller Font', () => {
-            pushHistory();
-            sel.fontSize = Math.max(9, sel.fontSize - 2);
-            fontSize = sel.fontSize;
-            autoFitTextHeight(sel);
-            render();
-          }, false, true));
-          rightRail.appendChild(makeDivider());
-          for (const col of COLORS) {
-            const sw = document.createElement('div');
-            sw.className = 'swatch' + (sel.color === col ? ' active' : '');
-            sw.style.background = col;
-            sw.onclick = () => {
-              pushHistory();
-              sel.color = col;
-              render();
-              updateRightRail();
-            };
-            rightRail.appendChild(sw);
-          }
-        }
-
-        rightRail.appendChild(makeDivider());
-        const delBtn = makeBtn('🗑', 'Delete', () => {
-          pushHistory();
-          items = items.filter(i => i.id !== sel.id);
-          selectedId = null;
-          cropMode = false;
-          updateRightRail();
-          render();
-        });
-        delBtn.classList.add('danger');
-        rightRail.appendChild(delBtn);
-        return;
-      }
-
-      if (tool === 'pen') {
-        for (const col of COLORS) {
-          const sw = document.createElement('div');
-          sw.className = 'swatch' + (penColor === col ? ' active' : '');
-          sw.style.background = col;
-          sw.onclick = () => { penColor = col; updateRightRail(); };
-          rightRail.appendChild(sw);
-        }
-        rightRail.appendChild(makeDivider());
-        rightRail.appendChild(makeBtn('+', 'Thicker', () => { penSize = Math.min(24, penSize + 1); updateRightRail(); }, false, true));
-        rightRail.appendChild(makeBadge(penSize));
-        rightRail.appendChild(makeBtn('−', 'Thinner', () => { penSize = Math.max(1, penSize - 1); updateRightRail(); }, false, true));
-        rightRail.appendChild(makeDivider());
-        rightRail.appendChild(makeBtn('Free', 'Freeform line', () => { lineMode = 'free'; updateRightRail(); }, lineMode === 'free', true));
-        rightRail.appendChild(makeBtn('Line', 'Straight line', () => { lineMode = 'line'; updateRightRail(); }, lineMode === 'line', true));
-        rightRail.appendChild(makeBtn('Dash', 'Dashed line', () => { lineMode = 'dash'; updateRightRail(); }, lineMode === 'dash', true));
-        rightRail.appendChild(makeBtn('Dots', 'Dotted line', () => { lineMode = 'dots'; updateRightRail(); }, lineMode === 'dots', true));
-      } else if (tool === 'eraser') {
-        rightRail.appendChild(makeBtn('Stroke', 'Remove whole stroke', () => {
-          eraserMode = 'stroke';
-          updateRightRail();
-        }, eraserMode === 'stroke', true));
-        rightRail.appendChild(makeBtn('Area', 'Erase part of stroke', () => {
-          eraserMode = 'area';
-          updateRightRail();
-        }, eraserMode === 'area', true));
-        rightRail.appendChild(makeDivider());
-        rightRail.appendChild(makeBtn('+', 'Larger Eraser', () => { eraserSize = Math.min(80, eraserSize + 6); updateRightRail(); }, false, true));
-        rightRail.appendChild(makeBadge(eraserSize));
-        rightRail.appendChild(makeBtn('−', 'Smaller Eraser', () => { eraserSize = Math.max(6, eraserSize - 6); updateRightRail(); }, false, true));
-      } else {
-        for (const z of ZOOM_STEPS) {
-          const active = Math.abs(cam.zoom - z) < 0.05;
-          rightRail.appendChild(makeBtn(`${Math.round(z * 100)}%`, `Zoom ${Math.round(z * 100)}%`, () => {
-            setZoom(z, null, true);
-            updateRightRail();
-          }, active, true));
-        }
-      }
-    }
-
     function makeBtn(label, title, onClick, active = false, small = false) {
       const b = document.createElement('button');
       b.className = 'btn' + (active ? ' active' : '') + (small ? ' small' : '');
@@ -980,6 +880,105 @@
       d.className = 'badge';
       d.textContent = val;
       return d;
+    }
+
+    function appendSwatches(frag, currentColor, onSelect) {
+      for (const col of COLORS) {
+        const sw = document.createElement('div');
+        sw.className = 'swatch' + (currentColor === col ? ' active' : '');
+        sw.style.background = col;
+        sw.onclick = () => onSelect(col);
+        frag.appendChild(sw);
+      }
+    }
+
+    function updateRightRail() {
+      const frag = document.createDocumentFragment();
+      const sel = items.find(i => i.id === selectedId);
+
+      if (sel && tool === 'pan') {
+        if (!sel.anchored) {
+          frag.appendChild(makeBtn(cropMode ? '✓' : '⬚', cropMode ? 'Done Resizing' : 'Resize / Crop Box', () => {
+            cropMode = !cropMode;
+            updateRightRail();
+            render();
+          }, cropMode));
+        }
+
+        frag.appendChild(makeBtn('📌', sel.anchored ? 'Unanchor' : 'Anchor to background', () => {
+          pushHistory();
+          sel.anchored = !sel.anchored;
+          if (sel.anchored) cropMode = false;
+          updateRightRail();
+          render();
+        }, !!sel.anchored));
+
+        if (sel.type === 'text') {
+          frag.appendChild(makeBtn('✎', 'Edit Text', () => startEditingText(sel)));
+          frag.appendChild(makeDivider());
+          frag.appendChild(makeBtn('A+', 'Larger Font', () => {
+            pushHistory();
+            sel.fontSize = Math.min(96, sel.fontSize + 2);
+            fontSize = sel.fontSize;
+            autoFitTextHeight(sel);
+            render();
+          }, false, true));
+          frag.appendChild(makeBadge(sel.fontSize));
+          frag.appendChild(makeBtn('A-', 'Smaller Font', () => {
+            pushHistory();
+            sel.fontSize = Math.max(9, sel.fontSize - 2);
+            fontSize = sel.fontSize;
+            autoFitTextHeight(sel);
+            render();
+          }, false, true));
+          frag.appendChild(makeDivider());
+          appendSwatches(frag, sel.color, col => {
+            pushHistory();
+            sel.color = col;
+            render();
+            updateRightRail();
+          });
+        }
+
+        frag.appendChild(makeDivider());
+        const delBtn = makeBtn('🗑', 'Delete', () => {
+          pushHistory();
+          items = items.filter(i => i.id !== sel.id);
+          selectedId = null;
+          cropMode = false;
+          updateRightRail();
+          render();
+        });
+        delBtn.classList.add('danger');
+        frag.appendChild(delBtn);
+      } else if (tool === 'pen') {
+        appendSwatches(frag, penColor, col => { penColor = col; updateRightRail(); });
+        frag.appendChild(makeDivider());
+        frag.appendChild(makeBtn('+', 'Thicker', () => { penSize = Math.min(24, penSize + 1); updateRightRail(); }, false, true));
+        frag.appendChild(makeBadge(penSize));
+        frag.appendChild(makeBtn('−', 'Thinner', () => { penSize = Math.max(1, penSize - 1); updateRightRail(); }, false, true));
+        frag.appendChild(makeDivider());
+        for (const [label, mode] of [['Free', 'free'], ['Line', 'line'], ['Dash', 'dash'], ['Dots', 'dots']]) {
+          frag.appendChild(makeBtn(label, `${label} line`, () => { lineMode = mode; updateRightRail(); }, lineMode === mode, true));
+        }
+      } else if (tool === 'eraser') {
+        frag.appendChild(makeBtn('Stroke', 'Remove whole stroke', () => { eraserMode = 'stroke'; updateRightRail(); }, eraserMode === 'stroke', true));
+        frag.appendChild(makeBtn('Area', 'Erase part of stroke', () => { eraserMode = 'area'; updateRightRail(); }, eraserMode === 'area', true));
+        frag.appendChild(makeDivider());
+        frag.appendChild(makeBtn('+', 'Larger Eraser', () => { eraserSize = Math.min(80, eraserSize + 6); updateRightRail(); }, false, true));
+        frag.appendChild(makeBadge(eraserSize));
+        frag.appendChild(makeBtn('−', 'Smaller Eraser', () => { eraserSize = Math.max(6, eraserSize - 6); updateRightRail(); }, false, true));
+      } else {
+        for (const z of ZOOM_STEPS) {
+          const active = Math.abs(cam.zoom - z) < 0.05;
+          frag.appendChild(makeBtn(`${Math.round(z * 100)}%`, `Zoom ${Math.round(z * 100)}%`, () => {
+            setZoom(z, null, true);
+            updateRightRail();
+          }, active, true));
+        }
+      }
+
+      rightRail.replaceChildren(frag);
     }
 
     function autoFitTextHeight(it) {
@@ -1028,31 +1027,35 @@
     function eraseAt(wx, wy) {
       const r = eraserSize / cam.zoom;
       if (eraserMode === 'stroke') {
-        const before = strokes.length;
-        strokes = strokes.filter(s => !s.points.some(pt => Math.hypot(pt.x - wx, pt.y - wy) <= r));
-        if (strokes.length !== before) { markActive(wx, wy); render(); }
-      } else {
-        let changed = false;
-        const nextStrokes = [];
-        for (const s of strokes) {
-          let current = [];
-          for (const pt of s.points) {
-            if (Math.hypot(pt.x - wx, pt.y - wy) <= r) {
-              changed = true;
-              if (current.length > 1) nextStrokes.push({ points: current, color: s.color, size: s.size, mode: s.mode });
-              current = [];
-            } else {
-              current.push(pt);
-            }
-          }
-          if (current.length > 1) nextStrokes.push({ points: current, color: s.color, size: s.size, mode: s.mode });
-          else if (current.length === 1 && s.points.length === 1) nextStrokes.push(s);
-        }
-        if (changed) {
-          strokes = nextStrokes;
+        const next = strokes.filter(s => !s.points.some(pt => Math.hypot(pt.x - wx, pt.y - wy) <= r));
+        if (next.length !== strokes.length) {
+          strokes = next;
           markActive(wx, wy);
           render();
         }
+        return;
+      }
+
+      let changed = false;
+      const nextStrokes = [];
+      for (const s of strokes) {
+        let current = [];
+        for (const pt of s.points) {
+          if (Math.hypot(pt.x - wx, pt.y - wy) <= r) {
+            changed = true;
+            if (current.length > 1) nextStrokes.push({ points: current, color: s.color, size: s.size, mode: s.mode });
+            current = [];
+          } else {
+            current.push(pt);
+          }
+        }
+        if (current.length > 1) nextStrokes.push({ points: current, color: s.color, size: s.size, mode: s.mode });
+        else if (current.length === 1 && s.points.length === 1) nextStrokes.push(s);
+      }
+      if (changed) {
+        strokes = nextStrokes;
+        markActive(wx, wy);
+        render();
       }
     }
 
@@ -1091,11 +1094,7 @@
           if (handle) {
             pushHistory();
             draggingItem = {
-              id: sel.id,
-              mode: 'handle',
-              handle,
-              startX: w.x,
-              startY: w.y,
+              id: sel.id, mode: 'handle', handle, startX: w.x, startY: w.y,
               orig: { x: sel.x, y: sel.y, w: sel.w, h: sel.h, fontSize: sel.fontSize }
             };
             return;
@@ -1105,51 +1104,7 @@
 
       if (tool === 'pan') {
         const hit = hitItem(w.x, w.y);
-        if (hit) {
-          if (hit.anchored) {
-            if (selectedId !== hit.id) {
-              selectedId = null;
-              cropMode = false;
-              updateRightRail();
-              render();
-            }
-            lastPanCenter = { x: e.clientX, y: e.clientY };
-            holdStart = { x: e.clientX, y: e.clientY, id: hit.id, pointerId: e.pointerId };
-            holdTimer = setTimeout(() => {
-              if (!holdStart || holdStart.pointerId !== e.pointerId) return;
-              selectedId = holdStart.id;
-              cropMode = false;
-              lastPanCenter = null;
-              holdTimer = null;
-              holdStart = null;
-              updateRightRail();
-              render();
-            }, HOLD_MS);
-            return;
-          }
-
-          const now = Date.now();
-          if (hit.type === 'text' && lastTap.id === hit.id && now - lastTap.time < 320) {
-            selectedId = hit.id;
-            updateRightRail();
-            startEditingText(hit);
-            lastTap = { time: 0, id: null };
-            return;
-          }
-          lastTap = { time: now, id: hit.id };
-          selectedId = hit.id;
-          pushHistory();
-          draggingItem = {
-            id: hit.id,
-            mode: 'move',
-            startX: w.x,
-            startY: w.y,
-            orig: { x: hit.x, y: hit.y, w: hit.w, h: hit.h, fontSize: hit.fontSize }
-          };
-          updateRightRail();
-          render();
-          return;
-        } else {
+        if (!hit) {
           selectedId = null;
           cropMode = false;
           updateRightRail();
@@ -1157,13 +1112,52 @@
           lastPanCenter = { x: e.clientX, y: e.clientY };
           return;
         }
+        if (hit.anchored) {
+          if (selectedId !== hit.id) {
+            selectedId = null;
+            cropMode = false;
+            updateRightRail();
+            render();
+          }
+          lastPanCenter = { x: e.clientX, y: e.clientY };
+          holdStart = { x: e.clientX, y: e.clientY, id: hit.id, pointerId: e.pointerId };
+          holdTimer = setTimeout(() => {
+            if (!holdStart || holdStart.pointerId !== e.pointerId) return;
+            selectedId = holdStart.id;
+            cropMode = false;
+            lastPanCenter = null;
+            holdTimer = null;
+            holdStart = null;
+            updateRightRail();
+            render();
+          }, HOLD_MS);
+          return;
+        }
+        const now = Date.now();
+        if (hit.type === 'text' && lastTap.id === hit.id && now - lastTap.time < 320) {
+          selectedId = hit.id;
+          updateRightRail();
+          startEditingText(hit);
+          lastTap = { time: 0, id: null };
+          return;
+        }
+        lastTap = { time: now, id: hit.id };
+        selectedId = hit.id;
+        pushHistory();
+        draggingItem = {
+          id: hit.id, mode: 'move', startX: w.x, startY: w.y,
+          orig: { x: hit.x, y: hit.y, w: hit.w, h: hit.h, fontSize: hit.fontSize }
+        };
+        updateRightRail();
+        render();
+        return;
       }
 
+      selectedId = null;
+      cropMode = false;
+      updateRightRail();
+      pushHistory();
       if (tool === 'pen') {
-        selectedId = null;
-        cropMode = false;
-        updateRightRail();
-        pushHistory();
         drawingStroke = {
           points: [{ x: w.x, y: w.y, t: performance.now(), wScale: 1 }],
           color: penColor,
@@ -1174,10 +1168,6 @@
         markActive(w.x, w.y);
         render();
       } else if (tool === 'eraser') {
-        selectedId = null;
-        cropMode = false;
-        updateRightRail();
-        pushHistory();
         eraseAt(w.x, w.y);
       }
     });
@@ -1186,10 +1176,8 @@
       if (!pointers.has(e.pointerId)) return;
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
-      if (holdStart && holdStart.pointerId === e.pointerId) {
-        if (Math.hypot(e.clientX - holdStart.x, e.clientY - holdStart.y) > 10) {
-          clearHoldTimer();
-        }
+      if (holdStart && holdStart.pointerId === e.pointerId && Math.hypot(e.clientX - holdStart.x, e.clientY - holdStart.y) > 10) {
+        clearHoldTimer();
       }
 
       if (pointers.size === 2) {
@@ -1201,9 +1189,7 @@
           cam.x -= (center.x - lastPanCenter.x) / cam.zoom;
           cam.y -= (center.y - lastPanCenter.y) / cam.zoom;
         }
-        if (lastPinchDist > 0) {
-          setZoom(cam.zoom * (dist / lastPinchDist), center, false);
-        }
+        if (lastPinchDist > 0) setZoom(cam.zoom * (dist / lastPinchDist), center, false);
         lastPinchDist = dist;
         lastPanCenter = center;
         return;
@@ -1225,23 +1211,14 @@
           const h = draggingItem.handle;
           let nx = o.x, ny = o.y, nw = o.w, nh = o.h;
           const minSize = 36;
-
           if (h.includes('e')) nw = Math.max(minSize, o.w + dx);
           if (h.includes('s')) nh = Math.max(minSize, o.h + dy);
-          if (h.includes('w')) {
-            const possible = o.w - dx;
-            if (possible >= minSize) { nx = o.x + dx; nw = possible; }
-          }
-          if (h.includes('n')) {
-            const possible = o.h - dy;
-            if (possible >= minSize) { ny = o.y + dy; nh = possible; }
-          }
-
+          if (h.includes('w') && o.w - dx >= minSize) { nx = o.x + dx; nw = o.w - dx; }
+          if (h.includes('n') && o.h - dy >= minSize) { ny = o.y + dy; nh = o.h - dy; }
           it.x = nx; it.y = ny; it.w = nw; it.h = nh;
           if (it.type === 'text') {
-            const scaleRatio = Math.sqrt((nw * nh) / Math.max(1, o.w * o.h));
             it.fontSize = o.fontSize || 20;
-            fitTextToBox(it, scaleRatio);
+            fitTextToBox(it, Math.sqrt((nw * nh) / Math.max(1, o.w * o.h)));
             updateRightRail();
           }
         }
@@ -1258,11 +1235,8 @@
       } else if (tool === 'pen' && drawingStroke) {
         const now = performance.now();
         const prev = drawingStroke.points[drawingStroke.points.length - 1];
-        const dt = Math.max(1, now - (prev.t || now));
-        const speed = Math.hypot(w.x - prev.x, w.y - prev.y) / dt;
-        const rawScale = 1.28 - Math.min(0.56, speed * 0.45);
-        const wScale = (prev.wScale || 1) * 0.65 + Math.max(0.72, Math.min(1.35, rawScale)) * 0.35;
-
+        const speed = Math.hypot(w.x - prev.x, w.y - prev.y) / Math.max(1, now - (prev.t || now));
+        const wScale = (prev.wScale || 1) * 0.65 + Math.max(0.72, Math.min(1.35, 1.28 - Math.min(0.56, speed * 0.45))) * 0.35;
         if (drawingStroke.mode === 'line') {
           if (drawingStroke.points.length === 1) drawingStroke.points.push({ x: w.x, y: w.y, t: now, wScale: 1 });
           else drawingStroke.points[1] = { x: w.x, y: w.y, t: now, wScale: 1 };
@@ -1277,9 +1251,7 @@
     });
 
     function endPointer(e) {
-      if (holdStart && holdStart.pointerId === e.pointerId) {
-        clearHoldTimer();
-      }
+      if (holdStart && holdStart.pointerId === e.pointerId) clearHoldTimer();
       pointers.delete(e.pointerId);
       if (pointers.size < 2) {
         if (isPinching) {
@@ -1302,25 +1274,17 @@
     function setTool(t) {
       clearHoldTimer();
       tool = t;
-      document.querySelectorAll('[data-tool]').forEach(b => {
-        b.classList.toggle('active', b.dataset.tool === t);
-      });
-      if (t !== 'pan') {
-        selectedId = null;
-        cropMode = false;
-      }
+      document.querySelectorAll('[data-tool]').forEach(b => b.classList.toggle('active', b.dataset.tool === t));
+      if (t !== 'pan') { selectedId = null; cropMode = false; }
       updateRightRail();
       render();
     }
 
     document.querySelectorAll('[data-tool]').forEach(btn => {
-      btn.onclick = () => {
-        insertSubmenu.classList.remove('open');
-        setTool(btn.dataset.tool);
-      };
+      btn.onclick = () => { insertSubmenu.classList.remove('open'); setTool(btn.dataset.tool); };
     });
 
-    document.getElementById('btnInsert').onclick = (e) => {
+    document.getElementById('btnInsert').onclick = e => {
       e.stopPropagation();
       insertSubmenu.classList.toggle('open');
     };
@@ -1328,16 +1292,8 @@
     document.getElementById('optInsertText').onclick = () => {
       insertSubmenu.classList.remove('open');
       const it = {
-        id: 't_' + Date.now(),
-        type: 'text',
-        x: cam.x - 110,
-        y: cam.y - 30,
-        w: 220,
-        h: 56,
-        anchored: false,
-        text: '',
-        color: dark ? WHITE_INK : BLACK_INK,
-        fontSize
+        id: 't_' + Date.now(), type: 'text', x: cam.x - 110, y: cam.y - 30, w: 220, h: 56,
+        anchored: false, text: '', color: dark ? WHITE_INK : BLACK_INK, fontSize
       };
       items.push(it);
       selectedId = it.id;
@@ -1365,14 +1321,8 @@
           else if (h > maxDim) { w = (w / h) * maxDim; h = maxDim; }
           pushHistory();
           const it = {
-            id: 'i_' + Date.now(),
-            type: 'image',
-            x: cam.x - w / 2,
-            y: cam.y - h / 2,
-            w, h,
-            anchored: false,
-            src: ev.target.result,
-            imgEl: img
+            id: 'i_' + Date.now(), type: 'image', x: cam.x - w / 2, y: cam.y - h / 2,
+            w, h, anchored: false, src: ev.target.result, imgEl: img
           };
           items.push(it);
           selectedId = it.id;
@@ -1416,21 +1366,11 @@
 
     document.getElementById('btnMenu').onclick = () => modalOverlay.classList.add('open');
     document.getElementById('btnCloseModal').onclick = () => modalOverlay.classList.remove('open');
-    document.getElementById('btnSaveLocal').onclick = () => {
-      saveToLocal();
-      modalOverlay.classList.remove('open');
-    };
+    document.getElementById('btnSaveLocal').onclick = () => { saveToLocal(); modalOverlay.classList.remove('open'); };
     document.getElementById('btnClearCanvas').onclick = () => {
       pushHistory();
-      strokes = [];
-      items = [];
-      selectedId = null;
-      cropMode = false;
-      lastActivePos = null;
-      saveToLocal();
-      updateRightRail();
-      render();
-      modalOverlay.classList.remove('open');
+      strokes = []; items = []; selectedId = null; cropMode = false; lastActivePos = null;
+      saveToLocal(); updateRightRail(); render(); modalOverlay.classList.remove('open');
     };
 
     function getExportBounds() {
@@ -1438,43 +1378,31 @@
       for (const s of strokes) {
         const half = s.size / 2 + 2;
         for (const p of s.points) {
-          minX = Math.min(minX, p.x - half);
-          minY = Math.min(minY, p.y - half);
-          maxX = Math.max(maxX, p.x + half);
-          maxY = Math.max(maxY, p.y + half);
+          minX = Math.min(minX, p.x - half); minY = Math.min(minY, p.y - half);
+          maxX = Math.max(maxX, p.x + half); maxY = Math.max(maxY, p.y + half);
         }
       }
       for (const it of items) {
-        minX = Math.min(minX, it.x);
-        minY = Math.min(minY, it.y);
-        maxX = Math.max(maxX, it.x + it.w);
-        maxY = Math.max(maxY, it.y + it.h);
+        minX = Math.min(minX, it.x); minY = Math.min(minY, it.y);
+        maxX = Math.max(maxX, it.x + it.w); maxY = Math.max(maxY, it.y + it.h);
       }
       if (!isFinite(minX)) return { x: cam.x - 400, y: cam.y - 300, w: 800, h: 600 };
       const pad = 24;
-      return {
-        x: minX - pad,
-        y: minY - pad,
-        w: Math.max(100, (maxX - minX) + pad * 2),
-        h: Math.max(100, (maxY - minY) + pad * 2)
-      };
+      return { x: minX - pad, y: minY - pad, w: Math.max(100, maxX - minX + pad * 2), h: Math.max(100, maxY - minY + pad * 2) };
     }
 
     document.getElementById('btnExportPNG').onclick = () => {
       const b = getExportBounds();
-      const maxDim = 4096;
-      const scale = Math.min(3, maxDim / Math.max(b.w, b.h));
+      const scale = Math.min(3, 4096 / Math.max(b.w, b.h));
       const off = document.createElement('canvas');
       off.width = Math.round(b.w * scale);
       off.height = Math.round(b.h * scale);
       const octx = off.getContext('2d');
-
       octx.setTransform(scale, 0, 0, scale, 0, 0);
       octx.fillStyle = dark ? '#111318' : '#f6f7f9';
       octx.fillRect(0, 0, b.w, b.h);
       octx.translate(-b.x, -b.y);
-      drawSceneContent(octx, true);
-
+      drawSceneContent(octx, true, null);
       off.toBlob(blob => {
         if (!blob) return;
         const url = URL.createObjectURL(blob);
