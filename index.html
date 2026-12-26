@@ -325,7 +325,7 @@
     <div class="modal">
       <h3>Shared Room & Actions</h3>
       <div class="room-row">
-        <input id="roomInput" class="room-input" placeholder="Room code (e.g. bio1)" />
+        <input id="roomInput" class="room-input" placeholder="Room code (e.g. anat-thorax-9f4k)" />
         <button class="modal-btn primary" id="btnJoinRoom">Join</button>
       </div>
       <div class="room-row">
@@ -366,6 +366,8 @@
     const HOLD_MS = 450;
     const IMAGE_CACHE_LIMIT = 50;
     const MAX_SYNC_IMAGE_CHARS = 750000;
+    const MAX_ROOM_STROKES = 1500;
+    const MAX_ROOM_ITEMS = 120;
 
     function uid(prefix) {
       return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
@@ -396,6 +398,8 @@
     let undoStack = [];
     let redoStack = [];
     let roomActive = false;
+    let warnedStrokeCap = false;
+    let warnedItemCap = false;
     const imageCache = new Map();
 
     let selectedId = null;
@@ -429,6 +433,23 @@
         rafId = null;
         render();
       });
+    }
+
+    function resetRoomCapWarnings() {
+      warnedStrokeCap = false;
+      warnedItemCap = false;
+    }
+
+    function checkRoomCaps() {
+      if (!roomActive) return;
+      if (strokes.length >= MAX_ROOM_STROKES && !warnedStrokeCap) {
+        warnedStrokeCap = true;
+        showToast(`Room has ${strokes.length} strokes — export PNG soon`, 2400);
+      }
+      if (items.length >= MAX_ROOM_ITEMS && !warnedItemCap) {
+        warnedItemCap = true;
+        showToast(`Room has ${items.length} items — sync may slow down`, 2400);
+      }
     }
 
     function updateHistoryButtons() {
@@ -1586,6 +1607,7 @@
     document.getElementById('btnClearCanvas').onclick = () => {
       pushHistory();
       strokes = []; remoteDrafts = {}; items = []; selectedId = null; cropMode = false; lastActivePos = null;
+      resetRoomCapWarnings();
       window.clearRoomRemote?.();
       saveToLocal(); updateRightRail(); scheduleRender(); modalOverlay.classList.remove('open');
     };
@@ -1730,6 +1752,7 @@
       currentRoom = '';
       remoteDrafts = {};
       pendingQueue.length = 0;
+      resetRoomCapWarnings();
       window.setRoomModeUI?.(false);
 
       const url = new URL(location.href);
@@ -1743,8 +1766,8 @@
 
     async function joinRoom(rawRoom) {
       const roomId = (rawRoom || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
-      if (!roomId) {
-        statusEl.textContent = 'Enter a valid room code (a-z, 0-9, _, -)';
+      if (!roomId || roomId.length < 3) {
+        statusEl.textContent = 'Enter a room code (3+ chars: a-z, 0-9, _, -)';
         return;
       }
 
@@ -1763,6 +1786,7 @@
       history.replaceState(null, '', url);
 
       statusEl.textContent = `Connecting: canvas_rooms/${roomId}...`;
+      resetRoomCapWarnings();
       window.setRoomModeUI?.(true);
 
       const localBackupStrokes = [...strokes];
@@ -1807,6 +1831,7 @@
           if (strokes.some(x => x.id === s.id)) return;
           strokes.push(s);
           markActive(s.points[0].x, s.points[0].y);
+          checkRoomCaps();
           scheduleRender();
         }),
         onChildRemoved(strokesRef, snap => {
@@ -1837,6 +1862,7 @@
           it.rev = it.rev || 1;
           items.push(it);
           markActive(it.x + it.w / 2, it.y + it.h / 2);
+          checkRoomCaps();
           scheduleRender();
         }),
         onChildChanged(itemsRef, snap => {
@@ -1893,6 +1919,7 @@
       if (!currentRoom || !s || !Array.isArray(s.points) || !s.points.length) return;
       const { _lastDraft, ...clean } = s;
       clean.id = clean.id || uid('s');
+      checkRoomCaps();
       enqueueOp({ room: currentRoom, path: `strokes/${clean.id}`, type: 'set', data: clean, label: 'stroke' });
     };
     window.deleteStrokeRemote = (id) => {
@@ -1902,6 +1929,7 @@
     window.syncItem = (it) => {
       if (!currentRoom || !it) return;
       const { imgEl, ...clean } = it;
+      checkRoomCaps();
       enqueueOp({ room: currentRoom, path: `items/${it.id}`, type: 'set', data: clean, label: 'item' });
     };
     window.deleteItemRemote = (id) => {
@@ -1926,8 +1954,8 @@
 
     document.getElementById('btnCopyInvite').onclick = async () => {
       const code = (roomInput.value || currentRoom || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
-      if (!code) {
-        statusEl.textContent = 'Enter a room code first';
+      if (!code || code.length < 3) {
+        statusEl.textContent = 'Enter a room code (3+ chars) first';
         return;
       }
       if (!currentRoom) await joinRoom(code);
