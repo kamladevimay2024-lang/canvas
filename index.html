@@ -331,7 +331,7 @@
     let lineMode = 'free'; // 'free' | 'line' | 'dash' | 'dots'
     let eraserMode = 'stroke'; // 'stroke' | 'area'
     let cam = { x: 0, y: 0, zoom: 1 };
-    const ZOOM_STEPS = [0.33, 0.5, 1, 2, 3];
+    const ZOOM_STEPS = [0.5, 1, 2];
     const MIN_ZOOM = ZOOM_STEPS[0];
     const MAX_ZOOM = ZOOM_STEPS[ZOOM_STEPS.length - 1];
 
@@ -341,7 +341,7 @@
     if (dark) document.body.classList.add('dark');
 
     let penColor = dark ? WHITE_INK : BLACK_INK;
-    let penSize = 2; // Default starts at 2
+    let penSize = 2;
     let eraserSize = 24;
     let fontSize = 20;
 
@@ -547,6 +547,24 @@
       return lines;
     }
 
+    // Scale fontSize to fit inside the resized box without clipping or staying oversized
+    function fitTextToBox(it, scaleHint = 1) {
+      if (!it || it.type !== 'text') return;
+      const nextSize = Math.max(9, Math.min(96, Math.round((it.fontSize || 20) * scaleHint)));
+      it.fontSize = nextSize;
+      if (!it.text) {
+        it.h = Math.max(36, it.fontSize * 1.35 + 14);
+        return;
+      }
+      const availH = Math.max(24, it.h - 14);
+      while (it.fontSize > 9) {
+        const lines = wrapText(ctx, it.text, it.w, it.fontSize);
+        if (lines.length * it.fontSize * 1.35 <= availH) break;
+        it.fontSize -= 1;
+      }
+      fontSize = it.fontSize;
+    }
+
     function getHandles(it) {
       const mx = it.x + it.w / 2;
       const my = it.y + it.h / 2;
@@ -717,15 +735,35 @@
       for (const s of strokes) drawStroke(c, s);
     }
 
+    function hasContentInViewport(vw, vh) {
+      const left = cam.x - vw / (2 * cam.zoom);
+      const top = cam.y - vh / (2 * cam.zoom);
+      const right = cam.x + vw / (2 * cam.zoom);
+      const bottom = cam.y + vh / (2 * cam.zoom);
+
+      for (const it of items) {
+        if (it.x + it.w >= left && it.x <= right && it.y + it.h >= top && it.y <= bottom) {
+          return true;
+        }
+      }
+      for (const s of strokes) {
+        for (const p of s.points) {
+          if (p.x >= left && p.x <= right && p.y >= top && p.y <= bottom) {
+            return true;
+          }
+        }
+      }
+      return false;
+    }
+
     function drawLastActiveArrow(vw, vh) {
       arrowHitBox = null;
       if (!lastActivePos) return;
+      if (hasContentInViewport(vw, vh)) return;
+
       const p = worldToScreen(lastActivePos.x, lastActivePos.y);
       const dx = p.x - vw / 2;
       const dy = p.y - vh / 2;
-      const farAway = Math.abs(dx) > vw * 0.42 || Math.abs(dy) > vh * 0.42;
-      if (!farAway) return;
-
       const pad = 68;
       const angle = Math.atan2(dy, dx);
       const cx = Math.max(pad, Math.min(vw - pad, p.x));
@@ -841,7 +879,7 @@
           rightRail.appendChild(makeDivider());
           rightRail.appendChild(makeBtn('A+', 'Larger Font', () => {
             pushHistory();
-            sel.fontSize = Math.min(72, sel.fontSize + 2);
+            sel.fontSize = Math.min(96, sel.fontSize + 2);
             fontSize = sel.fontSize;
             autoFitTextHeight(sel);
             render();
@@ -849,7 +887,7 @@
           rightRail.appendChild(makeBadge(sel.fontSize));
           rightRail.appendChild(makeBtn('A-', 'Smaller Font', () => {
             pushHistory();
-            sel.fontSize = Math.max(10, sel.fontSize - 2);
+            sel.fontSize = Math.max(9, sel.fontSize - 2);
             fontSize = sel.fontSize;
             autoFitTextHeight(sel);
             render();
@@ -915,7 +953,7 @@
         rightRail.appendChild(makeBtn('−', 'Smaller Eraser', () => { eraserSize = Math.max(6, eraserSize - 6); updateRightRail(); }, false, true));
       } else {
         for (const z of ZOOM_STEPS) {
-          const active = Math.abs(cam.zoom - z) < 0.03;
+          const active = Math.abs(cam.zoom - z) < 0.05;
           rightRail.appendChild(makeBtn(`${Math.round(z * 100)}%`, `Zoom ${Math.round(z * 100)}%`, () => {
             setZoom(z, null, true);
             updateRightRail();
@@ -1058,7 +1096,7 @@
               handle,
               startX: w.x,
               startY: w.y,
-              orig: { x: sel.x, y: sel.y, w: sel.w, h: sel.h }
+              orig: { x: sel.x, y: sel.y, w: sel.w, h: sel.h, fontSize: sel.fontSize }
             };
             return;
           }
@@ -1106,7 +1144,7 @@
             mode: 'move',
             startX: w.x,
             startY: w.y,
-            orig: { x: hit.x, y: hit.y, w: hit.w, h: hit.h }
+            orig: { x: hit.x, y: hit.y, w: hit.w, h: hit.h, fontSize: hit.fontSize }
           };
           updateRightRail();
           render();
@@ -1200,8 +1238,11 @@
           }
 
           it.x = nx; it.y = ny; it.w = nw; it.h = nh;
-          if (it.type === 'text' && (h === 'e' || h === 'w')) {
-            autoFitTextHeight(it);
+          if (it.type === 'text') {
+            const scaleRatio = Math.sqrt((nw * nh) / Math.max(1, o.w * o.h));
+            it.fontSize = o.fontSize || 20;
+            fitTextToBox(it, scaleRatio);
+            updateRightRail();
           }
         }
         markActive(it.x + it.w / 2, it.y + it.h / 2);
