@@ -282,6 +282,7 @@
     <button class="btn hide-on-min" id="btnRedo" title="Redo">↪</button>
     <div class="divider hide-on-min"></div>
     <button class="btn hide-on-min" id="btnTheme" title="Toggle Theme">◐</button>
+    <button class="btn hide-on-min" id="btnFullscreen" title="Fullscreen">⛶</button>
     <button class="btn hide-on-min" id="btnMenu" title="Save / Export">↓</button>
   </div>
 
@@ -322,11 +323,12 @@
     const textEditor = document.getElementById('textEditor');
     const imageInput = document.getElementById('imageInput');
     const modalOverlay = document.getElementById('modalOverlay');
+    const btnFullscreen = document.getElementById('btnFullscreen');
 
     const BLACK_INK = '#18181b';
     const WHITE_INK = '#f1f5f9';
     const FONT_STACK = '500 {sz}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-    const ZOOM_STEPS = [0.5, 1, 2, 3];
+    const ZOOM_STEPS = [0.33, 0.5, 1, 2, 3];
     const MIN_ZOOM = ZOOM_STEPS[0];
     const MAX_ZOOM = ZOOM_STEPS[ZOOM_STEPS.length - 1];
     const COLORS = [BLACK_INK, WHITE_INK, '#ef4444', '#f59e0b', '#10b981', '#2563eb', '#8b5cf6'];
@@ -815,7 +817,7 @@
       ctx.scale(cam.zoom, cam.zoom);
       ctx.translate(-cam.x, -cam.y);
 
-      if (cam.zoom >= 0.4) {
+      if (cam.zoom >= 0.3) {
         const spacing = 32;
         const startX = Math.floor(b.left / spacing) * spacing;
         const startY = Math.floor(b.top / spacing) * spacing;
@@ -1363,6 +1365,18 @@
       rightRail.classList.toggle('minimized', isMin);
       insertSubmenu.classList.remove('open');
     };
+
+    btnFullscreen.onclick = () => {
+      if (!document.fullscreenElement) {
+        const el = document.documentElement;
+        if (el.requestFullscreen) el.requestFullscreen().catch(() => {});
+      } else {
+        if (document.exitFullscreen) document.exitFullscreen().catch(() => {});
+      }
+    };
+    document.addEventListener('fullscreenchange', () => {
+      btnFullscreen.classList.toggle('active', !!document.fullscreenElement);
+    });
 
     document.getElementById('btnMenu').onclick = () => modalOverlay.classList.add('open');
     document.getElementById('btnCloseModal').onclick = () => modalOverlay.classList.remove('open');
