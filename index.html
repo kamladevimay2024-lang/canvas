@@ -357,6 +357,12 @@
     const HANDLE_HIT = 18;
     const HOLD_MS = 450;
 
+    function uid(prefix) {
+      return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    }
+
+    const CLIENT_ID = uid('c');
+
     // App State
     let tool = 'pen'; // 'pen' | 'eraser' | 'pan'
     let lineMode = 'free'; // 'free' | 'line' | 'dash' | 'dots'
@@ -375,6 +381,7 @@
 
     // Scene Objects
     let strokes = [];
+    let remoteDrafts = {}; // { [clientId]: strokeObj }
     let items = [];
     let undoStack = [];
     let redoStack = [];
@@ -395,10 +402,6 @@
 
     let holdTimer = null;
     let holdStart = null;
-
-    function uid(prefix) {
-      return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-    }
 
     function fontStr(sz) {
       return FONT_STACK.replace('{sz}', sz);
@@ -637,7 +640,7 @@
     }
 
     function strokeIntersectsBounds(s, b) {
-      if (!b) return true;
+      if (!b || !s || !s.points) return true;
       const pad = s.size * 2;
       for (const p of s.points) {
         if (p.x + pad >= b.left && p.x - pad <= b.right && p.y + pad >= b.top && p.y - pad <= b.bottom) {
@@ -649,7 +652,7 @@
 
     function drawStroke(c, s) {
       const pts = s.points;
-      if (!pts.length) return;
+      if (!pts || !pts.length) return;
       const mode = s.mode || 'free';
       c.save();
       c.lineCap = 'round';
@@ -785,6 +788,15 @@
 
       for (const s of strokes) {
         if (strokeIntersectsBounds(s, viewBounds)) drawStroke(c, s);
+      }
+
+      // Live in-progress strokes from other devices
+      if (!isExport) {
+        for (const d of Object.values(remoteDrafts)) {
+          if (d && d.id !== drawingStroke?.id && strokeIntersectsBounds(d, viewBounds)) {
+            drawStroke(c, d);
+          }
+        }
       }
     }
 
@@ -1130,6 +1142,7 @@
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
       if (pointers.size === 2) {
+        if (drawingStroke) window.clearDraftStroke?.();
         drawingStroke = null;
         draggingItem = null;
         isPinching = true;
@@ -1221,6 +1234,7 @@
         };
         strokes.push(drawingStroke);
         markActive(w.x, w.y);
+        window.syncDraftStroke?.(drawingStroke);
         render();
       } else if (tool === 'eraser') {
         eraseAt(w.x, w.y);
@@ -1299,6 +1313,13 @@
           drawingStroke.points.push({ x: w.x, y: w.y, t: now, wScale });
         }
         markActive(w.x, w.y);
+
+        // Throttled live draft streaming (~75 ms)
+        if (!drawingStroke._lastDraft || now - drawingStroke._lastDraft > 75) {
+          drawingStroke._lastDraft = now;
+          window.syncDraftStroke?.(drawingStroke);
+        }
+
         render();
       } else if (tool === 'eraser') {
         eraseAt(w.x, w.y);
@@ -1320,6 +1341,7 @@
         lastPanCenter = null;
         if (drawingStroke) {
           window.syncStroke?.(drawingStroke);
+          window.clearDraftStroke?.();
           saveToLocal();
         } else if (draggingItem) {
           const moved = items.find(i => i.id === draggingItem.id);
@@ -1377,7 +1399,6 @@
       reader.onload = ev => {
         const img = new Image();
         img.onload = () => {
-          // Compress for Firebase Realtime Database bandwidth limits
           const maxUpload = 800;
           let cw = img.width, ch = img.height;
           if (cw > ch && cw > maxUpload) { ch = Math.round((ch / cw) * maxUpload); cw = maxUpload; }
@@ -1456,7 +1477,7 @@
     document.getElementById('btnSaveLocal').onclick = () => { saveToLocal(); modalOverlay.classList.remove('open'); };
     document.getElementById('btnClearCanvas').onclick = () => {
       pushHistory();
-      strokes = []; items = []; selectedId = null; cropMode = false; lastActivePos = null;
+      strokes = []; remoteDrafts = {}; items = []; selectedId = null; cropMode = false; lastActivePos = null;
       window.clearRoomRemote?.();
       saveToLocal(); updateRightRail(); render(); modalOverlay.classList.remove('open');
     };
@@ -1516,7 +1537,7 @@
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
     import {
-      getDatabase, ref, set, remove, onChildAdded, onChildChanged, onChildRemoved
+      getDatabase, ref, set, remove, onChildAdded, onChildChanged, onChildRemoved, onValue, onDisconnect
     } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js";
 
     const firebaseConfig = {
@@ -1558,14 +1579,19 @@
       statusEl.textContent = `Live: canvas_rooms/${roomId}`;
 
       strokes = [];
+      remoteDrafts = {};
       items = [];
       selectedId = null;
       cropMode = false;
       updateRightRail();
       render();
 
+      const myDraftRef = ref(db, `canvas_rooms/${roomId}/drafts/${CLIENT_ID}`);
+      onDisconnect(myDraftRef).remove().catch(() => {});
+
       const strokesRef = ref(db, `canvas_rooms/${roomId}/strokes`);
       const itemsRef = ref(db, `canvas_rooms/${roomId}/items`);
+      const draftsRef = ref(db, `canvas_rooms/${roomId}/drafts`);
 
       unsubs.push(
         onChildAdded(strokesRef, snap => {
@@ -1580,6 +1606,15 @@
         onChildRemoved(strokesRef, snap => {
           const id = snap.key;
           strokes = strokes.filter(x => x.id !== id);
+          render();
+        }),
+        onValue(draftsRef, snap => {
+          const val = snap.val() || {};
+          const next = {};
+          for (const [cid, draft] of Object.entries(val)) {
+            if (cid !== CLIENT_ID && draft) next[cid] = draft;
+          }
+          remoteDrafts = next;
           render();
         }),
         onChildAdded(itemsRef, snap => {
@@ -1621,10 +1656,21 @@
       );
     }
 
+    window.syncDraftStroke = (s) => {
+      if (!currentRoom || !s) return;
+      const { _lastDraft, ...clean } = s;
+      clean.id = clean.id || uid('s');
+      set(ref(db, `canvas_rooms/${currentRoom}/drafts/${CLIENT_ID}`), clean).catch(() => {});
+    };
+    window.clearDraftStroke = () => {
+      if (!currentRoom) return;
+      remove(ref(db, `canvas_rooms/${currentRoom}/drafts/${CLIENT_ID}`)).catch(() => {});
+    };
     window.syncStroke = (s) => {
       if (!currentRoom || !s) return;
-      s.id = s.id || uid('s');
-      set(ref(db, `canvas_rooms/${currentRoom}/strokes/${s.id}`), s).catch(() => {});
+      const { _lastDraft, ...clean } = s;
+      clean.id = clean.id || uid('s');
+      set(ref(db, `canvas_rooms/${currentRoom}/strokes/${clean.id}`), clean).catch(() => {});
     };
     window.deleteStrokeRemote = (id) => {
       if (!currentRoom || !id) return;
