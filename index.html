@@ -752,7 +752,8 @@
     }
 
     function strokeIntersectsBounds(s, b) {
-      if (!b || !s || !Array.isArray(s.points) || !s.points.length) return false;
+      if (!s || !Array.isArray(s.points) || !s.points.length) return false;
+      if (!b) return true;
       const pad = (s.size || 2) * 2;
       for (const p of s.points) {
         if (p.x + pad >= b.left && p.x - pad <= b.right && p.y + pad >= b.top && p.y - pad <= b.bottom) {
@@ -1649,26 +1650,35 @@
     }
 
     document.getElementById('btnExportPNG').onclick = () => {
+      if (editingId) commitTextEdit();
       const b = getExportBounds();
-      const scale = Math.min(3, 4096 / Math.max(b.w, b.h));
+      const maxSide = Math.max(b.w, b.h, 1);
+      const scale = Math.min(3, 4096 / maxSide);
       const off = document.createElement('canvas');
-      off.width = Math.round(b.w * scale);
-      off.height = Math.round(b.h * scale);
+      off.width = Math.max(1, Math.round(b.w * scale));
+      off.height = Math.max(1, Math.round(b.h * scale));
       const octx = off.getContext('2d');
       octx.setTransform(scale, 0, 0, scale, 0, 0);
       octx.fillStyle = dark ? '#111318' : '#f6f7f9';
       octx.fillRect(0, 0, b.w, b.h);
       octx.translate(-b.x, -b.y);
       drawSceneContent(octx, true, null);
-      off.toBlob(blob => {
-        if (!blob) return;
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `canvas-${Date.now()}.png`;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-      }, 'image/png');
+      try {
+        off.toBlob(blob => {
+          if (!blob) {
+            showToast('Export failed', 1500);
+            return;
+          }
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `canvas-${Date.now()}.png`;
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+        }, 'image/png');
+      } catch (e) {
+        showToast('Export blocked (tainted image)', 1800);
+      }
       modalOverlay.classList.remove('open');
     };
 
