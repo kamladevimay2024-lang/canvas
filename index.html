@@ -328,10 +328,10 @@
 
     // App State
     let tool = 'pen'; // 'pen' | 'eraser' | 'pan'
-    let lineMode = 'free'; // 'free' | 'line' | 'dots'
+    let lineMode = 'free'; // 'free' | 'line' | 'dash' | 'dots'
     let eraserMode = 'stroke'; // 'stroke' | 'area'
     let cam = { x: 0, y: 0, zoom: 1 };
-    const ZOOM_STEPS = [0.5, 0.75, 1, 2, 3];
+    const ZOOM_STEPS = [0.33, 0.5, 1, 2, 3];
     const MIN_ZOOM = ZOOM_STEPS[0];
     const MAX_ZOOM = ZOOM_STEPS[ZOOM_STEPS.length - 1];
 
@@ -341,12 +341,11 @@
     if (dark) document.body.classList.add('dark');
 
     let penColor = dark ? WHITE_INK : BLACK_INK;
-    let penSize = 1; // Default starts at 1
+    let penSize = 2; // Default starts at 2
     let eraserSize = 24;
     let fontSize = 20;
 
     // Scene Objects
-    // strokes: { points: [{x, y, t?, wScale?}], color, size, mode: 'free'|'line'|'dots' }
     let strokes = [];
     let items = [];
     let undoStack = [];
@@ -612,6 +611,20 @@
         return;
       }
 
+      if (mode === 'dash') {
+        const dashLen = Math.max(s.size * 4.5, 10);
+        const gapLen = Math.max(s.size * 3.2, 7);
+        c.setLineDash([dashLen, gapLen]);
+        c.lineWidth = s.size;
+        c.beginPath();
+        c.moveTo(pts[0].x, pts[0].y);
+        for (let i = 1; i < pts.length; i++) c.lineTo(pts[i].x, pts[i].y);
+        c.stroke();
+        c.setLineDash([]);
+        c.restore();
+        return;
+      }
+
       if (mode === 'dots') {
         const spacing = Math.max(s.size * 3.2, 8);
         const dotR = Math.max(s.size * 0.75, 1.4);
@@ -637,7 +650,6 @@
         return;
       }
 
-      // Freeform with subtle speed-based dynamic width
       for (let i = 1; i < pts.length; i++) {
         const p0 = pts[i - 1];
         const p1 = pts[i];
@@ -815,16 +827,14 @@
           rightRail.appendChild(cropBtn);
         }
 
-        if (sel.type === 'image') {
-          const pinBtn = makeBtn('📌', sel.anchored ? 'Unanchor image' : 'Anchor to background', () => {
-            pushHistory();
-            sel.anchored = !sel.anchored;
-            if (sel.anchored) cropMode = false;
-            updateRightRail();
-            render();
-          }, !!sel.anchored);
-          rightRail.appendChild(pinBtn);
-        }
+        const pinBtn = makeBtn('📌', sel.anchored ? 'Unanchor' : 'Anchor to background', () => {
+          pushHistory();
+          sel.anchored = !sel.anchored;
+          if (sel.anchored) cropMode = false;
+          updateRightRail();
+          render();
+        }, !!sel.anchored);
+        rightRail.appendChild(pinBtn);
 
         if (sel.type === 'text') {
           rightRail.appendChild(makeBtn('✎', 'Edit Text', () => startEditingText(sel)));
@@ -874,7 +884,6 @@
       }
 
       if (tool === 'pen') {
-        // 1. Colors
         for (const col of COLORS) {
           const sw = document.createElement('div');
           sw.className = 'swatch' + (penColor === col ? ' active' : '');
@@ -882,15 +891,14 @@
           sw.onclick = () => { penColor = col; updateRightRail(); };
           rightRail.appendChild(sw);
         }
-        // 2. Size
         rightRail.appendChild(makeDivider());
         rightRail.appendChild(makeBtn('+', 'Thicker', () => { penSize = Math.min(24, penSize + 1); updateRightRail(); }, false, true));
         rightRail.appendChild(makeBadge(penSize));
         rightRail.appendChild(makeBtn('−', 'Thinner', () => { penSize = Math.max(1, penSize - 1); updateRightRail(); }, false, true));
-        // 3. Line Mode: Free / Line / Dots
         rightRail.appendChild(makeDivider());
         rightRail.appendChild(makeBtn('Free', 'Freeform line', () => { lineMode = 'free'; updateRightRail(); }, lineMode === 'free', true));
         rightRail.appendChild(makeBtn('Line', 'Straight line', () => { lineMode = 'line'; updateRightRail(); }, lineMode === 'line', true));
+        rightRail.appendChild(makeBtn('Dash', 'Dashed line', () => { lineMode = 'dash'; updateRightRail(); }, lineMode === 'dash', true));
         rightRail.appendChild(makeBtn('Dots', 'Dotted line', () => { lineMode = 'dots'; updateRightRail(); }, lineMode === 'dots', true));
       } else if (tool === 'eraser') {
         rightRail.appendChild(makeBtn('Stroke', 'Remove whole stroke', () => {
@@ -907,7 +915,7 @@
         rightRail.appendChild(makeBtn('−', 'Smaller Eraser', () => { eraserSize = Math.max(6, eraserSize - 6); updateRightRail(); }, false, true));
       } else {
         for (const z of ZOOM_STEPS) {
-          const active = Math.abs(cam.zoom - z) < 0.05;
+          const active = Math.abs(cam.zoom - z) < 0.03;
           rightRail.appendChild(makeBtn(`${Math.round(z * 100)}%`, `Zoom ${Math.round(z * 100)}%`, () => {
             setZoom(z, null, true);
             updateRightRail();
@@ -1210,7 +1218,7 @@
         const now = performance.now();
         const prev = drawingStroke.points[drawingStroke.points.length - 1];
         const dt = Math.max(1, now - (prev.t || now));
-        const speed = Math.hypot(w.x - prev.x, w.y - prev.y) / dt; // world units / ms
+        const speed = Math.hypot(w.x - prev.x, w.y - prev.y) / dt;
         const rawScale = 1.28 - Math.min(0.56, speed * 0.45);
         const wScale = (prev.wScale || 1) * 0.65 + Math.max(0.72, Math.min(1.35, rawScale)) * 0.35;
 
