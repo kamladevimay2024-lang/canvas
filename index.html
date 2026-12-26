@@ -380,6 +380,7 @@
     const HANDLE_HIT = 18;
     const HOLD_MS = 450;
     const IMAGE_CACHE_LIMIT = 50;
+    const MAX_LOCAL_IMAGE_DIM = 1800;
     const MAX_SYNC_IMAGE_CHARS = 750000;
     const MAX_ROOM_STROKES = 1500;
     const MAX_ROOM_ITEMS = 120;
@@ -608,7 +609,7 @@
         items: items.map(it => ({
           id: it.id, type: it.type, x: it.x, y: it.y, w: it.w, h: it.h,
           anchored: !!it.anchored, rev: it.rev || 1,
-          text: it.text, color: it.color, fontSize: it.fontSize, src: it.src
+          text: it.text, color: it.color, fontSize: it.fontSize, src: it.src, syncSrc: it.syncSrc
         }))
       });
     }
@@ -644,7 +645,9 @@
       try {
         localStorage.setItem('infinite_canvas_data_v2', serializeState());
         localStorage.setItem('infinite_canvas_cam_v2', JSON.stringify(cam));
-      } catch (e) {}
+      } catch (e) {
+        showToast('Local storage full — export PNG to save', 1800);
+      }
     }
 
     function loadFromLocal() {
@@ -1539,12 +1542,13 @@
       reader.onload = ev => {
         const img = new Image();
         img.onload = () => {
-          let compressedSrc = compressDataUrl(img, 800, 0.72);
-          if (roomActive && compressedSrc.length > MAX_SYNC_IMAGE_CHARS) {
-            compressedSrc = compressDataUrl(img, 600, 0.58);
-            showToast('Image compressed for live sync', 1400);
+          const localSrc = compressDataUrl(img, MAX_LOCAL_IMAGE_DIM, 0.85);
+          let syncSrc = compressDataUrl(img, roomActive ? 640 : 1200, roomActive ? 0.6 : 0.75);
+          if (syncSrc.length > MAX_SYNC_IMAGE_CHARS) {
+            syncSrc = compressDataUrl(img, 540, 0.55);
+            if (roomActive) showToast('Image compressed for live sync', 1400);
           }
-          const cachedImg = getCachedImage(compressedSrc);
+          const cachedImg = getCachedImage(localSrc);
 
           const maxDim = 260;
           let w = img.width, h = img.height;
@@ -1554,7 +1558,7 @@
           pushHistory();
           const it = {
             id: uid('i'), type: 'image', x: cam.x - w / 2, y: cam.y - h / 2,
-            w, h, anchored: false, rev: 1, src: compressedSrc, imgEl: cachedImg
+            w, h, anchored: false, rev: 1, src: localSrc, syncSrc, imgEl: cachedImg
           };
           items.push(it);
           selectedId = it.id;
@@ -1956,7 +1960,8 @@
     };
     window.syncItem = (it) => {
       if (!currentRoom || !it) return;
-      const { imgEl, ...clean } = it;
+      const { imgEl, syncSrc, ...clean } = it;
+      if (it.type === 'image' && syncSrc) clean.src = syncSrc;
       checkRoomCaps();
       enqueueOp({ room: currentRoom, path: `items/${it.id}`, type: 'set', data: clean, label: 'item' });
     };
