@@ -234,12 +234,16 @@
       align-items: center;
       justify-content: center;
       z-index: 50;
-      padding: 16px;
+      padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+      overflow-y: auto;
     }
     #modalOverlay.open { display: flex; }
     .modal {
       width: 100%;
       max-width: 320px;
+      max-height: calc(100dvh - 24px);
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
       background: var(--panel);
       border: 1px solid var(--panel-border);
       border-radius: 18px;
@@ -279,6 +283,17 @@
       font-size: 14px;
       user-select: text;
       -webkit-user-select: text;
+    }
+
+    @media (orientation: landscape) and (max-height: 500px) {
+      .modal {
+        max-width: 440px;
+        padding: 12px 14px;
+        gap: 7px;
+      }
+      .modal h3 { font-size: 14px; margin-bottom: 2px; }
+      .modal-btn { padding: 7px 10px; font-size: 13px; }
+      .room-input { padding: 7px 10px; font-size: 13px; }
     }
   </style>
 </head>
@@ -1603,6 +1618,9 @@
 
     document.getElementById('btnMenu').onclick = () => modalOverlay.classList.add('open');
     document.getElementById('btnCloseModal').onclick = () => modalOverlay.classList.remove('open');
+    modalOverlay.addEventListener('click', e => {
+      if (e.target === modalOverlay) modalOverlay.classList.remove('open');
+    });
     document.getElementById('btnSaveLocal').onclick = () => { saveToLocal(); modalOverlay.classList.remove('open'); };
     document.getElementById('btnClearCanvas').onclick = () => {
       pushHistory();
