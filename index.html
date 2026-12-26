@@ -101,6 +101,10 @@
       transition: background 0.15s, border-color 0.15s, transform 0.1s;
     }
     .btn:active { transform: scale(0.93); }
+    .btn.disabled {
+      opacity: 0.38;
+      cursor: not-allowed;
+    }
     .btn.active {
       background: var(--accent-soft);
       border-color: var(--accent);
@@ -219,7 +223,7 @@
       font-weight: 600;
       color: var(--muted);
       text-align: center;
-      line-height: 1.1;
+      line-height: 1.25;
     }
 
     #modalOverlay {
@@ -324,11 +328,13 @@
         <input id="roomInput" class="room-input" placeholder="Room code (e.g. bio1)" />
         <button class="modal-btn primary" id="btnJoinRoom">Join</button>
       </div>
-      <button class="modal-btn" id="btnCopyInvite">Copy Room Link</button>
+      <div class="room-row">
+        <button class="modal-btn" style="flex:1;" id="btnCopyInvite">Copy Room Link</button>
+        <button class="modal-btn" id="btnLeaveRoom">Leave</button>
+      </div>
       <div id="syncStatus" class="badge" style="text-align:left;">Offline (Local only)</div>
       <div class="divider" style="width:100%;"></div>
       <button class="modal-btn primary" id="btnExportPNG">Export Crisp PNG</button>
-      <button class="modal-btn" id="btnExportPDF">Export PDF</button>
       <button class="modal-btn" id="btnSaveLocal">Save Drawing Now</button>
       <button class="modal-btn" id="btnClearCanvas" style="color: var(--danger);">Clear All</button>
       <button class="modal-btn" id="btnCloseModal">Close</button>
@@ -346,6 +352,8 @@
     const imageInput = document.getElementById('imageInput');
     const modalOverlay = document.getElementById('modalOverlay');
     const btnFullscreen = document.getElementById('btnFullscreen');
+    const btnUndo = document.getElementById('btnUndo');
+    const btnRedo = document.getElementById('btnRedo');
 
     const BLACK_INK = '#18181b';
     const WHITE_INK = '#f1f5f9';
@@ -356,6 +364,8 @@
     const COLORS = [BLACK_INK, WHITE_INK, '#ef4444', '#f59e0b', '#10b981', '#2563eb', '#8b5cf6'];
     const HANDLE_HIT = 18;
     const HOLD_MS = 450;
+    const IMAGE_CACHE_LIMIT = 50;
+    const MAX_SYNC_IMAGE_CHARS = 750000;
 
     function uid(prefix) {
       return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
@@ -364,9 +374,9 @@
     const CLIENT_ID = uid('c');
 
     // App State
-    let tool = 'pen'; // 'pen' | 'eraser' | 'pan'
-    let lineMode = 'free'; // 'free' | 'line' | 'dash' | 'dots'
-    let eraserMode = 'stroke'; // 'stroke' | 'area'
+    let tool = 'pen';
+    let lineMode = 'free';
+    let eraserMode = 'stroke';
     let cam = { x: 0, y: 0, zoom: 1 };
 
     let lastActivePos = null;
@@ -381,10 +391,12 @@
 
     // Scene Objects
     let strokes = [];
-    let remoteDrafts = {}; // { [clientId]: strokeObj }
+    let remoteDrafts = {};
     let items = [];
     let undoStack = [];
     let redoStack = [];
+    let roomActive = false;
+    const imageCache = new Map();
 
     let selectedId = null;
     let cropMode = false;
@@ -399,9 +411,42 @@
     let lastTap = { time: 0, id: null };
     let editingId = null;
     let toastTimer = null;
+    let rafId = null;
 
     let holdTimer = null;
     let holdStart = null;
+
+    function showToast(msg, duration = 1200) {
+      zoomToast.textContent = msg;
+      zoomToast.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => zoomToast.classList.remove('show'), duration);
+    }
+
+    function scheduleRender() {
+      if (rafId) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = null;
+        render();
+      });
+    }
+
+    function updateHistoryButtons() {
+      const disabled = roomActive;
+      btnUndo.classList.toggle('disabled', disabled);
+      btnRedo.classList.toggle('disabled', disabled);
+      btnUndo.title = disabled ? 'Undo disabled in live room (prevents sync drift)' : 'Undo';
+      btnRedo.title = disabled ? 'Redo disabled in live room (prevents sync drift)' : 'Redo';
+    }
+
+    window.setRoomModeUI = (active) => {
+      roomActive = !!active;
+      if (roomActive) {
+        undoStack = [];
+        redoStack = [];
+      }
+      updateHistoryButtons();
+    };
 
     function fontStr(sz) {
       return FONT_STACK.replace('{sz}', sz);
@@ -419,6 +464,31 @@
       if (isBlackInk(col)) return WHITE_INK;
       if (isWhiteInk(col)) return BLACK_INK;
       return col;
+    }
+
+    function displayInkColor(col) {
+      if (dark && isBlackInk(col)) return WHITE_INK;
+      if (!dark && isWhiteInk(col)) return BLACK_INK;
+      return col || (dark ? WHITE_INK : BLACK_INK);
+    }
+
+    function getCachedImage(src) {
+      if (!src) return null;
+      if (imageCache.has(src)) {
+        const existing = imageCache.get(src);
+        imageCache.delete(src);
+        imageCache.set(src, existing);
+        return existing;
+      }
+      const img = new Image();
+      img.onload = () => scheduleRender();
+      img.src = src;
+      imageCache.set(src, img);
+      if (imageCache.size > IMAGE_CACHE_LIMIT) {
+        const oldestKey = imageCache.keys().next().value;
+        imageCache.delete(oldestKey);
+      }
+      return img;
     }
 
     function flipSnapshotBW(snap) {
@@ -478,6 +548,7 @@
     }
 
     function markActive(wx, wy) {
+      if (!Number.isFinite(wx) || !Number.isFinite(wy)) return;
       lastActivePos = { x: wx, y: wy };
       try { localStorage.setItem('infinite_canvas_active_v2', JSON.stringify(lastActivePos)); } catch (e) {}
     }
@@ -500,13 +571,14 @@
         strokes,
         items: items.map(it => ({
           id: it.id, type: it.type, x: it.x, y: it.y, w: it.w, h: it.h,
-          anchored: !!it.anchored,
+          anchored: !!it.anchored, rev: it.rev || 1,
           text: it.text, color: it.color, fontSize: it.fontSize, src: it.src
         }))
       });
     }
 
     function pushHistory() {
+      if (roomActive) return;
       const snap = serializeState();
       undoStack.push(snap);
       if (undoStack.length > 40) undoStack.shift();
@@ -519,13 +591,10 @@
 
     function restoreState(json) {
       const data = JSON.parse(json);
-      strokes = data.strokes || [];
+      strokes = (data.strokes || []).filter(s => Array.isArray(s.points) && s.points.length);
       items = (data.items || []).map(it => {
         if (it.type === 'image' && it.src) {
-          const img = new Image();
-          img.onload = render;
-          img.src = it.src;
-          it.imgEl = img;
+          it.imgEl = getCachedImage(it.src);
         }
         return it;
       });
@@ -548,11 +617,18 @@
         if (raw) restoreState(raw);
         const c = localStorage.getItem('infinite_canvas_cam_v2');
         if (c) {
-          cam = JSON.parse(c);
-          cam.zoom = snapToZoomStep(cam.zoom || 1);
+          const parsed = JSON.parse(c);
+          cam = {
+            x: Number.isFinite(parsed.x) ? parsed.x : 0,
+            y: Number.isFinite(parsed.y) ? parsed.y : 0,
+            zoom: snapToZoomStep(parsed.zoom || 1)
+          };
         }
         const a = localStorage.getItem('infinite_canvas_active_v2');
-        if (a) lastActivePos = JSON.parse(a);
+        if (a) {
+          const pos = JSON.parse(a);
+          if (Number.isFinite(pos?.x) && Number.isFinite(pos?.y)) lastActivePos = pos;
+        }
       } catch (e) {}
     }
 
@@ -640,8 +716,8 @@
     }
 
     function strokeIntersectsBounds(s, b) {
-      if (!b || !s || !s.points) return true;
-      const pad = s.size * 2;
+      if (!b || !s || !Array.isArray(s.points) || !s.points.length) return false;
+      const pad = (s.size || 2) * 2;
       for (const p of s.points) {
         if (p.x + pad >= b.left && p.x - pad <= b.right && p.y + pad >= b.top && p.y - pad <= b.bottom) {
           return true;
@@ -652,24 +728,27 @@
 
     function drawStroke(c, s) {
       const pts = s.points;
-      if (!pts || !pts.length) return;
+      if (!Array.isArray(pts) || !pts.length) return;
       const mode = s.mode || 'free';
+      const ink = displayInkColor(s.color);
+      const baseSize = Number.isFinite(s.size) && s.size > 0 ? s.size : 2;
+
       c.save();
       c.lineCap = 'round';
       c.lineJoin = 'round';
-      c.strokeStyle = s.color;
-      c.fillStyle = s.color;
+      c.strokeStyle = ink;
+      c.fillStyle = ink;
 
       if (pts.length === 1) {
         c.beginPath();
-        c.arc(pts[0].x, pts[0].y, (s.size * (pts[0].wScale || 1)) / 2, 0, Math.PI * 2);
+        c.arc(pts[0].x, pts[0].y, (baseSize * (pts[0].wScale || 1)) / 2, 0, Math.PI * 2);
         c.fill();
         c.restore();
         return;
       }
 
       if (mode === 'line') {
-        c.lineWidth = s.size;
+        c.lineWidth = baseSize;
         c.beginPath();
         c.moveTo(pts[0].x, pts[0].y);
         c.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y);
@@ -679,8 +758,8 @@
       }
 
       if (mode === 'dash') {
-        c.setLineDash([Math.max(s.size * 4.5, 10), Math.max(s.size * 3.2, 7)]);
-        c.lineWidth = s.size;
+        c.setLineDash([Math.max(baseSize * 4.5, 10), Math.max(baseSize * 3.2, 7)]);
+        c.lineWidth = baseSize;
         c.beginPath();
         c.moveTo(pts[0].x, pts[0].y);
         for (let i = 1; i < pts.length; i++) c.lineTo(pts[i].x, pts[i].y);
@@ -690,8 +769,8 @@
       }
 
       if (mode === 'dots') {
-        const spacing = Math.max(s.size * 3.2, 8);
-        const dotR = Math.max(s.size * 0.75, 1.4);
+        const spacing = Math.max(baseSize * 3.2, 8);
+        const dotR = Math.max(baseSize * 0.75, 1.4);
         let acc = 0;
         c.beginPath();
         c.arc(pts[0].x, pts[0].y, dotR, 0, Math.PI * 2);
@@ -720,7 +799,7 @@
         const q = Math.round((pts[i].wScale || 1) * 10) / 10;
         if (q !== segScale || i === pts.length - 1) {
           const endIdx = q !== segScale ? i : pts.length - 1;
-          c.lineWidth = Math.max(0.5, s.size * segScale);
+          c.lineWidth = Math.max(0.5, baseSize * segScale);
           c.beginPath();
           c.moveTo(pts[segStart].x, pts[segStart].y);
           for (let j = segStart + 1; j <= endIdx; j++) c.lineTo(pts[j].x, pts[j].y);
@@ -738,11 +817,14 @@
         if (viewBounds && (it.x + it.w < viewBounds.left || it.x > viewBounds.right || it.y + it.h < viewBounds.top || it.y > viewBounds.bottom)) {
           continue;
         }
-        if (it.type === 'image' && it.imgEl && it.imgEl.complete) {
-          c.drawImage(it.imgEl, it.x, it.y, it.w, it.h);
+        if (it.type === 'image' && it.src) {
+          const img = it.imgEl || getCachedImage(it.src);
+          if (img && img.complete && img.naturalWidth > 0) {
+            c.drawImage(img, it.x, it.y, it.w, it.h);
+          }
         } else if (it.type === 'text') {
           const lines = wrapText(c, it.text, it.w, it.fontSize);
-          c.fillStyle = it.color || (dark ? WHITE_INK : BLACK_INK);
+          c.fillStyle = displayInkColor(it.color);
           c.font = fontStr(it.fontSize);
           c.textBaseline = 'top';
           const lineH = it.fontSize * 1.35;
@@ -790,7 +872,6 @@
         if (strokeIntersectsBounds(s, viewBounds)) drawStroke(c, s);
       }
 
-      // Live in-progress strokes from other devices
       if (!isExport) {
         for (const d of Object.values(remoteDrafts)) {
           if (d && d.id !== drawingStroke?.id && strokeIntersectsBounds(d, viewBounds)) {
@@ -887,19 +968,12 @@
       } else {
         cam.zoom = target;
       }
-      showZoomToast();
-      render();
-    }
-
-    function showZoomToast() {
       const pct = Math.round(cam.zoom * 100);
       let label = `${pct}%`;
       if (cam.zoom <= MIN_ZOOM) label += ' (Min)';
       if (cam.zoom >= MAX_ZOOM) label += ' (Max)';
-      zoomToast.textContent = label;
-      zoomToast.classList.add('show');
-      clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => zoomToast.classList.remove('show'), 1100);
+      showToast(label, 1100);
+      scheduleRender();
     }
 
     function makeBtn(label, title, onClick, active = false, small = false) {
@@ -932,6 +1006,10 @@
       }
     }
 
+    function bumpItemRev(it) {
+      it.rev = (it.rev || 1) + 1;
+    }
+
     function updateRightRail() {
       const frag = document.createDocumentFragment();
       const sel = items.find(i => i.id === selectedId);
@@ -941,7 +1019,7 @@
           frag.appendChild(makeBtn(cropMode ? '✓' : '⬚', cropMode ? 'Done Resizing' : 'Resize / Crop Box', () => {
             cropMode = !cropMode;
             updateRightRail();
-            render();
+            scheduleRender();
           }, cropMode));
         }
 
@@ -949,9 +1027,10 @@
           pushHistory();
           sel.anchored = !sel.anchored;
           if (sel.anchored) cropMode = false;
+          bumpItemRev(sel);
           window.syncItem?.(sel);
           updateRightRail();
-          render();
+          scheduleRender();
         }, !!sel.anchored));
 
         if (sel.type === 'text') {
@@ -962,8 +1041,9 @@
             sel.fontSize = Math.min(96, sel.fontSize + 2);
             fontSize = sel.fontSize;
             autoFitTextHeight(sel);
+            bumpItemRev(sel);
             window.syncItem?.(sel);
-            render();
+            scheduleRender();
           }, false, true));
           frag.appendChild(makeBadge(sel.fontSize));
           frag.appendChild(makeBtn('A-', 'Smaller Font', () => {
@@ -971,15 +1051,17 @@
             sel.fontSize = Math.max(9, sel.fontSize - 2);
             fontSize = sel.fontSize;
             autoFitTextHeight(sel);
+            bumpItemRev(sel);
             window.syncItem?.(sel);
-            render();
+            scheduleRender();
           }, false, true));
           frag.appendChild(makeDivider());
           appendSwatches(frag, sel.color, col => {
             pushHistory();
             sel.color = col;
+            bumpItemRev(sel);
             window.syncItem?.(sel);
-            render();
+            scheduleRender();
             updateRightRail();
           });
         }
@@ -992,7 +1074,7 @@
           selectedId = null;
           cropMode = false;
           updateRightRail();
-          render();
+          scheduleRender();
         });
         delBtn.classList.add('danger');
         frag.appendChild(delBtn);
@@ -1018,6 +1100,7 @@
           const active = Math.abs(cam.zoom - z) < 0.05;
           frag.appendChild(makeBtn(`${Math.round(z * 100)}%`, `Zoom ${Math.round(z * 100)}%`, () => {
             setZoom(z, null, true);
+            saveToLocal();
             updateRightRail();
           }, active, true));
         }
@@ -1040,10 +1123,10 @@
       textEditor.style.width = Math.max(80, it.w * cam.zoom) + 'px';
       textEditor.style.minHeight = Math.max(40, it.h * cam.zoom) + 'px';
       textEditor.style.fontSize = (it.fontSize * cam.zoom) + 'px';
-      textEditor.style.color = it.color;
+      textEditor.style.color = displayInkColor(it.color);
       textEditor.value = it.text || '';
       textEditor.focus();
-      render();
+      scheduleRender();
     }
 
     function commitTextEdit() {
@@ -1060,6 +1143,7 @@
           pushHistory();
           it.text = textEditor.value;
           autoFitTextHeight(it);
+          bumpItemRev(it);
           markActive(it.x + it.w / 2, it.y + it.h / 2);
           window.syncItem?.(it);
         }
@@ -1067,7 +1151,7 @@
       editingId = null;
       textEditor.style.display = 'none';
       updateRightRail();
-      render();
+      scheduleRender();
     }
     textEditor.addEventListener('blur', commitTextEdit);
 
@@ -1080,7 +1164,7 @@
           strokes = strokes.filter(s => !removedIds.has(s.id));
           for (const s of removed) window.deleteStrokeRemote?.(s.id);
           markActive(wx, wy);
-          render();
+          scheduleRender();
         }
         return;
       }
@@ -1088,6 +1172,8 @@
       let changed = false;
       const nextStrokes = [];
       const removedIds = [];
+      const createdStrokes = [];
+
       for (const s of strokes) {
         let current = [];
         let hit = false;
@@ -1096,7 +1182,9 @@
             changed = true;
             hit = true;
             if (current.length > 1) {
-              nextStrokes.push({ id: uid('s'), points: current, color: s.color, size: s.size, mode: s.mode });
+              const seg = { id: uid('s'), points: current, color: s.color, size: s.size, mode: s.mode };
+              nextStrokes.push(seg);
+              createdStrokes.push(seg);
             }
             current = [];
           } else {
@@ -1106,9 +1194,12 @@
         if (hit) {
           if (s.id) removedIds.push(s.id);
           if (current.length > 1) {
-            nextStrokes.push({ id: uid('s'), points: current, color: s.color, size: s.size, mode: s.mode });
+            const seg = { id: uid('s'), points: current, color: s.color, size: s.size, mode: s.mode };
+            nextStrokes.push(seg);
+            createdStrokes.push(seg);
           } else if (current.length === 1 && s.points.length === 1) {
             nextStrokes.push(s);
+            createdStrokes.push(s);
           }
         } else {
           nextStrokes.push(s);
@@ -1117,11 +1208,9 @@
       if (changed) {
         strokes = nextStrokes;
         for (const id of removedIds) window.deleteStrokeRemote?.(id);
-        for (const s of nextStrokes) {
-          if (removedIds.length) window.syncStroke?.(s);
-        }
+        for (const seg of createdStrokes) window.syncStroke?.(seg);
         markActive(wx, wy);
-        render();
+        scheduleRender();
       }
     }
 
@@ -1134,7 +1223,7 @@
         cam.x = lastActivePos.x;
         cam.y = lastActivePos.y;
         saveToLocal();
-        render();
+        scheduleRender();
         return;
       }
 
@@ -1175,7 +1264,7 @@
           selectedId = null;
           cropMode = false;
           updateRightRail();
-          render();
+          scheduleRender();
           lastPanCenter = { x: e.clientX, y: e.clientY };
           return;
         }
@@ -1184,7 +1273,7 @@
             selectedId = null;
             cropMode = false;
             updateRightRail();
-            render();
+            scheduleRender();
           }
           lastPanCenter = { x: e.clientX, y: e.clientY };
           holdStart = { x: e.clientX, y: e.clientY, id: hit.id, pointerId: e.pointerId };
@@ -1196,7 +1285,7 @@
             holdTimer = null;
             holdStart = null;
             updateRightRail();
-            render();
+            scheduleRender();
           }, HOLD_MS);
           return;
         }
@@ -1216,7 +1305,7 @@
           orig: { x: hit.x, y: hit.y, w: hit.w, h: hit.h, fontSize: hit.fontSize }
         };
         updateRightRail();
-        render();
+        scheduleRender();
         return;
       }
 
@@ -1235,7 +1324,7 @@
         strokes.push(drawingStroke);
         markActive(w.x, w.y);
         window.syncDraftStroke?.(drawingStroke);
-        render();
+        scheduleRender();
       } else if (tool === 'eraser') {
         eraseAt(w.x, w.y);
       }
@@ -1292,7 +1381,7 @@
           }
         }
         markActive(it.x + it.w / 2, it.y + it.h / 2);
-        render();
+        scheduleRender();
         return;
       }
 
@@ -1300,7 +1389,7 @@
         cam.x -= (e.clientX - lastPanCenter.x) / cam.zoom;
         cam.y -= (e.clientY - lastPanCenter.y) / cam.zoom;
         lastPanCenter = { x: e.clientX, y: e.clientY };
-        render();
+        scheduleRender();
       } else if (tool === 'pen' && drawingStroke) {
         const now = performance.now();
         const prev = drawingStroke.points[drawingStroke.points.length - 1];
@@ -1314,13 +1403,12 @@
         }
         markActive(w.x, w.y);
 
-        // Throttled live draft streaming (~75 ms)
         if (!drawingStroke._lastDraft || now - drawingStroke._lastDraft > 75) {
           drawingStroke._lastDraft = now;
           window.syncDraftStroke?.(drawingStroke);
         }
 
-        render();
+        scheduleRender();
       } else if (tool === 'eraser') {
         eraseAt(w.x, w.y);
       }
@@ -1333,6 +1421,7 @@
         if (isPinching) {
           isPinching = false;
           setZoom(cam.zoom, null, true);
+          saveToLocal();
           updateRightRail();
         }
         lastPinchDist = 0;
@@ -1345,7 +1434,10 @@
           saveToLocal();
         } else if (draggingItem) {
           const moved = items.find(i => i.id === draggingItem.id);
-          if (moved) window.syncItem?.(moved);
+          if (moved) {
+            bumpItemRev(moved);
+            window.syncItem?.(moved);
+          }
           saveToLocal();
         }
         drawingStroke = null;
@@ -1361,7 +1453,7 @@
       document.querySelectorAll('[data-tool]').forEach(b => b.classList.toggle('active', b.dataset.tool === t));
       if (t !== 'pan') { selectedId = null; cropMode = false; }
       updateRightRail();
-      render();
+      scheduleRender();
     }
 
     document.querySelectorAll('[data-tool]').forEach(btn => {
@@ -1377,7 +1469,7 @@
       insertSubmenu.classList.remove('open');
       const it = {
         id: uid('t'), type: 'text', x: cam.x - 110, y: cam.y - 30, w: 220, h: 56,
-        anchored: false, text: '', color: dark ? WHITE_INK : BLACK_INK, fontSize
+        anchored: false, rev: 1, text: '', color: dark ? WHITE_INK : BLACK_INK, fontSize
       };
       items.push(it);
       selectedId = it.id;
@@ -1392,6 +1484,17 @@
       imageInput.click();
     };
 
+    function compressDataUrl(img, maxDim, quality) {
+      let cw = img.width, ch = img.height;
+      if (cw > ch && cw > maxDim) { ch = Math.round((ch / cw) * maxDim); cw = maxDim; }
+      else if (ch > maxDim) { cw = Math.round((cw / ch) * maxDim); ch = maxDim; }
+      const tmp = document.createElement('canvas');
+      tmp.width = cw;
+      tmp.height = ch;
+      tmp.getContext('2d').drawImage(img, 0, 0, cw, ch);
+      return tmp.toDataURL('image/jpeg', quality);
+    }
+
     imageInput.addEventListener('change', e => {
       const file = e.target.files[0];
       if (!file) return;
@@ -1399,15 +1502,12 @@
       reader.onload = ev => {
         const img = new Image();
         img.onload = () => {
-          const maxUpload = 800;
-          let cw = img.width, ch = img.height;
-          if (cw > ch && cw > maxUpload) { ch = Math.round((ch / cw) * maxUpload); cw = maxUpload; }
-          else if (ch > maxUpload) { cw = Math.round((cw / ch) * maxUpload); ch = maxUpload; }
-          const tmp = document.createElement('canvas');
-          tmp.width = cw;
-          tmp.height = ch;
-          tmp.getContext('2d').drawImage(img, 0, 0, cw, ch);
-          const compressedSrc = tmp.toDataURL('image/jpeg', 0.72);
+          let compressedSrc = compressDataUrl(img, 800, 0.72);
+          if (roomActive && compressedSrc.length > MAX_SYNC_IMAGE_CHARS) {
+            compressedSrc = compressDataUrl(img, 600, 0.58);
+            showToast('Image compressed for live sync', 1400);
+          }
+          const cachedImg = getCachedImage(compressedSrc);
 
           const maxDim = 260;
           let w = img.width, h = img.height;
@@ -1417,7 +1517,7 @@
           pushHistory();
           const it = {
             id: uid('i'), type: 'image', x: cam.x - w / 2, y: cam.y - h / 2,
-            w, h, anchored: false, src: compressedSrc, imgEl: img
+            w, h, anchored: false, rev: 1, src: compressedSrc, imgEl: cachedImg
           };
           items.push(it);
           selectedId = it.id;
@@ -1426,20 +1526,28 @@
           setTool('pan');
           window.syncItem?.(it);
           saveToLocal();
-          render();
+          scheduleRender();
         };
         img.src = ev.target.result;
       };
       reader.readAsDataURL(file);
     });
 
-    document.getElementById('btnUndo').onclick = () => {
+    btnUndo.onclick = () => {
+      if (roomActive) {
+        showToast('Undo disabled in live room', 1400);
+        return;
+      }
       if (!undoStack.length) return;
       redoStack.push(serializeState());
       restoreState(undoStack.pop());
       saveToLocal();
     };
-    document.getElementById('btnRedo').onclick = () => {
+    btnRedo.onclick = () => {
+      if (roomActive) {
+        showToast('Redo disabled in live room', 1400);
+        return;
+      }
       if (!redoStack.length) return;
       undoStack.push(serializeState());
       restoreState(redoStack.pop());
@@ -1452,7 +1560,7 @@
       interconvertBWInScene();
       saveToLocal();
       updateRightRail();
-      render();
+      scheduleRender();
     };
     document.getElementById('btnToggleUI').onclick = () => {
       const isMin = leftRail.classList.toggle('minimized');
@@ -1479,14 +1587,14 @@
       pushHistory();
       strokes = []; remoteDrafts = {}; items = []; selectedId = null; cropMode = false; lastActivePos = null;
       window.clearRoomRemote?.();
-      saveToLocal(); updateRightRail(); render(); modalOverlay.classList.remove('open');
+      saveToLocal(); updateRightRail(); scheduleRender(); modalOverlay.classList.remove('open');
     };
 
     function getExportBounds() {
       let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
       for (const s of strokes) {
-        const half = s.size / 2 + 2;
-        for (const p of s.points) {
+        const half = (s.size || 2) / 2 + 2;
+        for (const p of s.points || []) {
           minX = Math.min(minX, p.x - half); minY = Math.min(minY, p.y - half);
           maxX = Math.max(maxX, p.x + half); maxY = Math.max(maxY, p.y + half);
         }
@@ -1524,12 +1632,8 @@
       modalOverlay.classList.remove('open');
     };
 
-    document.getElementById('btnExportPDF').onclick = () => {
-      modalOverlay.classList.remove('open');
-      window.print();
-    };
-
     loadFromLocal();
+    updateHistoryButtons();
     updateRightRail();
     resizeCanvas();
   </script>
@@ -1537,7 +1641,7 @@
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
     import {
-      getDatabase, ref, set, remove, onChildAdded, onChildChanged, onChildRemoved, onValue, onDisconnect
+      getDatabase, ref, set, remove, get, onChildAdded, onChildChanged, onChildRemoved, onValue, onDisconnect
     } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js";
 
     const firebaseConfig = {
@@ -1557,16 +1661,98 @@
     const statusEl = document.getElementById('syncStatus');
     const roomInput = document.getElementById('roomInput');
     let currentRoom = '';
+    let joinToken = 0;
     let unsubs = [];
+    let activeDisconnect = null;
+    const pendingQueue = [];
+    let flushingQueue = false;
+
+    function reportSyncError(action, err) {
+      const msg = err?.message || 'Sync error';
+      statusEl.textContent = `Room ${currentRoom}: ${action} failed (${msg})`;
+      showToast(`Sync failed: ${action}`, 1800);
+    }
+
+    function enqueueOp(op) {
+      pendingQueue.push(op);
+      flushQueue();
+    }
+
+    async function flushQueue() {
+      if (flushingQueue || !currentRoom) return;
+      flushingQueue = true;
+      while (pendingQueue.length) {
+        const op = pendingQueue[0];
+        const targetRef = ref(db, `canvas_rooms/${op.room}/${op.path}`);
+        try {
+          if (op.type === 'set') await set(targetRef, op.data);
+          else if (op.type === 'remove') await remove(targetRef);
+          pendingQueue.shift();
+        } catch (err) {
+          reportSyncError(op.label, err);
+          break;
+        }
+      }
+      flushingQueue = false;
+    }
+
+    window.addEventListener('online', () => {
+      if (currentRoom) {
+        statusEl.textContent = `Re-syncing: canvas_rooms/${currentRoom}...`;
+        flushQueue();
+      }
+    });
+
+    function cleanupDraftBeacon() {
+      if (!currentRoom) return;
+      const draftPath = `canvas_rooms/${currentRoom}/drafts/${CLIENT_ID}`;
+      remove(ref(db, draftPath)).catch(() => {});
+      const beaconUrl = `${firebaseConfig.databaseURL}/${draftPath}.json`;
+      if (navigator.sendBeacon) {
+        try { navigator.sendBeacon(beaconUrl, 'null'); } catch (e) {}
+      }
+    }
+
+    window.addEventListener('pagehide', cleanupDraftBeacon);
 
     function detachListeners() {
       for (const off of unsubs) off();
       unsubs = [];
+      if (activeDisconnect) {
+        activeDisconnect.cancel().catch(() => {});
+        activeDisconnect = null;
+      }
     }
 
-    function joinRoom(rawRoom) {
+    function leaveRoom() {
+      cleanupDraftBeacon();
+      detachListeners();
+      currentRoom = '';
+      remoteDrafts = {};
+      pendingQueue.length = 0;
+      window.setRoomModeUI?.(false);
+
+      const url = new URL(location.href);
+      url.searchParams.delete('room');
+      history.replaceState(null, '', url);
+
+      statusEl.textContent = 'Offline (Local only)';
+      saveToLocal();
+      scheduleRender();
+    }
+
+    async function joinRoom(rawRoom) {
       const roomId = (rawRoom || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
-      if (!roomId) return;
+      if (!roomId) {
+        statusEl.textContent = 'Enter a valid room code (a-z, 0-9, _, -)';
+        return;
+      }
+
+      const token = ++joinToken;
+
+      if (currentRoom && currentRoom !== roomId) {
+        cleanupDraftBeacon();
+      }
 
       detachListeners();
       currentRoom = roomId;
@@ -1576,7 +1762,11 @@
       url.searchParams.set('room', roomId);
       history.replaceState(null, '', url);
 
-      statusEl.textContent = `Live: canvas_rooms/${roomId}`;
+      statusEl.textContent = `Connecting: canvas_rooms/${roomId}...`;
+      window.setRoomModeUI?.(true);
+
+      const localBackupStrokes = [...strokes];
+      const localBackupItems = [...items];
 
       strokes = [];
       remoteDrafts = {};
@@ -1584,10 +1774,25 @@
       selectedId = null;
       cropMode = false;
       updateRightRail();
-      render();
+      scheduleRender();
+
+      const roomRootRef = ref(db, `canvas_rooms/${roomId}`);
+      let existedInitially = false;
+      try {
+        const snap = await get(roomRootRef);
+        if (token !== joinToken) return;
+        existedInitially = snap.exists();
+      } catch (err) {
+        if (token !== joinToken) return;
+        reportSyncError('connect', err);
+        return;
+      }
+
+      statusEl.textContent = `Live: canvas_rooms/${roomId} (Undo/Redo off)`;
 
       const myDraftRef = ref(db, `canvas_rooms/${roomId}/drafts/${CLIENT_ID}`);
-      onDisconnect(myDraftRef).remove().catch(() => {});
+      activeDisconnect = onDisconnect(myDraftRef);
+      activeDisconnect.remove().catch(err => reportSyncError('disconnect cleanup', err));
 
       const strokesRef = ref(db, `canvas_rooms/${roomId}/strokes`);
       const itemsRef = ref(db, `canvas_rooms/${roomId}/items`);
@@ -1595,69 +1800,87 @@
 
       unsubs.push(
         onChildAdded(strokesRef, snap => {
+          if (token !== joinToken) return;
           const s = snap.val();
-          if (!s) return;
+          if (!s || !Array.isArray(s.points) || !s.points.length) return;
           s.id = s.id || snap.key;
           if (strokes.some(x => x.id === s.id)) return;
           strokes.push(s);
           markActive(s.points[0].x, s.points[0].y);
-          render();
+          scheduleRender();
         }),
         onChildRemoved(strokesRef, snap => {
+          if (token !== joinToken) return;
           const id = snap.key;
           strokes = strokes.filter(x => x.id !== id);
-          render();
+          scheduleRender();
         }),
         onValue(draftsRef, snap => {
+          if (token !== joinToken) return;
           const val = snap.val() || {};
           const next = {};
           for (const [cid, draft] of Object.entries(val)) {
-            if (cid !== CLIENT_ID && draft) next[cid] = draft;
+            if (cid !== CLIENT_ID && draft && Array.isArray(draft.points) && draft.points.length) {
+              next[cid] = draft;
+            }
           }
           remoteDrafts = next;
-          render();
+          scheduleRender();
         }),
         onChildAdded(itemsRef, snap => {
+          if (token !== joinToken) return;
           const it = snap.val();
           if (!it) return;
           it.id = it.id || snap.key;
           if (items.some(x => x.id === it.id)) return;
-          if (it.type === 'image' && it.src) {
-            const img = new Image();
-            img.onload = render;
-            img.src = it.src;
-            it.imgEl = img;
-          }
+          if (it.type === 'image' && it.src) it.imgEl = getCachedImage(it.src);
+          it.rev = it.rev || 1;
           items.push(it);
           markActive(it.x + it.w / 2, it.y + it.h / 2);
-          render();
+          scheduleRender();
         }),
         onChildChanged(itemsRef, snap => {
+          if (token !== joinToken) return;
           const updated = snap.val();
           if (!updated) return;
           updated.id = updated.id || snap.key;
           const idx = items.findIndex(x => x.id === updated.id);
           if (idx === -1) return;
-          if (updated.type === 'image' && updated.src) {
-            const img = new Image();
-            img.onload = render;
-            img.src = updated.src;
-            updated.imgEl = img;
+          const current = items[idx];
+          if ((updated.rev || 1) < (current.rev || 1)) return;
+          if (updated.type === 'image' && updated.src) updated.imgEl = getCachedImage(updated.src);
+          if (editingId === updated.id && document.activeElement === textEditor) {
+            items[idx] = { ...current, anchored: updated.anchored, x: updated.x, y: updated.y, w: updated.w, h: updated.h, rev: updated.rev || 1 };
+            showToast('Remote text update paused while editing', 1400);
+          } else {
+            items[idx] = updated;
           }
-          items[idx] = updated;
-          render();
+          if (selectedId === updated.id && updated.anchored) cropMode = false;
+          updateRightRail();
+          scheduleRender();
         }),
         onChildRemoved(itemsRef, snap => {
+          if (token !== joinToken) return;
           const id = snap.key;
           items = items.filter(x => x.id !== id);
           if (selectedId === id) { selectedId = null; cropMode = false; updateRightRail(); }
-          render();
+          scheduleRender();
         })
       );
+
+      if (!existedInitially && (localBackupStrokes.length || localBackupItems.length)) {
+        strokes = localBackupStrokes;
+        items = localBackupItems;
+        for (const s of strokes) window.syncStroke?.(s);
+        for (const it of items) window.syncItem?.(it);
+        scheduleRender();
+      }
+
+      flushQueue();
     }
 
     window.syncDraftStroke = (s) => {
-      if (!currentRoom || !s) return;
+      if (!currentRoom || !s || !Array.isArray(s.points) || !s.points.length) return;
       const { _lastDraft, ...clean } = s;
       clean.id = clean.id || uid('s');
       set(ref(db, `canvas_rooms/${currentRoom}/drafts/${CLIENT_ID}`), clean).catch(() => {});
@@ -1667,27 +1890,28 @@
       remove(ref(db, `canvas_rooms/${currentRoom}/drafts/${CLIENT_ID}`)).catch(() => {});
     };
     window.syncStroke = (s) => {
-      if (!currentRoom || !s) return;
+      if (!currentRoom || !s || !Array.isArray(s.points) || !s.points.length) return;
       const { _lastDraft, ...clean } = s;
       clean.id = clean.id || uid('s');
-      set(ref(db, `canvas_rooms/${currentRoom}/strokes/${clean.id}`), clean).catch(() => {});
+      enqueueOp({ room: currentRoom, path: `strokes/${clean.id}`, type: 'set', data: clean, label: 'stroke' });
     };
     window.deleteStrokeRemote = (id) => {
       if (!currentRoom || !id) return;
-      remove(ref(db, `canvas_rooms/${currentRoom}/strokes/${id}`)).catch(() => {});
+      enqueueOp({ room: currentRoom, path: `strokes/${id}`, type: 'remove', label: 'erase stroke' });
     };
     window.syncItem = (it) => {
       if (!currentRoom || !it) return;
       const { imgEl, ...clean } = it;
-      set(ref(db, `canvas_rooms/${currentRoom}/items/${it.id}`), clean).catch(() => {});
+      enqueueOp({ room: currentRoom, path: `items/${it.id}`, type: 'set', data: clean, label: 'item' });
     };
     window.deleteItemRemote = (id) => {
       if (!currentRoom || !id) return;
-      remove(ref(db, `canvas_rooms/${currentRoom}/items/${id}`)).catch(() => {});
+      enqueueOp({ room: currentRoom, path: `items/${id}`, type: 'remove', label: 'delete item' });
     };
     window.clearRoomRemote = () => {
       if (!currentRoom) return;
-      remove(ref(db, `canvas_rooms/${currentRoom}`)).catch(() => {});
+      pendingQueue.length = 0;
+      enqueueOp({ room: currentRoom, path: '', type: 'remove', label: 'clear room' });
     };
 
     document.getElementById('btnJoinRoom').onclick = () => {
@@ -1695,15 +1919,20 @@
       modalOverlay.classList.remove('open');
     };
 
+    document.getElementById('btnLeaveRoom').onclick = () => {
+      leaveRoom();
+      modalOverlay.classList.remove('open');
+    };
+
     document.getElementById('btnCopyInvite').onclick = async () => {
-      const code = (roomInput.value || currentRoom || '').trim();
+      const code = (roomInput.value || currentRoom || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
       if (!code) {
         statusEl.textContent = 'Enter a room code first';
         return;
       }
-      if (!currentRoom) joinRoom(code);
+      if (!currentRoom) await joinRoom(code);
       const shareUrl = new URL(location.href);
-      shareUrl.searchParams.set('room', code.toLowerCase().replace(/[^a-z0-9_-]/g, ''));
+      shareUrl.searchParams.set('room', code);
       try {
         await navigator.clipboard.writeText(shareUrl.toString());
         statusEl.textContent = 'Room link copied';
