@@ -240,7 +240,7 @@
     #modalOverlay.open { display: flex; }
     .modal {
       width: 100%;
-      max-width: 320px;
+      max-width: 340px;
       max-height: calc(100dvh - 24px);
       overflow-y: auto;
       -webkit-overflow-scrolling: touch;
@@ -269,12 +269,19 @@
       border-color: var(--accent);
       color: #fff;
     }
+    .modal-btn.active-toggle {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
     .room-row {
       display: flex;
       gap: 6px;
+      flex-wrap: wrap;
     }
     .room-input {
       flex: 1;
+      min-width: 140px;
       padding: 10px 12px;
       border-radius: 12px;
       border: 1px solid var(--panel-border);
@@ -284,10 +291,36 @@
       user-select: text;
       -webkit-user-select: text;
     }
+    .recent-rooms {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .room-chip {
+      padding: 5px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--panel-border);
+      background: transparent;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .room-chip:hover { color: var(--text); border-color: var(--accent); }
+    .emoji-btn {
+      flex: 1;
+      padding: 8px 0;
+      border-radius: 10px;
+      border: 1px solid var(--panel-border);
+      background: transparent;
+      font-size: 18px;
+      cursor: pointer;
+    }
+    .emoji-btn:active { transform: scale(0.92); background: var(--accent-soft); }
 
     @media (orientation: landscape) and (max-height: 500px) {
       .modal {
-        max-width: 440px;
+        max-width: 460px;
         padding: 12px 14px;
         gap: 7px;
       }
@@ -308,6 +341,7 @@
   <div class="rail rail-left" id="leftRail">
     <button class="btn" id="btnToggleUI" title="Minimize / Expand">☰</button>
     <button class="btn hide-on-min active" data-tool="pen" title="Pen">✏️</button>
+    <button class="btn hide-on-min" data-tool="laser" title="Laser Pointer">🔦</button>
     <button class="btn hide-on-min" data-tool="eraser" title="Eraser">⌫</button>
     <button class="btn hide-on-min" data-tool="pan" title="Pan / Select">✋</button>
     <button class="btn hide-on-min" id="btnInsert" title="Insert (+)">＋</button>
@@ -343,9 +377,22 @@
         <input id="roomInput" class="room-input" placeholder="Room code (e.g. anat-thorax-9f4k)" />
         <button class="modal-btn primary" id="btnJoinRoom">Join</button>
       </div>
+      <div id="recentRooms" class="recent-rooms"></div>
       <div class="room-row">
         <button class="modal-btn" style="flex:1;" id="btnCopyInvite">Copy Room Link</button>
         <button class="modal-btn" id="btnLeaveRoom">Leave</button>
+      </div>
+      <div class="room-row">
+        <button class="modal-btn" style="flex:1;" id="btnJumpFriend">Jump to Friend</button>
+        <button class="modal-btn" style="flex:1;" id="btnFollowToggle">Follow: Off</button>
+      </div>
+      <button class="modal-btn" id="btnVanishToggle">Vanish Ink (5s): Off</button>
+      <div class="room-row">
+        <button class="emoji-btn" data-ping="📍" title="Ping location">📍</button>
+        <button class="emoji-btn" data-ping="👍" title="Ping thumbs up">👍</button>
+        <button class="emoji-btn" data-ping="👀" title="Ping look here">👀</button>
+        <button class="emoji-btn" data-ping="🔥" title="Ping fire">🔥</button>
+        <button class="emoji-btn" data-ping="❓" title="Ping question">❓</button>
       </div>
       <div id="syncStatus" class="badge" style="text-align:left;">Offline (Local only)</div>
       <div class="divider" style="width:100%;"></div>
@@ -369,6 +416,9 @@
     const btnFullscreen = document.getElementById('btnFullscreen');
     const btnUndo = document.getElementById('btnUndo');
     const btnRedo = document.getElementById('btnRedo');
+    const btnFollowToggle = document.getElementById('btnFollowToggle');
+    const btnVanishToggle = document.getElementById('btnVanishToggle');
+    const recentRoomsEl = document.getElementById('recentRooms');
 
     const BLACK_INK = '#18181b';
     const WHITE_INK = '#f1f5f9';
@@ -384,12 +434,18 @@
     const MAX_SYNC_IMAGE_CHARS = 750000;
     const MAX_ROOM_STROKES = 1500;
     const MAX_ROOM_ITEMS = 120;
+    const LASER_LIFE_MS = 1200;
+    const VANISH_MS = 5000;
+    const PING_LIFE_MS = 2400;
 
     function uid(prefix) {
       return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     }
 
     const CLIENT_ID = uid('c');
+    const CURSOR_COLOR = ['#ef4444', '#10b981', '#2563eb', '#f59e0b', '#8b5cf6', '#ec4899'][
+      CLIENT_ID.split('').reduce((a, ch) => a + ch.charCodeAt(0), 0) % 6
+    ];
 
     // App State
     let tool = 'pen';
@@ -406,6 +462,15 @@
     let penSize = 2;
     let eraserSize = 24;
     let fontSize = 20;
+
+    // Room Fun State
+    let followMode = false;
+    let vanishInk = false;
+    let remoteCursors = {};
+    let laserTrails = [];
+    let activeLaser = null;
+    let pings = [];
+    const vanishTimers = new Map();
 
     // Scene Objects
     let strokes = [];
@@ -432,6 +497,8 @@
     let editingId = null;
     let toastTimer = null;
     let rafId = null;
+    let animLoopId = null;
+    let lastCursorSent = 0;
 
     let holdTimer = null;
     let holdStart = null;
@@ -441,6 +508,28 @@
       zoomToast.classList.add('show');
       clearTimeout(toastTimer);
       toastTimer = setTimeout(() => zoomToast.classList.remove('show'), duration);
+    }
+
+    function ensureTransientLoop() {
+      if (animLoopId) return;
+      const tick = () => {
+        const now = performance.now();
+        const prevLaserLen = laserTrails.length;
+        laserTrails = laserTrails.filter(tr => now - tr.born < LASER_LIFE_MS);
+        const prevPingLen = pings.length;
+        pings = pings.filter(p => now - p.born < PING_LIFE_MS);
+
+        const hasRemoteCursors = Object.keys(remoteCursors).length > 0;
+        if (laserTrails.length || pings.length || activeLaser || hasRemoteCursors) {
+          render();
+          if (prevLaserLen !== laserTrails.length || prevPingLen !== pings.length || activeLaser || hasRemoteCursors) {
+            animLoopId = requestAnimationFrame(tick);
+            return;
+          }
+        }
+        animLoopId = null;
+      };
+      animLoopId = requestAnimationFrame(tick);
     }
 
     function scheduleRender() {
@@ -484,6 +573,23 @@
       }
       updateHistoryButtons();
     };
+
+    function scheduleVanishStroke(strokeId) {
+      if (!vanishInk || !strokeId) return;
+      if (vanishTimers.has(strokeId)) clearTimeout(vanishTimers.get(strokeId));
+      const timer = setTimeout(() => {
+        vanishTimers.delete(strokeId);
+        strokes = strokes.filter(s => s.id !== strokeId);
+        window.deleteStrokeRemote?.(strokeId);
+        scheduleRender();
+      }, VANISH_MS);
+      vanishTimers.set(strokeId, timer);
+    }
+
+    function clearAllVanishTimers() {
+      for (const t of vanishTimers.values()) clearTimeout(t);
+      vanishTimers.clear();
+    }
 
     function fontStr(sz) {
       return FONT_STACK.replace('{sz}', sz);
@@ -851,6 +957,68 @@
       c.restore();
     }
 
+    function drawLaserTrail(c, tr, now) {
+      const pts = tr.points;
+      if (!pts || pts.length < 2) return;
+      const age = now - tr.born;
+      const alpha = Math.max(0, 1 - age / LASER_LIFE_MS);
+      if (alpha <= 0.01) return;
+
+      c.save();
+      c.lineCap = 'round';
+      c.lineJoin = 'round';
+      c.strokeStyle = `rgba(239, 68, 68, ${alpha * 0.9})`;
+      c.lineWidth = Math.max(2.5, (tr.size || 5) * alpha);
+      c.shadowColor = `rgba(239, 68, 68, ${alpha})`;
+      c.shadowBlur = 14;
+      c.beginPath();
+      c.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length; i++) c.lineTo(pts[i].x, pts[i].y);
+      c.stroke();
+      c.restore();
+    }
+
+    function drawPings(c, now) {
+      for (const p of pings) {
+        const age = now - p.born;
+        const t = Math.min(1, age / PING_LIFE_MS);
+        const alpha = 1 - t;
+        c.save();
+        c.strokeStyle = `rgba(59, 130, 246, ${alpha * 0.85})`;
+        c.lineWidth = 3 / cam.zoom;
+        c.beginPath();
+        c.arc(p.x, p.y, (14 + t * 54) / cam.zoom, 0, Math.PI * 2);
+        c.stroke();
+
+        c.font = `${Math.round(28 / cam.zoom)}px sans-serif`;
+        c.textAlign = 'center';
+        c.textBaseline = 'middle';
+        c.globalAlpha = alpha;
+        c.fillText(p.emoji || '📍', p.x, p.y - (t * 26) / cam.zoom);
+        c.restore();
+      }
+    }
+
+    function drawRemoteCursors(c) {
+      for (const [cid, cur] of Object.entries(remoteCursors)) {
+        if (cid === CLIENT_ID || !cur || !Number.isFinite(cur.x) || !Number.isFinite(cur.y)) continue;
+        const col = cur.color || '#ef4444';
+        c.save();
+        c.fillStyle = col;
+        c.beginPath();
+        c.arc(cur.x, cur.y, 7 / cam.zoom, 0, Math.PI * 2);
+        c.fill();
+        c.strokeStyle = '#ffffff';
+        c.lineWidth = 2 / cam.zoom;
+        c.stroke();
+
+        c.font = `600 ${Math.round(12 / cam.zoom)}px sans-serif`;
+        c.fillStyle = col;
+        c.fillText(cur.label || 'Friend', cur.x + 11 / cam.zoom, cur.y - 8 / cam.zoom);
+        c.restore();
+      }
+    }
+
     function drawSceneContent(c, isExport = false, viewBounds = null) {
       for (const it of items) {
         if (it.id === editingId && !isExport) continue;
@@ -913,11 +1081,16 @@
       }
 
       if (!isExport) {
+        const now = performance.now();
         for (const d of Object.values(remoteDrafts)) {
           if (d && d.id !== drawingStroke?.id && strokeIntersectsBounds(d, viewBounds)) {
             drawStroke(c, d);
           }
         }
+        for (const tr of laserTrails) drawLaserTrail(c, tr, now);
+        if (activeLaser) drawLaserTrail(c, activeLaser, now);
+        drawPings(c, now);
+        drawRemoteCursors(c);
       }
     }
 
@@ -1137,6 +1310,11 @@
         for (const [label, mode] of [['Free', 'free'], ['Line', 'line'], ['Dash', 'dash'], ['Dots', 'dots']]) {
           frag.appendChild(makeBtn(label, `${label} line`, () => { lineMode = mode; updateRightRail(); }, lineMode === mode, true));
         }
+      } else if (tool === 'laser') {
+        frag.appendChild(makeBadge('LASER'));
+        frag.appendChild(makeBtn('+', 'Wider Beam', () => { penSize = Math.min(18, penSize + 2); updateRightRail(); }, false, true));
+        frag.appendChild(makeBadge(penSize));
+        frag.appendChild(makeBtn('−', 'Narrower Beam', () => { penSize = Math.max(2, penSize - 2); updateRightRail(); }, false, true));
       } else if (tool === 'eraser') {
         frag.appendChild(makeBtn('Stroke', 'Remove whole stroke', () => { eraserMode = 'stroke'; updateRightRail(); }, eraserMode === 'stroke', true));
         frag.appendChild(makeBtn('Area', 'Erase part of stroke', () => { eraserMode = 'area'; updateRightRail(); }, eraserMode === 'area', true));
@@ -1263,6 +1441,14 @@
       }
     }
 
+    function maybeSendCursor(wx, wy, force = false) {
+      if (!roomActive) return;
+      const now = performance.now();
+      if (!force && now - lastCursorSent < 70) return;
+      lastCursorSent = now;
+      window.syncCursor?.({ x: wx, y: wy, color: CURSOR_COLOR, label: 'Friend' });
+    }
+
     canvas.addEventListener('pointerdown', e => {
       insertSubmenu.classList.remove('open');
       clearHoldTimer();
@@ -1282,6 +1468,7 @@
       if (pointers.size === 2) {
         if (drawingStroke) window.clearDraftStroke?.();
         drawingStroke = null;
+        activeLaser = null;
         draggingItem = null;
         isPinching = true;
         const pts = [...pointers.values()];
@@ -1291,6 +1478,7 @@
       }
 
       const w = screenToWorld(e.clientX, e.clientY);
+      maybeSendCursor(w.x, w.y, true);
 
       if (selectedId && cropMode && tool === 'pan') {
         const sel = items.find(i => i.id === selectedId);
@@ -1364,6 +1552,19 @@
       selectedId = null;
       cropMode = false;
       updateRightRail();
+
+      if (tool === 'laser') {
+        activeLaser = {
+          id: uid('l'),
+          points: [{ x: w.x, y: w.y }],
+          size: penSize / cam.zoom,
+          born: performance.now()
+        };
+        ensureTransientLoop();
+        scheduleRender();
+        return;
+      }
+
       pushHistory();
       if (tool === 'pen') {
         drawingStroke = {
@@ -1406,6 +1607,15 @@
       }
 
       const w = screenToWorld(e.clientX, e.clientY);
+      maybeSendCursor(w.x, w.y);
+
+      if (activeLaser) {
+        activeLaser.points.push({ x: w.x, y: w.y });
+        activeLaser.born = performance.now();
+        ensureTransientLoop();
+        scheduleRender();
+        return;
+      }
 
       if (draggingItem) {
         const it = items.find(i => i.id === draggingItem.id);
@@ -1480,9 +1690,16 @@
       }
       if (pointers.size === 0) {
         lastPanCenter = null;
+        if (activeLaser) {
+          activeLaser.born = performance.now();
+          laserTrails.push(activeLaser);
+          activeLaser = null;
+          ensureTransientLoop();
+        }
         if (drawingStroke) {
           window.syncStroke?.(drawingStroke);
           window.clearDraftStroke?.();
+          if (vanishInk) scheduleVanishStroke(drawingStroke.id);
           saveToLocal();
         } else if (draggingItem) {
           const moved = items.find(i => i.id === draggingItem.id);
@@ -1642,7 +1859,82 @@
       btnFullscreen.classList.toggle('active', !!document.fullscreenElement);
     });
 
-    document.getElementById('btnMenu').onclick = () => modalOverlay.classList.add('open');
+    btnFollowToggle.onclick = () => {
+      followMode = !followMode;
+      btnFollowToggle.textContent = `Follow: ${followMode ? 'On' : 'Off'}`;
+      btnFollowToggle.classList.toggle('active-toggle', followMode);
+      showToast(followMode ? 'Follow mode enabled' : 'Follow mode off', 1200);
+    };
+
+    btnVanishToggle.onclick = () => {
+      vanishInk = !vanishInk;
+      btnVanishToggle.textContent = `Vanish Ink (5s): ${vanishInk ? 'On' : 'Off'}`;
+      btnVanishToggle.classList.toggle('active-toggle', vanishInk);
+      if (!vanishInk) clearAllVanishTimers();
+      showToast(vanishInk ? 'New strokes vanish after 5s' : 'Vanish ink off', 1300);
+    };
+
+    document.querySelectorAll('[data-ping]').forEach(btn => {
+      btn.onclick = () => {
+        const emoji = btn.dataset.ping;
+        const target = lastActivePos || { x: cam.x, y: cam.y };
+        const ping = { id: uid('p'), x: target.x, y: target.y, emoji, born: performance.now() };
+        pings.push(ping);
+        window.syncPing?.(ping);
+        ensureTransientLoop();
+        scheduleRender();
+        modalOverlay.classList.remove('open');
+      };
+    });
+
+    document.getElementById('btnJumpFriend').onclick = () => {
+      const cursors = Object.values(remoteCursors);
+      if (cursors.length) {
+        const c = cursors[cursors.length - 1];
+        cam.x = c.x;
+        cam.y = c.y;
+        showToast('Jumped to friend cursor', 1100);
+      } else if (lastActivePos) {
+        cam.x = lastActivePos.x;
+        cam.y = lastActivePos.y;
+        showToast('Jumped to last activity', 1100);
+      } else {
+        showToast('No friend position yet', 1100);
+      }
+      scheduleRender();
+      modalOverlay.classList.remove('open');
+    };
+
+    function renderRecentRooms() {
+      let list = [];
+      try { list = JSON.parse(localStorage.getItem('canvas_recent_rooms_v1') || '[]'); } catch (e) {}
+      const frag = document.createDocumentFragment();
+      for (const code of list) {
+        const chip = document.createElement('button');
+        chip.className = 'room-chip';
+        chip.textContent = code;
+        chip.onclick = () => {
+          document.getElementById('roomInput').value = code;
+          document.getElementById('btnJoinRoom').click();
+        };
+        frag.appendChild(chip);
+      }
+      recentRoomsEl.replaceChildren(frag);
+    }
+
+    function recordRecentRoom(code) {
+      if (!code) return;
+      let list = [];
+      try { list = JSON.parse(localStorage.getItem('canvas_recent_rooms_v1') || '[]'); } catch (e) {}
+      list = [code, ...list.filter(x => x !== code)].slice(0, 5);
+      try { localStorage.setItem('canvas_recent_rooms_v1', JSON.stringify(list)); } catch (e) {}
+      renderRecentRooms();
+    }
+
+    document.getElementById('btnMenu').onclick = () => {
+      renderRecentRooms();
+      modalOverlay.classList.add('open');
+    };
     document.getElementById('btnCloseModal').onclick = () => modalOverlay.classList.remove('open');
     modalOverlay.addEventListener('click', e => {
       if (e.target === modalOverlay) modalOverlay.classList.remove('open');
@@ -1650,6 +1942,7 @@
     document.getElementById('btnSaveLocal').onclick = () => { saveToLocal(); modalOverlay.classList.remove('open'); };
     document.getElementById('btnClearCanvas').onclick = () => {
       pushHistory();
+      clearAllVanishTimers();
       strokes = []; remoteDrafts = {}; items = []; selectedId = null; cropMode = false; lastActivePos = null;
       resetRoomCapWarnings();
       window.clearRoomRemote?.();
@@ -1708,6 +2001,7 @@
     };
 
     loadFromLocal();
+    renderRecentRooms();
     updateHistoryButtons();
     updateRightRail();
     resizeCanvas();
@@ -1782,10 +2076,12 @@
     function cleanupDraftBeacon() {
       if (!currentRoom) return;
       const draftPath = `canvas_rooms/${currentRoom}/drafts/${CLIENT_ID}`;
+      const cursorPath = `canvas_rooms/${currentRoom}/cursors/${CLIENT_ID}`;
       remove(ref(db, draftPath)).catch(() => {});
-      const beaconUrl = `${firebaseConfig.databaseURL}/${draftPath}.json`;
+      remove(ref(db, cursorPath)).catch(() => {});
       if (navigator.sendBeacon) {
-        try { navigator.sendBeacon(beaconUrl, 'null'); } catch (e) {}
+        try { navigator.sendBeacon(`${firebaseConfig.databaseURL}/${draftPath}.json`, 'null'); } catch (e) {}
+        try { navigator.sendBeacon(`${firebaseConfig.databaseURL}/${cursorPath}.json`, 'null'); } catch (e) {}
       }
     }
 
@@ -1803,8 +2099,10 @@
     function leaveRoom() {
       cleanupDraftBeacon();
       detachListeners();
+      clearAllVanishTimers();
       currentRoom = '';
       remoteDrafts = {};
+      remoteCursors = {};
       pendingQueue.length = 0;
       resetRoomCapWarnings();
       window.setRoomModeUI?.(false);
@@ -1856,6 +2154,7 @@
       detachListeners();
       currentRoom = roomId;
       roomInput.value = roomId;
+      recordRecentRoom(roomId);
 
       const url = new URL(location.href);
       url.searchParams.set('room', roomId);
@@ -1870,6 +2169,7 @@
 
       strokes = [];
       remoteDrafts = {};
+      remoteCursors = {};
       items = [];
       selectedId = null;
       cropMode = false;
@@ -1891,12 +2191,16 @@
       statusEl.textContent = `Live: canvas_rooms/${roomId} (Undo/Redo off)`;
 
       const myDraftRef = ref(db, `canvas_rooms/${roomId}/drafts/${CLIENT_ID}`);
+      const myCursorRef = ref(db, `canvas_rooms/${roomId}/cursors/${CLIENT_ID}`);
       activeDisconnect = onDisconnect(myDraftRef);
       activeDisconnect.remove().catch(err => reportSyncError('disconnect cleanup', err));
+      onDisconnect(myCursorRef).remove().catch(() => {});
 
       const strokesRef = ref(db, `canvas_rooms/${roomId}/strokes`);
       const itemsRef = ref(db, `canvas_rooms/${roomId}/items`);
       const draftsRef = ref(db, `canvas_rooms/${roomId}/drafts`);
+      const cursorsRef = ref(db, `canvas_rooms/${roomId}/cursors`);
+      const pingsRef = ref(db, `canvas_rooms/${roomId}/pings`);
 
       unsubs.push(
         onChildAdded(strokesRef, snap => {
@@ -1923,10 +2227,41 @@
           for (const [cid, draft] of Object.entries(val)) {
             if (cid !== CLIENT_ID && draft && Array.isArray(draft.points) && draft.points.length) {
               next[cid] = draft;
+              if (followMode) {
+                const last = draft.points[draft.points.length - 1];
+                cam.x += (last.x - cam.x) * 0.25;
+                cam.y += (last.y - cam.y) * 0.25;
+              }
             }
           }
           remoteDrafts = next;
           scheduleRender();
+        }),
+        onValue(cursorsRef, snap => {
+          if (token !== joinToken) return;
+          const val = snap.val() || {};
+          const next = {};
+          for (const [cid, cur] of Object.entries(val)) {
+            if (cid !== CLIENT_ID && cur && Number.isFinite(cur.x) && Number.isFinite(cur.y)) {
+              next[cid] = cur;
+              if (followMode) {
+                cam.x += (cur.x - cam.x) * 0.18;
+                cam.y += (cur.y - cam.y) * 0.18;
+              }
+            }
+          }
+          remoteCursors = next;
+          ensureTransientLoop();
+          scheduleRender();
+        }),
+        onChildAdded(pingsRef, snap => {
+          if (token !== joinToken) return;
+          const p = snap.val();
+          if (!p || p.sender === CLIENT_ID) return;
+          pings.push({ id: snap.key, x: p.x, y: p.y, emoji: p.emoji || '📍', born: performance.now() });
+          ensureTransientLoop();
+          scheduleRender();
+          setTimeout(() => remove(ref(db, `canvas_rooms/${roomId}/pings/${snap.key}`)).catch(() => {}), PING_LIFE_MS);
         }),
         onChildAdded(itemsRef, snap => {
           if (token !== joinToken) return;
@@ -1981,6 +2316,16 @@
       flushQueue();
     }
 
+    window.syncCursor = (cur) => {
+      if (!currentRoom || !cur) return;
+      set(ref(db, `canvas_rooms/${currentRoom}/cursors/${CLIENT_ID}`), cur).catch(() => {});
+    };
+    window.syncPing = (ping) => {
+      if (!currentRoom || !ping) return;
+      set(ref(db, `canvas_rooms/${currentRoom}/pings/${ping.id}`), {
+        x: ping.x, y: ping.y, emoji: ping.emoji, sender: CLIENT_ID
+      }).catch(() => {});
+    };
     window.syncDraftStroke = (s) => {
       if (!currentRoom || !s || !Array.isArray(s.points) || !s.points.length) return;
       const { _lastDraft, ...clean } = s;
