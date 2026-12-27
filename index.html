@@ -7,7 +7,6 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Infinite Canvas</title>
-  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <style>
     :root {
       --bg: #f6f7f9;
@@ -238,10 +237,10 @@
     #emojiWheel.open { display: block; }
     .wheel-ring {
       position: absolute;
-      left: -62px;
-      top: -62px;
-      width: 124px;
-      height: 124px;
+      left: -82px;
+      top: -82px;
+      width: 164px;
+      height: 164px;
       border-radius: 50%;
       background: var(--panel);
       border: 1px solid var(--panel-border);
@@ -251,14 +250,14 @@
     }
     .wheel-item {
       position: absolute;
-      width: 40px;
-      height: 40px;
-      margin-left: -20px;
-      margin-top: -20px;
+      width: 38px;
+      height: 38px;
+      margin-left: -19px;
+      margin-top: -19px;
       border-radius: 50%;
       border: 1px solid transparent;
       background: transparent;
-      font-size: 22px;
+      font-size: 20px;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -388,7 +387,6 @@
     <button class="btn hide-on-min" data-tool="eraser" title="Eraser">⌫</button>
     <button class="btn hide-on-min" data-tool="pan" title="Pan / Select">✋</button>
     <button class="btn hide-on-min" id="btnInsert" title="Insert (+)">＋</button>
-    <button class="btn hide-on-min" id="btnOCR" title="Convert visible strokes to text">🔤</button>
     <div class="divider hide-on-min"></div>
     <button class="btn hide-on-min" id="btnUndo" title="Undo">↩</button>
     <button class="btn hide-on-min" id="btnRedo" title="Redo">↪</button>
@@ -429,7 +427,14 @@
         <button class="modal-btn" style="flex:1;" id="btnJumpFriend">Jump to Friend</button>
         <button class="modal-btn" style="flex:1;" id="btnFollowToggle">Follow: Off</button>
       </div>
-      <button class="modal-btn" id="btnVanishToggle">Vanish Ink (5s): Off</button>
+      <div class="room-row">
+        <button class="modal-btn" style="flex:1;" id="btnVanishToggle">Vanish Ink: Off</button>
+        <button class="modal-btn" style="flex:1;" id="btnLockToggle">Lock Room: Off</button>
+      </div>
+      <div class="room-row">
+        <button class="modal-btn" style="flex:1;" id="btnCoinFlip">🪙 Coin Flip</button>
+        <button class="modal-btn" style="flex:1;" id="btnDiceRoll">🎲 Roll Dice</button>
+      </div>
       <div class="badge" style="text-align:left;">Tip: Hold empty canvas to drop an emoji reaction</div>
       <div id="syncStatus" class="badge" style="text-align:left;">Offline (Local only)</div>
       <div class="divider" style="width:100%;"></div>
@@ -456,7 +461,7 @@
     const btnRedo = document.getElementById('btnRedo');
     const btnFollowToggle = document.getElementById('btnFollowToggle');
     const btnVanishToggle = document.getElementById('btnVanishToggle');
-    const btnOCR = document.getElementById('btnOCR');
+    const btnLockToggle = document.getElementById('btnLockToggle');
 
     const BLACK_INK = '#18181b';
     const WHITE_INK = '#f1f5f9';
@@ -465,7 +470,7 @@
     const MIN_ZOOM = ZOOM_STEPS[0];
     const MAX_ZOOM = ZOOM_STEPS[ZOOM_STEPS.length - 1];
     const COLORS = [BLACK_INK, WHITE_INK, '#ef4444', '#f59e0b', '#10b981', '#2563eb', '#8b5cf6'];
-    const WHEEL_EMOJIS = ['📍', '👍', '👀', '🔥', '❓'];
+    const WHEEL_EMOJIS = ['📍', '👀', '🔥', '❓', '😂', '🎉', '❤️', '😘', '🥺'];
     const HANDLE_HIT = 18;
     const HOLD_MS = 450;
     const IMAGE_CACHE_LIMIT = 50;
@@ -503,6 +508,7 @@
     // Room Fun State
     let followMode = false;
     let vanishInk = false;
+    let roomLocked = false;
     let laserTrails = [];
     let remoteLasers = {};
     let activeLaser = null;
@@ -519,7 +525,6 @@
     let roomActive = false;
     let warnedStrokeCap = false;
     let warnedItemCap = false;
-    let ocrBusy = false;
     const imageCache = new Map();
 
     let selectedId = null;
@@ -568,9 +573,18 @@
       }
     }
 
-    // Build Radial Emoji Wheel buttons
+    function emitPing(emoji, wx, wy) {
+      const ping = { id: uid('p'), x: wx, y: wy, emoji, born: performance.now() };
+      pings.push(ping);
+      spawnPingDOM(ping);
+      window.syncPing?.(ping);
+      ensureTransientLoop();
+      scheduleRender();
+    }
+
+    // Build 9-emoji Radial Wheel
     (function buildEmojiWheel() {
-      const r = 42;
+      const r = 58;
       WHEEL_EMOJIS.forEach((em, idx) => {
         const angle = (-90 + idx * (360 / WHEEL_EMOJIS.length)) * (Math.PI / 180);
         const btn = document.createElement('button');
@@ -580,14 +594,7 @@
         btn.style.top = `${Math.round(Math.sin(angle) * r)}px`;
         btn.addEventListener('pointerdown', e => {
           e.stopPropagation();
-          if (wheelWorldPos) {
-            const ping = { id: uid('p'), x: wheelWorldPos.x, y: wheelWorldPos.y, emoji: em, born: performance.now() };
-            pings.push(ping);
-            spawnPingDOM(ping);
-            window.syncPing?.(ping);
-            ensureTransientLoop();
-            scheduleRender();
-          }
+          if (wheelWorldPos) emitPing(em, wheelWorldPos.x, wheelWorldPos.y);
           closeEmojiWheel();
         });
         emojiWheel.appendChild(btn);
@@ -595,7 +602,7 @@
     })();
 
     function openEmojiWheel(sx, sy, wx, wy) {
-      const pad = 74;
+      const pad = 92;
       const cx = Math.max(pad, Math.min(window.innerWidth - pad, sx));
       const cy = Math.max(pad, Math.min(window.innerHeight - pad, sy));
       wheelWorldPos = { x: wx, y: wy };
@@ -661,11 +668,11 @@
     }
 
     function updateHistoryButtons() {
-      const disabled = roomActive;
+      const disabled = roomActive || roomLocked;
       btnUndo.classList.toggle('disabled', disabled);
       btnRedo.classList.toggle('disabled', disabled);
-      btnUndo.title = disabled ? 'Undo disabled in live room (prevents sync drift)' : 'Undo';
-      btnRedo.title = disabled ? 'Redo disabled in live room (prevents sync drift)' : 'Redo';
+      btnUndo.title = roomLocked ? 'Canvas locked' : (roomActive ? 'Undo disabled in live room' : 'Undo');
+      btnRedo.title = roomLocked ? 'Canvas locked' : (roomActive ? 'Redo disabled in live room' : 'Redo');
     }
 
     window.setRoomModeUI = (active) => {
@@ -674,6 +681,13 @@
         undoStack = [];
         redoStack = [];
       }
+      updateHistoryButtons();
+    };
+
+    window.setRoomLockUI = (locked) => {
+      roomLocked = !!locked;
+      btnLockToggle.textContent = `Lock Room: ${roomLocked ? 'On' : 'Off'}`;
+      btnLockToggle.classList.toggle('active-toggle', roomLocked);
       updateHistoryButtons();
     };
 
@@ -1311,7 +1325,7 @@
       const sel = items.find(i => i.id === selectedId);
 
       if (sel && tool === 'pan') {
-        if (!sel.anchored) {
+        if (!sel.anchored && !roomLocked) {
           frag.appendChild(makeBtn(cropMode ? '✓' : '⬚', cropMode ? 'Done Resizing' : 'Resize / Crop Box', () => {
             cropMode = !cropMode;
             updateRightRail();
@@ -1319,17 +1333,19 @@
           }, cropMode));
         }
 
-        frag.appendChild(makeBtn('📌', sel.anchored ? 'Unanchor' : 'Anchor to background', () => {
-          pushHistory();
-          sel.anchored = !sel.anchored;
-          if (sel.anchored) cropMode = false;
-          bumpItemRev(sel);
-          window.syncItem?.(sel);
-          updateRightRail();
-          scheduleRender();
-        }, !!sel.anchored));
+        if (!roomLocked) {
+          frag.appendChild(makeBtn('📌', sel.anchored ? 'Unanchor' : 'Anchor to background', () => {
+            pushHistory();
+            sel.anchored = !sel.anchored;
+            if (sel.anchored) cropMode = false;
+            bumpItemRev(sel);
+            window.syncItem?.(sel);
+            updateRightRail();
+            scheduleRender();
+          }, !!sel.anchored));
+        }
 
-        if (sel.type === 'text') {
+        if (sel.type === 'text' && !roomLocked) {
           frag.appendChild(makeBtn('✎', 'Edit Text', () => startEditingText(sel)));
           frag.appendChild(makeDivider());
           frag.appendChild(makeBtn('A+', 'Larger Font', () => {
@@ -1362,18 +1378,20 @@
           });
         }
 
-        frag.appendChild(makeDivider());
-        const delBtn = makeBtn('🗑', 'Delete', () => {
-          pushHistory();
-          items = items.filter(i => i.id !== sel.id);
-          window.deleteItemRemote?.(sel.id);
-          selectedId = null;
-          cropMode = false;
-          updateRightRail();
-          scheduleRender();
-        });
-        delBtn.classList.add('danger');
-        frag.appendChild(delBtn);
+        if (!roomLocked) {
+          frag.appendChild(makeDivider());
+          const delBtn = makeBtn('🗑', 'Delete', () => {
+            pushHistory();
+            items = items.filter(i => i.id !== sel.id);
+            window.deleteItemRemote?.(sel.id);
+            selectedId = null;
+            cropMode = false;
+            updateRightRail();
+            scheduleRender();
+          });
+          delBtn.classList.add('danger');
+          frag.appendChild(delBtn);
+        }
       } else if (tool === 'pen') {
         appendSwatches(frag, penColor, col => { penColor = col; updateRightRail(); });
         frag.appendChild(makeDivider());
@@ -1416,6 +1434,7 @@
     }
 
     function startEditingText(it) {
+      if (roomLocked) return;
       editingId = it.id;
       const p = worldToScreen(it.x, it.y);
       textEditor.style.display = 'block';
@@ -1457,6 +1476,7 @@
     textEditor.addEventListener('blur', commitTextEdit);
 
     function eraseAt(wx, wy) {
+      if (roomLocked) return;
       const r = eraserSize / cam.zoom;
       if (eraserMode === 'stroke') {
         const removed = strokes.filter(s => s.points.some(pt => Math.hypot(pt.x - wx, pt.y - wy) <= r));
@@ -1515,87 +1535,6 @@
       }
     }
 
-    // Handwriting-to-text OCR on visible strokes
-    btnOCR.onclick = async () => {
-      if (ocrBusy) return;
-      if (typeof Tesseract === 'undefined') {
-        showToast('OCR library not loaded', 1600);
-        return;
-      }
-
-      const b = getViewBounds();
-      const targetStrokes = strokes.filter(s => strokeIntersectsBounds(s, b));
-      if (!targetStrokes.length) {
-        showToast('Write something on screen first', 1400);
-        return;
-      }
-
-      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-      for (const s of targetStrokes) {
-        for (const p of s.points || []) {
-          minX = Math.min(minX, p.x); minY = Math.min(minY, p.y);
-          maxX = Math.max(maxX, p.x); maxY = Math.max(maxY, p.y);
-        }
-      }
-      const pad = 28;
-      const w = Math.max(60, maxX - minX + pad * 2);
-      const h = Math.max(40, maxY - minY + pad * 2);
-      const scale = Math.min(3, Math.max(1.5, 900 / Math.max(w, h)));
-
-      const off = document.createElement('canvas');
-      off.width = Math.round(w * scale);
-      off.height = Math.round(h * scale);
-      const octx = off.getContext('2d');
-      octx.fillStyle = '#ffffff';
-      octx.fillRect(0, 0, off.width, off.height);
-      octx.setTransform(scale, 0, 0, scale, (-minX + pad) * scale, (-minY + pad) * scale);
-
-      for (const s of targetStrokes) {
-        drawStroke(octx, { ...s, color: BLACK_INK, size: Math.max(s.size || 2, 3) });
-      }
-
-      ocrBusy = true;
-      btnOCR.classList.add('active');
-      showToast('Reading handwriting...', 4000);
-
-      try {
-        const res = await Tesseract.recognize(off, 'eng');
-        const text = (res?.data?.text || '').trim();
-        if (!text) {
-          showToast('Could not read text — try clearer letters', 1800);
-          return;
-        }
-
-        pushHistory();
-        const it = {
-          id: uid('t'),
-          type: 'text',
-          x: minX - pad,
-          y: minY - pad,
-          w: Math.max(160, w),
-          h: Math.max(48, h),
-          anchored: false,
-          rev: 1,
-          text,
-          color: dark ? WHITE_INK : BLACK_INK,
-          fontSize
-        };
-        autoFitTextHeight(it);
-        items.push(it);
-        selectedId = it.id;
-        window.syncItem?.(it);
-        saveToLocal();
-        setTool('pan');
-        showToast('Converted to text', 1400);
-      } catch (err) {
-        showToast('OCR failed — check connection', 1800);
-      } finally {
-        ocrBusy = false;
-        btnOCR.classList.remove('active');
-        scheduleRender();
-      }
-    };
-
     canvas.addEventListener('pointerdown', e => {
       insertSubmenu.classList.remove('open');
       closeEmojiWheel();
@@ -1629,7 +1568,7 @@
 
       const w = screenToWorld(e.clientX, e.clientY);
 
-      if (selectedId && cropMode && tool === 'pan') {
+      if (selectedId && cropMode && tool === 'pan' && !roomLocked) {
         const sel = items.find(i => i.id === selectedId);
         if (sel && !sel.anchored) {
           const handle = hitHandle(e.clientX, e.clientY, sel);
@@ -1662,7 +1601,7 @@
           }, HOLD_MS);
           return;
         }
-        if (hit.anchored) {
+        if (hit.anchored || roomLocked) {
           if (selectedId !== hit.id) {
             selectedId = null;
             cropMode = false;
@@ -1670,18 +1609,20 @@
             scheduleRender();
           }
           lastPanCenter = { x: e.clientX, y: e.clientY };
-          holdStart = { x: e.clientX, y: e.clientY, id: hit.id, pointerId: e.pointerId };
-          holdTimer = setTimeout(() => {
-            if (!holdStart || holdStart.pointerId !== e.pointerId) return;
-            selectedId = holdStart.id;
-            cropMode = false;
-            lastPanCenter = null;
-            holdTimer = null;
-            holdStart = null;
-            rightRail.classList.remove('minimized');
-            updateRightRail();
-            scheduleRender();
-          }, HOLD_MS);
+          if (!roomLocked) {
+            holdStart = { x: e.clientX, y: e.clientY, id: hit.id, pointerId: e.pointerId };
+            holdTimer = setTimeout(() => {
+              if (!holdStart || holdStart.pointerId !== e.pointerId) return;
+              selectedId = holdStart.id;
+              cropMode = false;
+              lastPanCenter = null;
+              holdTimer = null;
+              holdStart = null;
+              rightRail.classList.remove('minimized');
+              updateRightRail();
+              scheduleRender();
+            }, HOLD_MS);
+          }
           return;
         }
         const now = Date.now();
@@ -1720,6 +1661,11 @@
         };
         window.syncLaserRemote?.(activeLaser);
         ensureTransientLoop();
+        return;
+      }
+
+      if (roomLocked) {
+        showToast('Room is locked (view-only)', 1200);
         return;
       }
 
@@ -1783,7 +1729,7 @@
         return;
       }
 
-      if (draggingItem) {
+      if (draggingItem && !roomLocked) {
         const it = items.find(i => i.id === draggingItem.id);
         if (!it || it.anchored) return;
         const dx = w.x - draggingItem.startX;
@@ -1818,7 +1764,7 @@
         cam.y -= (e.clientY - lastPanCenter.y) / cam.zoom;
         lastPanCenter = { x: e.clientX, y: e.clientY };
         scheduleRender();
-      } else if (tool === 'pen' && drawingStroke) {
+      } else if (tool === 'pen' && drawingStroke && !roomLocked) {
         const now = performance.now();
         const prev = drawingStroke.points[drawingStroke.points.length - 1];
         const speed = Math.hypot(w.x - prev.x, w.y - prev.y) / Math.max(1, now - (prev.t || now));
@@ -1837,7 +1783,7 @@
         }
 
         scheduleRender();
-      } else if (tool === 'eraser') {
+      } else if (tool === 'eraser' && !roomLocked) {
         eraseAt(w.x, w.y);
       }
     });
@@ -1910,6 +1856,7 @@
     });
 
     document.getElementById('btnInsert').onclick = e => {
+      if (roomLocked) { showToast('Room is locked', 1100); return; }
       e.stopPropagation();
       insertSubmenu.classList.toggle('open');
     };
@@ -1984,20 +1931,16 @@
     });
 
     btnUndo.onclick = () => {
-      if (roomActive) {
-        showToast('Undo disabled in live room', 1400);
-        return;
-      }
+      if (roomLocked) { showToast('Room is locked', 1200); return; }
+      if (roomActive) { showToast('Undo disabled in live room', 1400); return; }
       if (!undoStack.length) return;
       redoStack.push(serializeState());
       restoreState(undoStack.pop());
       saveToLocal();
     };
     btnRedo.onclick = () => {
-      if (roomActive) {
-        showToast('Redo disabled in live room', 1400);
-        return;
-      }
+      if (roomLocked) { showToast('Room is locked', 1200); return; }
+      if (roomActive) { showToast('Redo disabled in live room', 1400); return; }
       if (!redoStack.length) return;
       undoStack.push(serializeState());
       restoreState(redoStack.pop());
@@ -2040,10 +1983,32 @@
 
     btnVanishToggle.onclick = () => {
       vanishInk = !vanishInk;
-      btnVanishToggle.textContent = `Vanish Ink (5s): ${vanishInk ? 'On' : 'Off'}`;
+      btnVanishToggle.textContent = `Vanish Ink: ${vanishInk ? 'On' : 'Off'}`;
       btnVanishToggle.classList.toggle('active-toggle', vanishInk);
       if (!vanishInk) clearAllVanishTimers();
       showToast(vanishInk ? 'New strokes vanish after 5s' : 'Vanish ink off', 1300);
+    };
+
+    btnLockToggle.onclick = () => {
+      roomLocked = !roomLocked;
+      window.setRoomLockUI(roomLocked);
+      window.syncLockRemote?.(roomLocked);
+      showToast(roomLocked ? 'Room locked (view-only)' : 'Room unlocked', 1200);
+    };
+
+    document.getElementById('btnCoinFlip').onclick = () => {
+      const res = Math.random() < 0.5 ? '🪙H' : '🪙T';
+      emitPing(res, cam.x, cam.y);
+      showToast(Math.random() < 0.5 ? 'Heads' : 'Tails', 1100);
+      modalOverlay.classList.remove('open');
+    };
+
+    document.getElementById('btnDiceRoll').onclick = () => {
+      const faces = ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣'];
+      const n = Math.floor(Math.random() * 6);
+      emitPing(faces[n], cam.x, cam.y);
+      showToast(`Rolled ${n + 1}`, 1100);
+      modalOverlay.classList.remove('open');
     };
 
     document.getElementById('btnJumpFriend').onclick = () => {
@@ -2079,6 +2044,7 @@
     });
     document.getElementById('btnSaveLocal').onclick = () => { saveToLocal(); modalOverlay.classList.remove('open'); };
     document.getElementById('btnClearCanvas').onclick = () => {
+      if (roomLocked) { showToast('Room is locked', 1200); return; }
       pushHistory();
       clearAllVanishTimers();
       strokes = []; remoteDrafts = {}; remoteLasers = {}; items = []; selectedId = null; cropMode = false; lastActivePos = null;
@@ -2248,6 +2214,7 @@
       pendingQueue.length = 0;
       resetRoomCapWarnings();
       window.setRoomModeUI?.(false);
+      window.setRoomLockUI?.(false);
 
       if (preRoomBackup) {
         restoreState(preRoomBackup.state);
@@ -2344,8 +2311,14 @@
       const draftsRef = ref(db, `canvas_rooms/${roomId}/drafts`);
       const lasersRef = ref(db, `canvas_rooms/${roomId}/lasers`);
       const pingsRef = ref(db, `canvas_rooms/${roomId}/pings`);
+      const lockRef = ref(db, `canvas_rooms/${roomId}/locked`);
 
       unsubs.push(
+        onValue(lockRef, snap => {
+          if (token !== joinToken) return;
+          window.setRoomLockUI?.(!!snap.val());
+          updateRightRail();
+        }),
         onChildAdded(strokesRef, snap => {
           if (token !== joinToken) return;
           const s = snap.val();
@@ -2463,6 +2436,10 @@
       flushQueue();
     }
 
+    window.syncLockRemote = (locked) => {
+      if (!currentRoom) return;
+      set(ref(db, `canvas_rooms/${currentRoom}/locked`), !!locked).catch(() => {});
+    };
     window.syncLaserRemote = (l) => {
       if (!currentRoom || !l || !Array.isArray(l.points) || !l.points.length) return;
       set(ref(db, `canvas_rooms/${currentRoom}/lasers/${CLIENT_ID}`), {
