@@ -77,12 +77,17 @@
       box-shadow: var(--shadow);
       backdrop-filter: blur(12px);
       z-index: 20;
+      transition: opacity 0.16s ease;
     }
     .rail::-webkit-scrollbar { display: none; }
     .rail-left { left: max(8px, env(safe-area-inset-left)); }
     .rail-right { right: max(8px, env(safe-area-inset-right)); }
     .rail.minimized .hide-on-min { display: none; }
     .rail-right.minimized { display: none; }
+    body.ui-hidden .rail {
+      opacity: 0;
+      pointer-events: none;
+    }
 
     .btn {
       width: 44px;
@@ -1552,6 +1557,7 @@
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
       if (pointers.size === 2) {
+        document.body.classList.remove('ui-hidden');
         if (drawingStroke) window.clearDraftStroke?.();
         if (activeLaser) window.clearLaserRemote?.();
         drawingStroke = null;
@@ -1650,6 +1656,7 @@
       updateRightRail();
 
       if (tool === 'laser') {
+        document.body.classList.add('ui-hidden');
         activeLaser = {
           id: uid('l'),
           points: [{ x: w.x, y: w.y }],
@@ -1665,6 +1672,10 @@
       if (roomLocked) {
         showToast('Room is locked (view-only)', 1200);
         return;
+      }
+
+      if (tool === 'pen' || tool === 'eraser') {
+        document.body.classList.add('ui-hidden');
       }
 
       pushHistory();
@@ -1800,6 +1811,7 @@
         lastPinchDist = 0;
       }
       if (pointers.size === 0) {
+        document.body.classList.remove('ui-hidden');
         lastPanCenter = null;
         if (activeLaser) {
           activeLaser.born = performance.now();
