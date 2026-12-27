@@ -2136,6 +2136,7 @@
     let preRoomBackup = null;
     let joinToken = 0;
     let unsubs = [];
+    const deletedStrokeIds = new Set();
     let activeDisconnect = null;
     let laserDisconnect = null;
     const pendingQueue = [];
@@ -2208,6 +2209,7 @@
       cleanupTransientBeacons();
       detachListeners();
       clearAllVanishTimers();
+      deletedStrokeIds.clear();
       currentRoom = '';
       remoteDrafts = {};
       remoteLasers = {};
@@ -2261,6 +2263,7 @@
       }
 
       detachListeners();
+      deletedStrokeIds.clear();
       currentRoom = roomId;
       roomInput.value = roomId;
 
@@ -2324,6 +2327,7 @@
           const s = snap.val();
           if (!s || !Array.isArray(s.points) || !s.points.length) return;
           s.id = s.id || snap.key;
+          if (deletedStrokeIds.has(s.id)) return;
           if (strokes.some(x => x.id === s.id)) return;
           strokes.push(s);
           markActive(s.points[0].x, s.points[0].y);
@@ -2475,7 +2479,8 @@
     };
     window.deleteStrokeRemote = (id) => {
       if (!currentRoom || !id) return;
-      enqueueOp({ room: currentRoom, path: `strokes/${id}`, type: 'remove', label: 'erase stroke' });
+      deletedStrokeIds.add(id);
+      remove(ref(db, `canvas_rooms/${currentRoom}/strokes/${id}`)).catch(err => reportSyncError('erase stroke', err));
     };
     window.syncItem = (it) => {
       if (!currentRoom || !it) return;
