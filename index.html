@@ -226,6 +226,50 @@
       line-height: 1.25;
     }
 
+    /* Radial Emoji Picker Wheel */
+    #emojiWheel {
+      position: fixed;
+      display: none;
+      width: 0;
+      height: 0;
+      z-index: 45;
+    }
+    #emojiWheel.open { display: block; }
+    .wheel-ring {
+      position: absolute;
+      left: -62px;
+      top: -62px;
+      width: 124px;
+      height: 124px;
+      border-radius: 50%;
+      background: var(--panel);
+      border: 1px solid var(--panel-border);
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(12px);
+      pointer-events: none;
+    }
+    .wheel-item {
+      position: absolute;
+      width: 40px;
+      height: 40px;
+      margin-left: -20px;
+      margin-top: -20px;
+      border-radius: 50%;
+      border: 1px solid transparent;
+      background: transparent;
+      font-size: 22px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: transform 0.12s, background 0.12s;
+    }
+    .wheel-item:hover, .wheel-item:active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      transform: scale(1.18);
+    }
+
     #modalOverlay {
       position: fixed;
       inset: 0;
@@ -291,32 +335,6 @@
       user-select: text;
       -webkit-user-select: text;
     }
-    .recent-rooms {
-      display: flex;
-      gap: 6px;
-      flex-wrap: wrap;
-    }
-    .room-chip {
-      padding: 5px 10px;
-      border-radius: 999px;
-      border: 1px solid var(--panel-border);
-      background: transparent;
-      color: var(--muted);
-      font-size: 12px;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    .room-chip:hover { color: var(--text); border-color: var(--accent); }
-    .emoji-btn {
-      flex: 1;
-      padding: 8px 0;
-      border-radius: 10px;
-      border: 1px solid var(--panel-border);
-      background: transparent;
-      font-size: 18px;
-      cursor: pointer;
-    }
-    .emoji-btn:active { transform: scale(0.92); background: var(--accent-soft); }
 
     @media (orientation: landscape) and (max-height: 500px) {
       .modal {
@@ -336,6 +354,11 @@
   <input type="file" id="imageInput" accept="image/*" />
 
   <div id="zoomToast">100%</div>
+
+  <!-- LONG-PRESS RADIAL EMOJI WHEEL -->
+  <div id="emojiWheel">
+    <div class="wheel-ring"></div>
+  </div>
 
   <!-- LEFT MARGIN RAIL -->
   <div class="rail rail-left" id="leftRail">
@@ -377,7 +400,6 @@
         <input id="roomInput" class="room-input" placeholder="Room code (e.g. anat-thorax-9f4k)" />
         <button class="modal-btn primary" id="btnJoinRoom">Join</button>
       </div>
-      <div id="recentRooms" class="recent-rooms"></div>
       <div class="room-row">
         <button class="modal-btn" style="flex:1;" id="btnCopyInvite">Copy Room Link</button>
         <button class="modal-btn" id="btnLeaveRoom">Leave</button>
@@ -387,13 +409,7 @@
         <button class="modal-btn" style="flex:1;" id="btnFollowToggle">Follow: Off</button>
       </div>
       <button class="modal-btn" id="btnVanishToggle">Vanish Ink (5s): Off</button>
-      <div class="room-row">
-        <button class="emoji-btn" data-ping="📍" title="Ping location">📍</button>
-        <button class="emoji-btn" data-ping="👍" title="Ping thumbs up">👍</button>
-        <button class="emoji-btn" data-ping="👀" title="Ping look here">👀</button>
-        <button class="emoji-btn" data-ping="🔥" title="Ping fire">🔥</button>
-        <button class="emoji-btn" data-ping="❓" title="Ping question">❓</button>
-      </div>
+      <div class="badge" style="text-align:left;">Tip: Hold empty canvas to drop an emoji reaction</div>
       <div id="syncStatus" class="badge" style="text-align:left;">Offline (Local only)</div>
       <div class="divider" style="width:100%;"></div>
       <button class="modal-btn primary" id="btnExportPNG">Export Crisp PNG</button>
@@ -413,12 +429,12 @@
     const textEditor = document.getElementById('textEditor');
     const imageInput = document.getElementById('imageInput');
     const modalOverlay = document.getElementById('modalOverlay');
+    const emojiWheel = document.getElementById('emojiWheel');
     const btnFullscreen = document.getElementById('btnFullscreen');
     const btnUndo = document.getElementById('btnUndo');
     const btnRedo = document.getElementById('btnRedo');
     const btnFollowToggle = document.getElementById('btnFollowToggle');
     const btnVanishToggle = document.getElementById('btnVanishToggle');
-    const recentRoomsEl = document.getElementById('recentRooms');
 
     const BLACK_INK = '#18181b';
     const WHITE_INK = '#f1f5f9';
@@ -427,6 +443,7 @@
     const MIN_ZOOM = ZOOM_STEPS[0];
     const MAX_ZOOM = ZOOM_STEPS[ZOOM_STEPS.length - 1];
     const COLORS = [BLACK_INK, WHITE_INK, '#ef4444', '#f59e0b', '#10b981', '#2563eb', '#8b5cf6'];
+    const WHEEL_EMOJIS = ['📍', '👍', '👀', '🔥', '❓'];
     const HANDLE_HIT = 18;
     const HOLD_MS = 450;
     const IMAGE_CACHE_LIMIT = 50;
@@ -434,18 +451,16 @@
     const MAX_SYNC_IMAGE_CHARS = 750000;
     const MAX_ROOM_STROKES = 1500;
     const MAX_ROOM_ITEMS = 120;
-    const LASER_LIFE_MS = 1200;
+    const LASER_LIFE_MS = 1000;
+    const LASER_MAX_PTS = 60;
     const VANISH_MS = 5000;
-    const PING_LIFE_MS = 2400;
+    const PING_LIFE_MS = 2200;
 
     function uid(prefix) {
       return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     }
 
     const CLIENT_ID = uid('c');
-    const CURSOR_COLOR = ['#ef4444', '#10b981', '#2563eb', '#f59e0b', '#8b5cf6', '#ec4899'][
-      CLIENT_ID.split('').reduce((a, ch) => a + ch.charCodeAt(0), 0) % 6
-    ];
 
     // App State
     let tool = 'pen';
@@ -466,11 +481,11 @@
     // Room Fun State
     let followMode = false;
     let vanishInk = false;
-    let remoteCursors = {};
     let laserTrails = [];
     let activeLaser = null;
     let pings = [];
     const vanishTimers = new Map();
+    let wheelWorldPos = null;
 
     // Scene Objects
     let strokes = [];
@@ -498,10 +513,51 @@
     let toastTimer = null;
     let rafId = null;
     let animLoopId = null;
-    let lastCursorSent = 0;
 
     let holdTimer = null;
     let holdStart = null;
+    let emojiHoldTimer = null;
+    let emojiHoldStart = null;
+
+    // Build Radial Emoji Wheel buttons
+    (function buildEmojiWheel() {
+      const r = 42;
+      WHEEL_EMOJIS.forEach((em, idx) => {
+        const angle = (-90 + idx * (360 / WHEEL_EMOJIS.length)) * (Math.PI / 180);
+        const btn = document.createElement('button');
+        btn.className = 'wheel-item';
+        btn.textContent = em;
+        btn.style.left = `${Math.round(Math.cos(angle) * r)}px`;
+        btn.style.top = `${Math.round(Math.sin(angle) * r)}px`;
+        btn.addEventListener('pointerdown', e => {
+          e.stopPropagation();
+          if (wheelWorldPos) {
+            const ping = { id: uid('p'), x: wheelWorldPos.x, y: wheelWorldPos.y, emoji: em, born: performance.now() };
+            pings.push(ping);
+            window.syncPing?.(ping);
+            ensureTransientLoop();
+            scheduleRender();
+          }
+          closeEmojiWheel();
+        });
+        emojiWheel.appendChild(btn);
+      });
+    })();
+
+    function openEmojiWheel(sx, sy, wx, wy) {
+      const pad = 74;
+      const cx = Math.max(pad, Math.min(window.innerWidth - pad, sx));
+      const cy = Math.max(pad, Math.min(window.innerHeight - pad, sy));
+      wheelWorldPos = { x: wx, y: wy };
+      emojiWheel.style.left = `${cx}px`;
+      emojiWheel.style.top = `${cy}px`;
+      emojiWheel.classList.add('open');
+    }
+
+    function closeEmojiWheel() {
+      emojiWheel.classList.remove('open');
+      wheelWorldPos = null;
+    }
 
     function showToast(msg, duration = 1200) {
       zoomToast.textContent = msg;
@@ -514,20 +570,14 @@
       if (animLoopId) return;
       const tick = () => {
         const now = performance.now();
-        const prevLaserLen = laserTrails.length;
         laserTrails = laserTrails.filter(tr => now - tr.born < LASER_LIFE_MS);
-        const prevPingLen = pings.length;
         pings = pings.filter(p => now - p.born < PING_LIFE_MS);
-
-        const hasRemoteCursors = Object.keys(remoteCursors).length > 0;
-        if (laserTrails.length || pings.length || activeLaser || hasRemoteCursors) {
-          render();
-          if (prevLaserLen !== laserTrails.length || prevPingLen !== pings.length || activeLaser || hasRemoteCursors) {
-            animLoopId = requestAnimationFrame(tick);
-            return;
-          }
+        render();
+        if (laserTrails.length || pings.length || activeLaser) {
+          animLoopId = requestAnimationFrame(tick);
+        } else {
+          animLoopId = null;
         }
-        animLoopId = null;
       };
       animLoopId = requestAnimationFrame(tick);
     }
@@ -657,6 +707,14 @@
         holdTimer = null;
       }
       holdStart = null;
+    }
+
+    function clearEmojiHoldTimer() {
+      if (emojiHoldTimer) {
+        clearTimeout(emojiHoldTimer);
+        emojiHoldTimer = null;
+      }
+      emojiHoldStart = null;
     }
 
     function resizeCanvas() {
@@ -957,23 +1015,30 @@
       c.restore();
     }
 
+    // Lag-free two-pass glow laser (no expensive shadowBlur)
     function drawLaserTrail(c, tr, now) {
       const pts = tr.points;
       if (!pts || pts.length < 2) return;
       const age = now - tr.born;
       const alpha = Math.max(0, 1 - age / LASER_LIFE_MS);
-      if (alpha <= 0.01) return;
+      if (alpha <= 0.02) return;
 
+      const baseW = (tr.size || 5) * alpha;
       c.save();
       c.lineCap = 'round';
       c.lineJoin = 'round';
-      c.strokeStyle = `rgba(239, 68, 68, ${alpha * 0.9})`;
-      c.lineWidth = Math.max(2.5, (tr.size || 5) * alpha);
-      c.shadowColor = `rgba(239, 68, 68, ${alpha})`;
-      c.shadowBlur = 14;
       c.beginPath();
       c.moveTo(pts[0].x, pts[0].y);
       for (let i = 1; i < pts.length; i++) c.lineTo(pts[i].x, pts[i].y);
+
+      // Outer translucent halo
+      c.strokeStyle = `rgba(239, 68, 68, ${alpha * 0.28})`;
+      c.lineWidth = Math.max(4, baseW * 2.8);
+      c.stroke();
+
+      // Inner crisp core
+      c.strokeStyle = `rgba(255, 92, 92, ${alpha * 0.95})`;
+      c.lineWidth = Math.max(1.8, baseW);
       c.stroke();
       c.restore();
     }
@@ -987,34 +1052,14 @@
         c.strokeStyle = `rgba(59, 130, 246, ${alpha * 0.85})`;
         c.lineWidth = 3 / cam.zoom;
         c.beginPath();
-        c.arc(p.x, p.y, (14 + t * 54) / cam.zoom, 0, Math.PI * 2);
+        c.arc(p.x, p.y, (12 + t * 50) / cam.zoom, 0, Math.PI * 2);
         c.stroke();
 
-        c.font = `${Math.round(28 / cam.zoom)}px sans-serif`;
+        c.font = `${Math.round(30 / cam.zoom)}px sans-serif`;
         c.textAlign = 'center';
         c.textBaseline = 'middle';
         c.globalAlpha = alpha;
-        c.fillText(p.emoji || '📍', p.x, p.y - (t * 26) / cam.zoom);
-        c.restore();
-      }
-    }
-
-    function drawRemoteCursors(c) {
-      for (const [cid, cur] of Object.entries(remoteCursors)) {
-        if (cid === CLIENT_ID || !cur || !Number.isFinite(cur.x) || !Number.isFinite(cur.y)) continue;
-        const col = cur.color || '#ef4444';
-        c.save();
-        c.fillStyle = col;
-        c.beginPath();
-        c.arc(cur.x, cur.y, 7 / cam.zoom, 0, Math.PI * 2);
-        c.fill();
-        c.strokeStyle = '#ffffff';
-        c.lineWidth = 2 / cam.zoom;
-        c.stroke();
-
-        c.font = `600 ${Math.round(12 / cam.zoom)}px sans-serif`;
-        c.fillStyle = col;
-        c.fillText(cur.label || 'Friend', cur.x + 11 / cam.zoom, cur.y - 8 / cam.zoom);
+        c.fillText(p.emoji || '📍', p.x, p.y - (t * 22) / cam.zoom);
         c.restore();
       }
     }
@@ -1090,7 +1135,6 @@
         for (const tr of laserTrails) drawLaserTrail(c, tr, now);
         if (activeLaser) drawLaserTrail(c, activeLaser, now);
         drawPings(c, now);
-        drawRemoteCursors(c);
       }
     }
 
@@ -1441,17 +1485,11 @@
       }
     }
 
-    function maybeSendCursor(wx, wy, force = false) {
-      if (!roomActive) return;
-      const now = performance.now();
-      if (!force && now - lastCursorSent < 70) return;
-      lastCursorSent = now;
-      window.syncCursor?.({ x: wx, y: wy, color: CURSOR_COLOR, label: 'Friend' });
-    }
-
     canvas.addEventListener('pointerdown', e => {
       insertSubmenu.classList.remove('open');
+      closeEmojiWheel();
       clearHoldTimer();
+      clearEmojiHoldTimer();
       if (editingId) commitTextEdit();
 
       if (arrowHitBox && Math.hypot(e.clientX - arrowHitBox.x, e.clientY - arrowHitBox.y) <= arrowHitBox.r && lastActivePos) {
@@ -1478,7 +1516,6 @@
       }
 
       const w = screenToWorld(e.clientX, e.clientY);
-      maybeSendCursor(w.x, w.y, true);
 
       if (selectedId && cropMode && tool === 'pan') {
         const sel = items.find(i => i.id === selectedId);
@@ -1503,6 +1540,15 @@
           updateRightRail();
           scheduleRender();
           lastPanCenter = { x: e.clientX, y: e.clientY };
+
+          // Hold empty canvas to pop open radial emoji wheel
+          emojiHoldStart = { x: e.clientX, y: e.clientY, wx: w.x, wy: w.y, pointerId: e.pointerId };
+          emojiHoldTimer = setTimeout(() => {
+            if (!emojiHoldStart || emojiHoldStart.pointerId !== e.pointerId) return;
+            openEmojiWheel(emojiHoldStart.x, emojiHoldStart.y, emojiHoldStart.wx, emojiHoldStart.wy);
+            lastPanCenter = null;
+            clearEmojiHoldTimer();
+          }, HOLD_MS);
           return;
         }
         if (hit.anchored) {
@@ -1561,7 +1607,6 @@
           born: performance.now()
         };
         ensureTransientLoop();
-        scheduleRender();
         return;
       }
 
@@ -1590,9 +1635,13 @@
       if (holdStart && holdStart.pointerId === e.pointerId && Math.hypot(e.clientX - holdStart.x, e.clientY - holdStart.y) > 10) {
         clearHoldTimer();
       }
+      if (emojiHoldStart && emojiHoldStart.pointerId === e.pointerId && Math.hypot(e.clientX - emojiHoldStart.x, e.clientY - emojiHoldStart.y) > 10) {
+        clearEmojiHoldTimer();
+      }
 
       if (pointers.size === 2) {
         clearHoldTimer();
+        clearEmojiHoldTimer();
         const pts = [...pointers.values()];
         const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
         const center = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
@@ -1607,13 +1656,12 @@
       }
 
       const w = screenToWorld(e.clientX, e.clientY);
-      maybeSendCursor(w.x, w.y);
 
       if (activeLaser) {
         activeLaser.points.push({ x: w.x, y: w.y });
+        if (activeLaser.points.length > LASER_MAX_PTS) activeLaser.points.shift();
         activeLaser.born = performance.now();
         ensureTransientLoop();
-        scheduleRender();
         return;
       }
 
@@ -1678,6 +1726,7 @@
 
     function endPointer(e) {
       if (holdStart && holdStart.pointerId === e.pointerId) clearHoldTimer();
+      if (emojiHoldStart && emojiHoldStart.pointerId === e.pointerId) clearEmojiHoldTimer();
       pointers.delete(e.pointerId);
       if (pointers.size < 2) {
         if (isPinching) {
@@ -1718,6 +1767,8 @@
 
     function setTool(t) {
       clearHoldTimer();
+      clearEmojiHoldTimer();
+      closeEmojiWheel();
       tool = t;
       document.querySelectorAll('[data-tool]').forEach(b => b.classList.toggle('active', b.dataset.tool === t));
       if (t !== 'pan') { selectedId = null; cropMode = false; }
@@ -1845,6 +1896,7 @@
       const isMin = leftRail.classList.toggle('minimized');
       rightRail.classList.toggle('minimized', isMin);
       insertSubmenu.classList.remove('open');
+      closeEmojiWheel();
     };
 
     btnFullscreen.onclick = () => {
@@ -1874,67 +1926,26 @@
       showToast(vanishInk ? 'New strokes vanish after 5s' : 'Vanish ink off', 1300);
     };
 
-    document.querySelectorAll('[data-ping]').forEach(btn => {
-      btn.onclick = () => {
-        const emoji = btn.dataset.ping;
-        const target = lastActivePos || { x: cam.x, y: cam.y };
-        const ping = { id: uid('p'), x: target.x, y: target.y, emoji, born: performance.now() };
-        pings.push(ping);
-        window.syncPing?.(ping);
-        ensureTransientLoop();
-        scheduleRender();
-        modalOverlay.classList.remove('open');
-      };
-    });
-
     document.getElementById('btnJumpFriend').onclick = () => {
-      const cursors = Object.values(remoteCursors);
-      if (cursors.length) {
-        const c = cursors[cursors.length - 1];
-        cam.x = c.x;
-        cam.y = c.y;
-        showToast('Jumped to friend cursor', 1100);
+      const drafts = Object.values(remoteDrafts);
+      if (drafts.length && drafts[drafts.length - 1].points?.length) {
+        const pts = drafts[drafts.length - 1].points;
+        const last = pts[pts.length - 1];
+        cam.x = last.x;
+        cam.y = last.y;
+        showToast('Jumped to friend', 1100);
       } else if (lastActivePos) {
         cam.x = lastActivePos.x;
         cam.y = lastActivePos.y;
         showToast('Jumped to last activity', 1100);
       } else {
-        showToast('No friend position yet', 1100);
+        showToast('No activity position yet', 1100);
       }
       scheduleRender();
       modalOverlay.classList.remove('open');
     };
 
-    function renderRecentRooms() {
-      let list = [];
-      try { list = JSON.parse(localStorage.getItem('canvas_recent_rooms_v1') || '[]'); } catch (e) {}
-      const frag = document.createDocumentFragment();
-      for (const code of list) {
-        const chip = document.createElement('button');
-        chip.className = 'room-chip';
-        chip.textContent = code;
-        chip.onclick = () => {
-          document.getElementById('roomInput').value = code;
-          document.getElementById('btnJoinRoom').click();
-        };
-        frag.appendChild(chip);
-      }
-      recentRoomsEl.replaceChildren(frag);
-    }
-
-    function recordRecentRoom(code) {
-      if (!code) return;
-      let list = [];
-      try { list = JSON.parse(localStorage.getItem('canvas_recent_rooms_v1') || '[]'); } catch (e) {}
-      list = [code, ...list.filter(x => x !== code)].slice(0, 5);
-      try { localStorage.setItem('canvas_recent_rooms_v1', JSON.stringify(list)); } catch (e) {}
-      renderRecentRooms();
-    }
-
-    document.getElementById('btnMenu').onclick = () => {
-      renderRecentRooms();
-      modalOverlay.classList.add('open');
-    };
+    document.getElementById('btnMenu').onclick = () => modalOverlay.classList.add('open');
     document.getElementById('btnCloseModal').onclick = () => modalOverlay.classList.remove('open');
     modalOverlay.addEventListener('click', e => {
       if (e.target === modalOverlay) modalOverlay.classList.remove('open');
@@ -2001,7 +2012,6 @@
     };
 
     loadFromLocal();
-    renderRecentRooms();
     updateHistoryButtons();
     updateRightRail();
     resizeCanvas();
@@ -2076,12 +2086,9 @@
     function cleanupDraftBeacon() {
       if (!currentRoom) return;
       const draftPath = `canvas_rooms/${currentRoom}/drafts/${CLIENT_ID}`;
-      const cursorPath = `canvas_rooms/${currentRoom}/cursors/${CLIENT_ID}`;
       remove(ref(db, draftPath)).catch(() => {});
-      remove(ref(db, cursorPath)).catch(() => {});
       if (navigator.sendBeacon) {
         try { navigator.sendBeacon(`${firebaseConfig.databaseURL}/${draftPath}.json`, 'null'); } catch (e) {}
-        try { navigator.sendBeacon(`${firebaseConfig.databaseURL}/${cursorPath}.json`, 'null'); } catch (e) {}
       }
     }
 
@@ -2102,7 +2109,6 @@
       clearAllVanishTimers();
       currentRoom = '';
       remoteDrafts = {};
-      remoteCursors = {};
       pendingQueue.length = 0;
       resetRoomCapWarnings();
       window.setRoomModeUI?.(false);
@@ -2154,7 +2160,6 @@
       detachListeners();
       currentRoom = roomId;
       roomInput.value = roomId;
-      recordRecentRoom(roomId);
 
       const url = new URL(location.href);
       url.searchParams.set('room', roomId);
@@ -2169,7 +2174,6 @@
 
       strokes = [];
       remoteDrafts = {};
-      remoteCursors = {};
       items = [];
       selectedId = null;
       cropMode = false;
@@ -2191,15 +2195,12 @@
       statusEl.textContent = `Live: canvas_rooms/${roomId} (Undo/Redo off)`;
 
       const myDraftRef = ref(db, `canvas_rooms/${roomId}/drafts/${CLIENT_ID}`);
-      const myCursorRef = ref(db, `canvas_rooms/${roomId}/cursors/${CLIENT_ID}`);
       activeDisconnect = onDisconnect(myDraftRef);
       activeDisconnect.remove().catch(err => reportSyncError('disconnect cleanup', err));
-      onDisconnect(myCursorRef).remove().catch(() => {});
 
       const strokesRef = ref(db, `canvas_rooms/${roomId}/strokes`);
       const itemsRef = ref(db, `canvas_rooms/${roomId}/items`);
       const draftsRef = ref(db, `canvas_rooms/${roomId}/drafts`);
-      const cursorsRef = ref(db, `canvas_rooms/${roomId}/cursors`);
       const pingsRef = ref(db, `canvas_rooms/${roomId}/pings`);
 
       unsubs.push(
@@ -2235,23 +2236,6 @@
             }
           }
           remoteDrafts = next;
-          scheduleRender();
-        }),
-        onValue(cursorsRef, snap => {
-          if (token !== joinToken) return;
-          const val = snap.val() || {};
-          const next = {};
-          for (const [cid, cur] of Object.entries(val)) {
-            if (cid !== CLIENT_ID && cur && Number.isFinite(cur.x) && Number.isFinite(cur.y)) {
-              next[cid] = cur;
-              if (followMode) {
-                cam.x += (cur.x - cam.x) * 0.18;
-                cam.y += (cur.y - cam.y) * 0.18;
-              }
-            }
-          }
-          remoteCursors = next;
-          ensureTransientLoop();
           scheduleRender();
         }),
         onChildAdded(pingsRef, snap => {
@@ -2316,10 +2300,6 @@
       flushQueue();
     }
 
-    window.syncCursor = (cur) => {
-      if (!currentRoom || !cur) return;
-      set(ref(db, `canvas_rooms/${currentRoom}/cursors/${CLIENT_ID}`), cur).catch(() => {});
-    };
     window.syncPing = (ping) => {
       if (!currentRoom || !ping) return;
       set(ref(db, `canvas_rooms/${currentRoom}/pings/${ping.id}`), {
