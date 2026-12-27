@@ -7,6 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Infinite Canvas</title>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <style>
     :root {
       --bg: #f6f7f9;
@@ -387,6 +388,7 @@
     <button class="btn hide-on-min" data-tool="eraser" title="Eraser">⌫</button>
     <button class="btn hide-on-min" data-tool="pan" title="Pan / Select">✋</button>
     <button class="btn hide-on-min" id="btnInsert" title="Insert (+)">＋</button>
+    <button class="btn hide-on-min" id="btnOCR" title="Convert visible strokes to text">🔤</button>
     <div class="divider hide-on-min"></div>
     <button class="btn hide-on-min" id="btnUndo" title="Undo">↩</button>
     <button class="btn hide-on-min" id="btnRedo" title="Redo">↪</button>
@@ -454,6 +456,7 @@
     const btnRedo = document.getElementById('btnRedo');
     const btnFollowToggle = document.getElementById('btnFollowToggle');
     const btnVanishToggle = document.getElementById('btnVanishToggle');
+    const btnOCR = document.getElementById('btnOCR');
 
     const BLACK_INK = '#18181b';
     const WHITE_INK = '#f1f5f9';
@@ -516,6 +519,7 @@
     let roomActive = false;
     let warnedStrokeCap = false;
     let warnedItemCap = false;
+    let ocrBusy = false;
     const imageCache = new Map();
 
     let selectedId = null;
@@ -1064,7 +1068,6 @@
       c.restore();
     }
 
-    // Lag-free two-pass glow laser (no expensive shadowBlur)
     function drawLaserTrail(c, tr, now) {
       const pts = tr.points;
       if (!pts || pts.length < 2) return;
@@ -1511,6 +1514,87 @@
         scheduleRender();
       }
     }
+
+    // Handwriting-to-text OCR on visible strokes
+    btnOCR.onclick = async () => {
+      if (ocrBusy) return;
+      if (typeof Tesseract === 'undefined') {
+        showToast('OCR library not loaded', 1600);
+        return;
+      }
+
+      const b = getViewBounds();
+      const targetStrokes = strokes.filter(s => strokeIntersectsBounds(s, b));
+      if (!targetStrokes.length) {
+        showToast('Write something on screen first', 1400);
+        return;
+      }
+
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (const s of targetStrokes) {
+        for (const p of s.points || []) {
+          minX = Math.min(minX, p.x); minY = Math.min(minY, p.y);
+          maxX = Math.max(maxX, p.x); maxY = Math.max(maxY, p.y);
+        }
+      }
+      const pad = 28;
+      const w = Math.max(60, maxX - minX + pad * 2);
+      const h = Math.max(40, maxY - minY + pad * 2);
+      const scale = Math.min(3, Math.max(1.5, 900 / Math.max(w, h)));
+
+      const off = document.createElement('canvas');
+      off.width = Math.round(w * scale);
+      off.height = Math.round(h * scale);
+      const octx = off.getContext('2d');
+      octx.fillStyle = '#ffffff';
+      octx.fillRect(0, 0, off.width, off.height);
+      octx.setTransform(scale, 0, 0, scale, (-minX + pad) * scale, (-minY + pad) * scale);
+
+      for (const s of targetStrokes) {
+        drawStroke(octx, { ...s, color: BLACK_INK, size: Math.max(s.size || 2, 3) });
+      }
+
+      ocrBusy = true;
+      btnOCR.classList.add('active');
+      showToast('Reading handwriting...', 4000);
+
+      try {
+        const res = await Tesseract.recognize(off, 'eng');
+        const text = (res?.data?.text || '').trim();
+        if (!text) {
+          showToast('Could not read text — try clearer letters', 1800);
+          return;
+        }
+
+        pushHistory();
+        const it = {
+          id: uid('t'),
+          type: 'text',
+          x: minX - pad,
+          y: minY - pad,
+          w: Math.max(160, w),
+          h: Math.max(48, h),
+          anchored: false,
+          rev: 1,
+          text,
+          color: dark ? WHITE_INK : BLACK_INK,
+          fontSize
+        };
+        autoFitTextHeight(it);
+        items.push(it);
+        selectedId = it.id;
+        window.syncItem?.(it);
+        saveToLocal();
+        setTool('pan');
+        showToast('Converted to text', 1400);
+      } catch (err) {
+        showToast('OCR failed — check connection', 1800);
+      } finally {
+        ocrBusy = false;
+        btnOCR.classList.remove('active');
+        scheduleRender();
+      }
+    };
 
     canvas.addEventListener('pointerdown', e => {
       insertSubmenu.classList.remove('open');
