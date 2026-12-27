@@ -1997,9 +1997,9 @@
     };
 
     document.getElementById('btnCoinFlip').onclick = () => {
-      const res = Math.random() < 0.5 ? '🪙H' : '🪙T';
-      emitPing(res, cam.x, cam.y);
-      showToast(Math.random() < 0.5 ? 'Heads' : 'Tails', 1100);
+      const isHeads = Math.random() < 0.5;
+      emitPing(isHeads ? '🪙H' : '🪙T', cam.x, cam.y);
+      showToast(isHeads ? 'Heads' : 'Tails', 1100);
       modalOverlay.classList.remove('open');
     };
 
