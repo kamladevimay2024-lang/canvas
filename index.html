@@ -935,15 +935,24 @@
 
     function drawLastActiveArrow(vw, vh, viewBounds) {
       arrowHitBox = null;
-      if (!lastActivePos || hasContentInBounds(viewBounds)) return;
+      if ((strokes.length === 0 && items.length === 0) || !lastActivePos || hasContentInBounds(viewBounds)) return;
 
       const p = worldToScreen(lastActivePos.x, lastActivePos.y);
       const dx = p.x - vw / 2;
       const dy = p.y - vh / 2;
+      if (dx === 0 && dy === 0) return;
+
       const pad = 68;
+      const maxX = vw / 2 - pad;
+      const maxY = vh / 2 - pad;
+
+      const scaleX = Math.abs(dx) > 0.001 ? maxX / Math.abs(dx) : Infinity;
+      const scaleY = Math.abs(dy) > 0.001 ? maxY / Math.abs(dy) : Infinity;
+      const t = Math.min(scaleX, scaleY);
+
+      const cx = vw / 2 + dx * t;
+      const cy = vh / 2 + dy * t;
       const angle = Math.atan2(dy, dx);
-      const cx = Math.max(pad, Math.min(vw - pad, p.x));
-      const cy = Math.max(pad, Math.min(vh - pad, p.y));
       arrowHitBox = { x: cx, y: cy, r: 24 };
 
       ctx.save();
