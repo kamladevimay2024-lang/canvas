@@ -712,23 +712,7 @@
       return FONT_STACK.replace('{sz}', sz);
     }
 
-    function isBlackInk(col) {
-      const c = (col || '').toLowerCase();
-      return c === BLACK_INK || c === '#000000' || c === '#000' || c === 'black';
-    }
-    function isWhiteInk(col) {
-      const c = (col || '').toLowerCase();
-      return c === WHITE_INK || c === '#ffffff' || c === '#fff' || c === 'white';
-    }
-    function flipBWColor(col) {
-      if (isBlackInk(col)) return WHITE_INK;
-      if (isWhiteInk(col)) return BLACK_INK;
-      return col;
-    }
-
     function displayInkColor(col) {
-      if (dark && isBlackInk(col)) return WHITE_INK;
-      if (!dark && isWhiteInk(col)) return BLACK_INK;
       return col || (dark ? WHITE_INK : BLACK_INK);
     }
 
@@ -749,23 +733,6 @@
         imageCache.delete(oldestKey);
       }
       return img;
-    }
-
-    function flipSnapshotBW(snap) {
-      const d = JSON.parse(snap);
-      for (const s of d.strokes || []) s.color = flipBWColor(s.color);
-      for (const it of d.items || []) if (it.type === 'text') it.color = flipBWColor(it.color);
-      return JSON.stringify(d);
-    }
-
-    function interconvertBWInScene() {
-      penColor = flipBWColor(penColor);
-      for (const s of strokes) s.color = flipBWColor(s.color);
-      for (const it of items) {
-        if (it.type === 'text') it.color = flipBWColor(it.color);
-      }
-      undoStack = undoStack.map(flipSnapshotBW);
-      redoStack = redoStack.map(flipSnapshotBW);
     }
 
     function clearHoldTimer() {
@@ -1950,7 +1917,6 @@
       dark = !dark;
       document.body.classList.toggle('dark', dark);
       localStorage.setItem('canvas_dark', dark ? '1' : '0');
-      interconvertBWInScene();
       saveToLocal();
       updateRightRail();
       scheduleRender();
