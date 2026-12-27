@@ -384,9 +384,9 @@
     <div class="wheel-ring"></div>
   </div>
 
-  <!-- LEFT MARGIN RAIL -->
+  <!-- LEFT MARGIN RAIL (1st button is Fullscreen; Minimize/Expand is at bottom) -->
   <div class="rail rail-left" id="leftRail">
-    <button class="btn" id="btnToggleUI" title="Minimize / Expand">☰</button>
+    <button class="btn" id="btnFullscreen" title="Fullscreen">⛶</button>
     <button class="btn hide-on-min active" data-tool="pen" title="Pen">✏️</button>
     <button class="btn hide-on-min" data-tool="laser" title="Laser Pointer">🔦</button>
     <button class="btn hide-on-min" data-tool="eraser" title="Eraser">⌫</button>
@@ -398,7 +398,7 @@
     <div class="divider hide-on-min"></div>
     <button class="btn hide-on-min" id="btnTheme" title="Toggle Theme">◐</button>
     <button class="btn hide-on-min" id="btnMenu" title="Save / Export / Room">↓</button>
-    <button class="btn hide-on-min" id="btnFullscreen" title="Fullscreen">⛶</button>
+    <button class="btn" id="btnToggleUI" title="Minimize / Expand">☰</button>
   </div>
 
   <!-- PLUS (+) INSERT SUBMENU -->
@@ -443,7 +443,7 @@
       <div class="badge" style="text-align:left;">Tip: Hold empty canvas to drop an emoji reaction</div>
       <div id="syncStatus" class="badge" style="text-align:left;">Offline (Local only)</div>
       <div class="divider" style="width:100%;"></div>
-      <button class="modal-btn primary" id="btnExportPNG">Export Crisp PNG</button>
+      <button class="modal-btn primary" id="btnExportPNG">Export High-Res Image</button>
       <button class="modal-btn" id="btnSaveLocal">Save Drawing Now</button>
       <button class="modal-btn" id="btnClearCanvas" style="color: var(--danger);">Clear All</button>
       <button class="modal-btn" id="btnCloseModal">Close</button>
@@ -664,7 +664,7 @@
       if (!roomActive) return;
       if (strokes.length >= MAX_ROOM_STROKES && !warnedStrokeCap) {
         warnedStrokeCap = true;
-        showToast(`Room has ${strokes.length} strokes — export PNG soon`, 2400);
+        showToast(`Room has ${strokes.length} strokes — export soon`, 2400);
       }
       if (items.length >= MAX_ROOM_ITEMS && !warnedItemCap) {
         warnedItemCap = true;
@@ -880,7 +880,7 @@
         localStorage.setItem('infinite_canvas_data_v2', serializeState());
         localStorage.setItem('infinite_canvas_cam_v2', JSON.stringify(cam));
       } catch (e) {
-        showToast('Local storage full — export PNG to save', 1800);
+        showToast('Local storage full — export to save', 1800);
       }
     }
 
@@ -2085,7 +2085,6 @@
       if (editingId) commitTextEdit();
       const b = getExportBounds();
       const maxSide = Math.max(b.w, b.h, 1);
-      // Scale up cleanly with current zoom so zoomed-in strokes/text stay sharp, capped safely for mobile RAM
       const zoomBoost = Math.max(1, cam.zoom);
       const maxPixels = 8192;
       const scale = Math.min(4 * zoomBoost, maxPixels / maxSide);
@@ -2100,19 +2099,28 @@
       octx.fillRect(0, 0, b.w, b.h);
       octx.translate(-b.x, -b.y);
       drawSceneContent(octx, true, null);
+
+      const triggerDownload = (blob, ext) => {
+        if (!blob) {
+          showToast('Export failed', 1500);
+          return;
+        }
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `canvas-${Date.now()}.${ext}`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      };
+
       try {
         off.toBlob(blob => {
-          if (!blob) {
-            showToast('Export failed', 1500);
-            return;
+          if (blob) {
+            triggerDownload(blob, 'webp');
+          } else {
+            off.toBlob(pngBlob => triggerDownload(pngBlob, 'png'), 'image/png');
           }
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = `canvas-${Date.now()}.png`;
-          a.click();
-          setTimeout(() => URL.revokeObjectURL(url), 1000);
-        }, 'image/png');
+        }, 'image/webp', 0.88);
       } catch (e) {
         showToast('Export blocked (tainted image)', 1800);
       }
