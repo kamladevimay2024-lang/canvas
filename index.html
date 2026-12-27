@@ -1324,6 +1324,7 @@
             lastPanCenter = null;
             holdTimer = null;
             holdStart = null;
+            rightRail.classList.remove('minimized');
             updateRightRail();
             scheduleRender();
           }, HOLD_MS);
@@ -1332,6 +1333,7 @@
         const now = Date.now();
         if (hit.type === 'text' && lastTap.id === hit.id && now - lastTap.time < 320) {
           selectedId = hit.id;
+          rightRail.classList.remove('minimized');
           updateRightRail();
           startEditingText(hit);
           lastTap = { time: 0, id: null };
@@ -1344,6 +1346,7 @@
           id: hit.id, mode: 'move', startX: w.x, startY: w.y,
           orig: { x: hit.x, y: hit.y, w: hit.w, h: hit.h, fontSize: hit.fontSize }
         };
+        rightRail.classList.remove('minimized');
         updateRightRail();
         scheduleRender();
         return;
@@ -1492,12 +1495,21 @@
       tool = t;
       document.querySelectorAll('[data-tool]').forEach(b => b.classList.toggle('active', b.dataset.tool === t));
       if (t !== 'pan') { selectedId = null; cropMode = false; }
+      rightRail.classList.remove('minimized');
       updateRightRail();
       scheduleRender();
     }
 
     document.querySelectorAll('[data-tool]').forEach(btn => {
-      btn.onclick = () => { insertSubmenu.classList.remove('open'); setTool(btn.dataset.tool); };
+      btn.onclick = () => {
+        insertSubmenu.classList.remove('open');
+        const t = btn.dataset.tool;
+        if (t === tool && !leftRail.classList.contains('minimized')) {
+          rightRail.classList.toggle('minimized');
+          return;
+        }
+        setTool(t);
+      };
     });
 
     document.getElementById('btnInsert').onclick = e => {
@@ -1715,6 +1727,7 @@
     const statusEl = document.getElementById('syncStatus');
     const roomInput = document.getElementById('roomInput');
     let currentRoom = '';
+    let preRoomBackup = null;
     let joinToken = 0;
     let unsubs = [];
     let activeDisconnect = null;
@@ -1787,6 +1800,20 @@
       resetRoomCapWarnings();
       window.setRoomModeUI?.(false);
 
+      if (preRoomBackup) {
+        restoreState(preRoomBackup.state);
+        cam = { ...preRoomBackup.cam };
+        lastActivePos = preRoomBackup.lastActivePos ? { ...preRoomBackup.lastActivePos } : null;
+        preRoomBackup = null;
+      } else {
+        strokes = [];
+        items = [];
+        selectedId = null;
+        cropMode = false;
+        lastActivePos = null;
+        updateRightRail();
+      }
+
       const url = new URL(location.href);
       url.searchParams.delete('room');
       history.replaceState(null, '', url);
@@ -1804,6 +1831,14 @@
       }
 
       const token = ++joinToken;
+
+      if (!currentRoom && !preRoomBackup) {
+        preRoomBackup = {
+          state: serializeState(),
+          cam: { ...cam },
+          lastActivePos: lastActivePos ? { ...lastActivePos } : null
+        };
+      }
 
       if (currentRoom && currentRoom !== roomId) {
         cleanupDraftBeacon();
