@@ -84,9 +84,40 @@
     .rail-right { right: max(8px, env(safe-area-inset-right)); }
     .rail.minimized .hide-on-min { display: none; }
     .rail-right.minimized { display: none; }
-    body.ui-hidden .rail {
+    body.ui-hidden .rail, body.slither-active .rail {
       opacity: 0;
       pointer-events: none;
+    }
+
+    /* Slither HUD */
+    #slitherHUD {
+      position: fixed;
+      top: max(12px, env(safe-area-inset-top));
+      left: 50%;
+      transform: translateX(-50%);
+      display: none;
+      align-items: center;
+      gap: 12px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: var(--panel);
+      border: 1px solid var(--panel-border);
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(12px);
+      z-index: 42;
+      font-size: 13px;
+      font-weight: 700;
+    }
+    body.slither-active #slitherHUD { display: flex; }
+    #btnExitSlither {
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: none;
+      background: var(--danger);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
     }
 
     .btn {
@@ -379,12 +410,20 @@
 
   <div id="zoomToast">100%</div>
 
+  <!-- SLITHER HUD -->
+  <div id="slitherHUD">
+    <span>🐍 Score: <span id="slitherScore">0</span></span>
+    <span style="color:var(--muted);">|</span>
+    <span>Players: <span id="slitherPlayers">1</span></span>
+    <button id="btnExitSlither">Exit</button>
+  </div>
+
   <!-- LONG-PRESS RADIAL EMOJI WHEEL -->
   <div id="emojiWheel">
     <div class="wheel-ring"></div>
   </div>
 
-  <!-- LEFT MARGIN RAIL (1st button is Fullscreen; Minimize/Expand is at bottom) -->
+  <!-- LEFT MARGIN RAIL -->
   <div class="rail rail-left" id="leftRail">
     <button class="btn" id="btnFullscreen" title="Fullscreen">⛶</button>
     <button class="btn hide-on-min active" data-tool="pen" title="Pen">✏️</button>
@@ -440,6 +479,7 @@
         <button class="modal-btn" style="flex:1;" id="btnCoinFlip">🪙 Coin Flip</button>
         <button class="modal-btn" style="flex:1;" id="btnDiceRoll">🎲 Roll Dice</button>
       </div>
+      <button class="modal-btn primary" id="btnPlaySlither">🐍 Play Slither in Room</button>
       <div class="badge" style="text-align:left;">Tip: Hold empty canvas to drop an emoji reaction</div>
       <div id="syncStatus" class="badge" style="text-align:left;">Offline (Local only)</div>
       <div class="divider" style="width:100%;"></div>
@@ -467,6 +507,8 @@
     const btnFollowToggle = document.getElementById('btnFollowToggle');
     const btnVanishToggle = document.getElementById('btnVanishToggle');
     const btnLockToggle = document.getElementById('btnLockToggle');
+    const slitherScoreEl = document.getElementById('slitherScore');
+    const slitherPlayersEl = document.getElementById('slitherPlayers');
 
     const BLACK_INK = '#18181b';
     const WHITE_INK = '#f1f5f9';
@@ -475,6 +517,7 @@
     const MIN_ZOOM = ZOOM_STEPS[0];
     const MAX_ZOOM = ZOOM_STEPS[ZOOM_STEPS.length - 1];
     const COLORS = [BLACK_INK, WHITE_INK, '#ef4444', '#f59e0b', '#10b981', '#2563eb', '#8b5cf6'];
+    const SLITHER_COLORS = ['#3b82f6', '#ef4444', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899', '#06b6d4'];
     const WHEEL_EMOJIS = ['📍', '👀', '🔥', '❓', '😂', '🎉', '❤️', '😘', '🥺'];
     const HANDLE_HIT = 18;
     const HOLD_MS = 450;
@@ -521,6 +564,18 @@
     const vanishTimers = new Map();
     let wheelWorldPos = null;
 
+    // Slither Game State
+    const ARENA_SIZE = 1400;
+    const PELLET_TARGET = 28;
+    let slitherActive = false;
+    let slitherRAF = null;
+    let slitherLastTime = 0;
+    let slitherLastSync = 0;
+    let mySnake = null;
+    let remoteSnakes = {};
+    let pellets = {};
+    let steerAngle = 0;
+
     // Scene Objects
     let strokes = [];
     let remoteDrafts = {};
@@ -552,6 +607,245 @@
     let holdStart = null;
     let emojiHoldTimer = null;
     let emojiHoldStart = null;
+
+    function spawnSnake() {
+      const margin = 180;
+      const sx = Math.round(margin + Math.random() * (ARENA_SIZE - margin * 2));
+      const sy = Math.round(margin + Math.random() * (ARENA_SIZE - margin * 2));
+      const angle = Math.random() * Math.PI * 2;
+      steerAngle = angle;
+      const color = SLITHER_COLORS[Math.floor(Math.random() * SLITHER_COLORS.length)];
+      const segs = [];
+      for (let i = 0; i < 14; i++) {
+        segs.push({ x: sx - Math.cos(angle) * i * 7, y: sy - Math.sin(angle) * i * 7 });
+      }
+      mySnake = {
+        id: CLIENT_ID,
+        color,
+        angle,
+        speed: 175,
+        score: 0,
+        targetLen: 14,
+        segs
+      };
+      slitherScoreEl.textContent = '0';
+    }
+
+    function ensureLocalPellets() {
+      const keys = Object.keys(pellets);
+      if (keys.length >= PELLET_TARGET) return;
+      const need = Math.min(4, PELLET_TARGET - keys.length);
+      for (let i = 0; i < need; i++) {
+        const pid = uid('f');
+        const p = {
+          id: pid,
+          x: Math.round(60 + Math.random() * (ARENA_SIZE - 120)),
+          y: Math.round(60 + Math.random() * (ARENA_SIZE - 120)),
+          color: SLITHER_COLORS[Math.floor(Math.random() * SLITHER_COLORS.length)],
+          r: 5 + Math.floor(Math.random() * 4)
+        };
+        pellets[pid] = p;
+        window.syncSlitherPellet?.(p);
+      }
+    }
+
+    function startSlither() {
+      if (slitherActive) return;
+      slitherActive = true;
+      document.body.classList.add('slither-active');
+      insertSubmenu.classList.remove('open');
+      closeEmojiWheel();
+      if (editingId) commitTextEdit();
+      spawnSnake();
+      ensureLocalPellets();
+      slitherLastTime = performance.now();
+      slitherLastSync = 0;
+      window.syncSlitherPlayer?.(mySnake);
+      slitherLoop(performance.now());
+      showToast('Drag or move to steer!', 1600);
+    }
+
+    function stopSlither() {
+      if (!slitherActive) return;
+      slitherActive = false;
+      document.body.classList.remove('slither-active');
+      if (slitherRAF) {
+        cancelAnimationFrame(slitherRAF);
+        slitherRAF = null;
+      }
+      mySnake = null;
+      window.removeSlitherPlayer?.();
+      render();
+    }
+
+    function burstSnakeIntoPellets(snake) {
+      if (!snake || !snake.segs) return;
+      const step = Math.max(2, Math.floor(snake.segs.length / 8));
+      for (let i = 0; i < snake.segs.length; i += step) {
+        const seg = snake.segs[i];
+        const pid = uid('f');
+        const p = { id: pid, x: Math.round(seg.x), y: Math.round(seg.y), color: snake.color, r: 7 };
+        pellets[pid] = p;
+        window.syncSlitherPellet?.(p);
+      }
+    }
+
+    function stepSlither(dt) {
+      if (!mySnake) return;
+      // Smoothly turn toward steerAngle
+      let diff = steerAngle - mySnake.angle;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      const turnRate = 5.5;
+      mySnake.angle += Math.sign(diff) * Math.min(Math.abs(diff), turnRate * dt);
+
+      const head = mySnake.segs[0];
+      const nx = head.x + Math.cos(mySnake.angle) * mySnake.speed * dt;
+      const ny = head.y + Math.sin(mySnake.angle) * mySnake.speed * dt;
+
+      // Wall collision
+      if (nx < 16 || ny < 16 || nx > ARENA_SIZE - 16 || ny > ARENA_SIZE - 16) {
+        burstSnakeIntoPellets(mySnake);
+        showToast('Hit the wall! Respawning...', 1200);
+        spawnSnake();
+        return;
+      }
+
+      // Remote snake collision
+      for (const rs of Object.values(remoteSnakes)) {
+        if (!rs || !Array.isArray(rs.segs)) continue;
+        for (let i = 1; i < rs.segs.length; i++) {
+          const s = rs.segs[i];
+          if (Math.hypot(nx - s.x, ny - s.y) < 14) {
+            burstSnakeIntoPellets(mySnake);
+            showToast('Crashed! Respawning...', 1200);
+            spawnSnake();
+            return;
+          }
+        }
+      }
+
+      // Advance body segments
+      mySnake.segs.unshift({ x: nx, y: ny });
+      const spacing = 7;
+      for (let i = 1; i < mySnake.segs.length; i++) {
+        const prev = mySnake.segs[i - 1];
+        const curr = mySnake.segs[i];
+        const d = Math.hypot(curr.x - prev.x, curr.y - prev.y);
+        if (d > spacing) {
+          const r = spacing / d;
+          curr.x = prev.x + (curr.x - prev.x) * r;
+          curr.y = prev.y + (curr.y - prev.y) * r;
+        }
+      }
+      while (mySnake.segs.length > mySnake.targetLen) mySnake.segs.pop();
+
+      // Eat pellets
+      for (const [pid, p] of Object.entries(pellets)) {
+        if (Math.hypot(nx - p.x, ny - p.y) < 16 + (p.r || 5)) {
+          delete pellets[pid];
+          window.removeSlitherPellet?.(pid);
+          mySnake.score += (p.r || 5) >= 7 ? 2 : 1;
+          mySnake.targetLen = Math.min(85, 14 + Math.floor(mySnake.score * 0.8));
+          slitherScoreEl.textContent = String(mySnake.score);
+        }
+      }
+
+      ensureLocalPellets();
+    }
+
+    function drawSnake(c, snake, isMe) {
+      const segs = snake.segs;
+      if (!segs || !segs.length) return;
+      c.save();
+      for (let i = segs.length - 1; i >= 0; i--) {
+        const s = segs[i];
+        const rad = i === 0 ? 11 : Math.max(6, 9.5 - (i / segs.length) * 2.5);
+        c.fillStyle = snake.color || '#3b82f6';
+        c.beginPath();
+        c.arc(s.x, s.y, rad, 0, Math.PI * 2);
+        c.fill();
+        if (i === 0) {
+          c.strokeStyle = isMe ? '#ffffff' : 'rgba(255,255,255,0.6)';
+          c.lineWidth = 2;
+          c.stroke();
+          // Eyes
+          const ang = snake.angle || 0;
+          const ex = Math.cos(ang), ey = Math.sin(ang);
+          const px = -ey, py = ex;
+          c.fillStyle = '#ffffff';
+          c.beginPath();
+          c.arc(s.x + ex * 4 + px * 4, s.y + ey * 4 + py * 4, 2.8, 0, Math.PI * 2);
+          c.arc(s.x + ex * 4 - px * 4, s.y + ey * 4 - py * 4, 2.8, 0, Math.PI * 2);
+          c.fill();
+          c.fillStyle = '#111';
+          c.beginPath();
+          c.arc(s.x + ex * 5.2 + px * 4, s.y + ey * 5.2 + py * 4, 1.3, 0, Math.PI * 2);
+          c.arc(s.x + ex * 5.2 - px * 4, s.y + ey * 5.2 - py * 4, 1.3, 0, Math.PI * 2);
+          c.fill();
+        }
+      }
+      c.restore();
+    }
+
+    function renderSlither() {
+      const dpr = window.devicePixelRatio || 1;
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const head = mySnake ? mySnake.segs[0] : { x: ARENA_SIZE / 2, y: ARENA_SIZE / 2 };
+
+      ctx.save();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = dark ? '#0d1016' : '#eef2f6';
+      ctx.fillRect(0, 0, vw, vh);
+
+      ctx.translate(vw / 2 - head.x, vh / 2 - head.y);
+
+      // Arena floor & grid
+      ctx.fillStyle = dark ? '#141821' : '#f8fafc';
+      ctx.fillRect(0, 0, ARENA_SIZE, ARENA_SIZE);
+      ctx.strokeStyle = dark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let x = 0; x <= ARENA_SIZE; x += 60) { ctx.moveTo(x, 0); ctx.lineTo(x, ARENA_SIZE); }
+      for (let y = 0; y <= ARENA_SIZE; y += 60) { ctx.moveTo(0, y); ctx.lineTo(ARENA_SIZE, y); }
+      ctx.stroke();
+
+      // Arena border
+      ctx.strokeStyle = dark ? '#ef4444' : '#dc2626';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(0, 0, ARENA_SIZE, ARENA_SIZE);
+
+      // Pellets
+      for (const p of Object.values(pellets)) {
+        ctx.fillStyle = p.color || '#f59e0b';
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r || 6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Remote snakes
+      for (const rs of Object.values(remoteSnakes)) drawSnake(ctx, rs, false);
+
+      // My snake
+      if (mySnake) drawSnake(ctx, mySnake, true);
+
+      ctx.restore();
+      slitherPlayersEl.textContent = String(1 + Object.keys(remoteSnakes).length);
+    }
+
+    function slitherLoop(now) {
+      if (!slitherActive) return;
+      const dt = Math.min(0.05, Math.max(0.001, (now - slitherLastTime) / 1000));
+      slitherLastTime = now;
+      stepSlither(dt);
+      renderSlither();
+      if (now - slitherLastSync > 90) {
+        slitherLastSync = now;
+        window.syncSlitherPlayer?.(mySnake);
+      }
+      slitherRAF = requestAnimationFrame(slitherLoop);
+    }
 
     function spawnPingDOM(p) {
       if (p.el) return;
@@ -637,7 +931,7 @@
           if (now - tr.born >= LASER_LIFE_MS) delete remoteLasers[cid];
         }
         pings = pings.filter(p => now - p.born < PING_LIFE_MS);
-        render();
+        if (!slitherActive) render();
         if (laserTrails.length || Object.keys(remoteLasers).length || pings.length || activeLaser) {
           animLoopId = requestAnimationFrame(tick);
         } else {
@@ -648,7 +942,7 @@
     }
 
     function scheduleRender() {
-      if (rafId) return;
+      if (slitherActive || rafId) return;
       rafId = requestAnimationFrame(() => {
         rafId = null;
         render();
@@ -795,7 +1089,8 @@
       canvas.height = Math.round(h * dpr);
       canvas.style.width = w + 'px';
       canvas.style.height = h + 'px';
-      render();
+      if (slitherActive) renderSlither();
+      else render();
     }
     window.addEventListener('resize', resizeCanvas);
 
@@ -1234,6 +1529,7 @@
     }
 
     function render() {
+      if (slitherActive) return;
       const dpr = window.devicePixelRatio || 1;
       const vw = window.innerWidth;
       const vh = window.innerHeight;
@@ -1538,7 +1834,15 @@
       }
     }
 
+    function updateSteerFromPointer(sx, sy) {
+      steerAngle = Math.atan2(sy - window.innerHeight / 2, sx - window.innerWidth / 2);
+    }
+
     canvas.addEventListener('pointerdown', e => {
+      if (slitherActive) {
+        updateSteerFromPointer(e.clientX, e.clientY);
+        return;
+      }
       insertSubmenu.classList.remove('open');
       closeEmojiWheel();
       clearHoldTimer();
@@ -1697,6 +2001,10 @@
     });
 
     canvas.addEventListener('pointermove', e => {
+      if (slitherActive) {
+        updateSteerFromPointer(e.clientX, e.clientY);
+        return;
+      }
       if (!pointers.has(e.pointerId)) return;
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
@@ -1798,6 +2106,7 @@
     });
 
     function endPointer(e) {
+      if (slitherActive) return;
       if (holdStart && holdStart.pointerId === e.pointerId) clearHoldTimer();
       if (emojiHoldStart && emojiHoldStart.pointerId === e.pointerId) clearEmojiHoldTimer();
       pointers.delete(e.pointerId);
@@ -2021,6 +2330,12 @@
       modalOverlay.classList.remove('open');
     };
 
+    document.getElementById('btnPlaySlither').onclick = () => {
+      modalOverlay.classList.remove('open');
+      startSlither();
+    };
+    document.getElementById('btnExitSlither').onclick = stopSlither;
+
     document.getElementById('btnJumpFriend').onclick = () => {
       const drafts = Object.values(remoteDrafts);
       const lasers = Object.values(remoteLasers);
@@ -2074,7 +2389,7 @@
       }
       for (const it of items) {
         minX = Math.min(minX, it.x); minY = Math.min(minY, it.y);
-        maxX = Math.max(maxX, it.x + it.w); maxY = Math.max(maxY, it.y + it.h);
+        maxX = Math.max(maxX, it.x + it.w); maxY = Math.max(maxY, it.h + it.y);
       }
       if (!isFinite(minX)) return { x: cam.x - 400, y: cam.y - 300, w: 800, h: 600 };
       const pad = 24;
@@ -2162,6 +2477,7 @@
     const deletedStrokeIds = new Set();
     let activeDisconnect = null;
     let laserDisconnect = null;
+    let slitherDisconnect = null;
     const pendingQueue = [];
     let flushingQueue = false;
 
@@ -2205,11 +2521,14 @@
       if (!currentRoom) return;
       const draftPath = `canvas_rooms/${currentRoom}/drafts/${CLIENT_ID}`;
       const laserPath = `canvas_rooms/${currentRoom}/lasers/${CLIENT_ID}`;
+      const slitherPath = `canvas_rooms/${currentRoom}/slither/players/${CLIENT_ID}`;
       remove(ref(db, draftPath)).catch(() => {});
       remove(ref(db, laserPath)).catch(() => {});
+      remove(ref(db, slitherPath)).catch(() => {});
       if (navigator.sendBeacon) {
         try { navigator.sendBeacon(`${firebaseConfig.databaseURL}/${draftPath}.json`, 'null'); } catch (e) {}
         try { navigator.sendBeacon(`${firebaseConfig.databaseURL}/${laserPath}.json`, 'null'); } catch (e) {}
+        try { navigator.sendBeacon(`${firebaseConfig.databaseURL}/${slitherPath}.json`, 'null'); } catch (e) {}
       }
     }
 
@@ -2218,17 +2537,13 @@
     function detachListeners() {
       for (const off of unsubs) off();
       unsubs = [];
-      if (activeDisconnect) {
-        activeDisconnect.cancel().catch(() => {});
-        activeDisconnect = null;
-      }
-      if (laserDisconnect) {
-        laserDisconnect.cancel().catch(() => {});
-        laserDisconnect = null;
-      }
+      if (activeDisconnect) { activeDisconnect.cancel().catch(() => {}); activeDisconnect = null; }
+      if (laserDisconnect) { laserDisconnect.cancel().catch(() => {}); laserDisconnect = null; }
+      if (slitherDisconnect) { slitherDisconnect.cancel().catch(() => {}); slitherDisconnect = null; }
     }
 
     function leaveRoom() {
+      stopSlither();
       cleanupTransientBeacons();
       detachListeners();
       clearAllVanishTimers();
@@ -2236,6 +2551,8 @@
       currentRoom = '';
       remoteDrafts = {};
       remoteLasers = {};
+      remoteSnakes = {};
+      pellets = {};
       pendingQueue.length = 0;
       resetRoomCapWarnings();
       window.setRoomModeUI?.(false);
@@ -2304,6 +2621,8 @@
       strokes = [];
       remoteDrafts = {};
       remoteLasers = {};
+      remoteSnakes = {};
+      pellets = {};
       items = [];
       selectedId = null;
       cropMode = false;
@@ -2332,14 +2651,35 @@
       laserDisconnect = onDisconnect(myLaserRef);
       laserDisconnect.remove().catch(() => {});
 
+      const mySlitherRef = ref(db, `canvas_rooms/${roomId}/slither/players/${CLIENT_ID}`);
+      slitherDisconnect = onDisconnect(mySlitherRef);
+      slitherDisconnect.remove().catch(() => {});
+
       const strokesRef = ref(db, `canvas_rooms/${roomId}/strokes`);
       const itemsRef = ref(db, `canvas_rooms/${roomId}/items`);
       const draftsRef = ref(db, `canvas_rooms/${roomId}/drafts`);
       const lasersRef = ref(db, `canvas_rooms/${roomId}/lasers`);
       const pingsRef = ref(db, `canvas_rooms/${roomId}/pings`);
       const lockRef = ref(db, `canvas_rooms/${roomId}/locked`);
+      const slitherPlayersRef = ref(db, `canvas_rooms/${roomId}/slither/players`);
+      const slitherPelletsRef = ref(db, `canvas_rooms/${roomId}/slither/pellets`);
 
       unsubs.push(
+        onValue(slitherPlayersRef, snap => {
+          if (token !== joinToken) return;
+          const val = snap.val() || {};
+          const next = {};
+          for (const [cid, p] of Object.entries(val)) {
+            if (cid !== CLIENT_ID && p && Array.isArray(p.segs) && p.segs.length) {
+              next[cid] = p;
+            }
+          }
+          remoteSnakes = next;
+        }),
+        onValue(slitherPelletsRef, snap => {
+          if (token !== joinToken) return;
+          pellets = snap.val() || {};
+        }),
         onValue(lockRef, snap => {
           if (token !== joinToken) return;
           window.setRoomLockUI?.(!!snap.val());
@@ -2370,7 +2710,7 @@
           for (const [cid, draft] of Object.entries(val)) {
             if (cid !== CLIENT_ID && draft && Array.isArray(draft.points) && draft.points.length) {
               next[cid] = draft;
-              if (followMode) {
+              if (followMode && !slitherActive) {
                 const last = draft.points[draft.points.length - 1];
                 cam.x += (last.x - cam.x) * 0.25;
                 cam.y += (last.y - cam.y) * 0.25;
@@ -2388,7 +2728,7 @@
           for (const [cid, l] of Object.entries(val)) {
             if (cid !== CLIENT_ID && l && Array.isArray(l.points) && l.points.length) {
               next[cid] = { points: l.points, size: l.size || 5, born: now };
-              if (followMode) {
+              if (followMode && !slitherActive) {
                 const last = l.points[l.points.length - 1];
                 cam.x += (last.x - cam.x) * 0.25;
                 cam.y += (last.y - cam.y) * 0.25;
@@ -2462,6 +2802,28 @@
 
       flushQueue();
     }
+
+    window.syncSlitherPlayer = (snake) => {
+      if (!currentRoom || !snake) return;
+      set(ref(db, `canvas_rooms/${currentRoom}/slither/players/${CLIENT_ID}`), {
+        color: snake.color,
+        angle: Number(snake.angle.toFixed(2)),
+        score: snake.score,
+        segs: snake.segs.map(s => ({ x: Math.round(s.x), y: Math.round(s.y) }))
+      }).catch(() => {});
+    };
+    window.removeSlitherPlayer = () => {
+      if (!currentRoom) return;
+      remove(ref(db, `canvas_rooms/${currentRoom}/slither/players/${CLIENT_ID}`)).catch(() => {});
+    };
+    window.syncSlitherPellet = (p) => {
+      if (!currentRoom || !p) return;
+      set(ref(db, `canvas_rooms/${currentRoom}/slither/pellets/${p.id}`), p).catch(() => {});
+    };
+    window.removeSlitherPellet = (pid) => {
+      if (!currentRoom || !pid) return;
+      remove(ref(db, `canvas_rooms/${currentRoom}/slither/pellets/${pid}`)).catch(() => {});
+    };
 
     window.syncLockRemote = (locked) => {
       if (!currentRoom) return;
