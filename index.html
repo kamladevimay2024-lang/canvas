@@ -107,7 +107,6 @@
     #farmActionBtn:active { transform: scale(0.92); }
     body.farm-active #farmActionBtn { display: flex; }
 
-    /* Shop & Gifts Drawer */
     #shopOverlay {
       position: fixed; inset: 0; background: rgba(0, 0, 0, 0.5); display: none;
       align-items: center; justify-content: center; z-index: 55; padding: 14px;
@@ -217,7 +216,7 @@
     <button id="btnExitFarm">Exit</button>
   </div>
 
-  <!-- FARM BOTTOM TOOLBAR (Tighter Economy) -->
+  <!-- FARM BOTTOM TOOLBAR -->
   <div id="farmToolbar">
     <button class="farm-tool active" data-ftool="hoe"><span class="ico">⛏️</span><span>Hoe</span></button>
     <button class="farm-tool" data-ftool="turnip"><span class="ico">🌱</span><span>Turnip 5g</span></button>
@@ -245,10 +244,8 @@
     </div>
   </div>
 
-  <!-- EMOJI WHEEL -->
   <div id="emojiWheel"><div class="wheel-ring"></div></div>
 
-  <!-- LEFT RAIL -->
   <div class="rail rail-left" id="leftRail">
     <button class="btn" id="btnFullscreen" title="Fullscreen">⛶</button>
     <button class="btn hide-on-min active" data-tool="pen" title="Pen">✏️</button>
@@ -358,426 +355,72 @@
     let followMode = false, vanishInk = false, roomLocked = false, laserTrails = [], remoteLasers = {}, activeLaser = null, pings = [];
     const vanishTimers = new Map(); let wheelWorldPos = null;
 
-    // Slither
+    // ==================== SLITHER (TRAIL-DERIVED SPINE + DEAD-RECKONING) ====================
     const ARENA_SIZE = 1500, SEG_SPACING = 7, PELLET_TARGET = 32, POWERUP_TARGET = 5;
     let slitherActive = false, slitherRAF = null, slitherLastTime = 0, slitherLastSync = 0;
     let mySnake = null, remoteSnakes = {}, pellets = {}, powerups = {}, steerAngle = 0;
     let joystick = { active: false, pointerId: null, originX: 0, originY: 0, knobX: 0, knobY: 0, radius: 52 };
     let buffs = { boostUntil: 0, shield: false, magnetUntil: 0 };
 
-    // Co-op Village + Economy + Gifts
-    const FARM_GRID = 24, FARM_TILE = 52, FARM_SIZE = FARM_GRID * FARM_TILE;
-    const PLOT_MIN_X = 6, PLOT_MAX_X = 17, PLOT_MIN_Y = 8, PLOT_MAX_Y = 19;
-    const CROPS = {
-      turnip:     { name: 'Turnip', cost: 5,  sell: 11, growMs: 20000, icon: '🥬' },
-      strawberry: { name: 'Berry',  cost: 14, sell: 29, growMs: 42000, icon: '🍓' },
-      sunflower:  { name: 'Flower', cost: 26, sell: 54, growMs: 70000, icon: '🌻' }
-    };
-    const SHOP_GIFTS = {
-      bouquet:  { name: 'Flower Bouquet', price: 35,  icon: '💐', desc: 'Classic romance gift' },
-      chocolate:{ name: 'चॉकलेट',         price: 40,  icon: '🍫', desc: 'Sweet treat for two' },
-      cake:     { name: 'Cake',           price: 55,  icon: '🎂', desc: 'Celebrate a moment' },
-      plushie:  { name: 'Plushie',        price: 70,  icon: '🧸', desc: 'Cozy keepsake' },
-      dress:    { name: 'Dress',          price: 85,  icon: '👗', desc: 'Wearable outfit or gift' },
-      ring:     { name: 'Ring',           price: 140, icon: '💍', desc: 'Forever gift' }
-    };
-    const FARM_TOOL_ICONS = { hoe: '⛏️', turnip: '🌱', strawberry: '🍓', sunflower: '🌻', water: '💧', harvest: '🧺', lantern: '🏮' };
-    const OUTFIT_PALETTES = [
-      { shirt: '#2563eb', overalls: '#1e3a8a', hat: '#eab308', hair: '#451a03' },
-      { shirt: '#dc2626', overalls: '#7f1d1d', hat: '#f59e0b', hair: '#1c1917' },
-      { shirt: '#16a34a', overalls: '#14532d', hat: '#fde047', hair: '#78350f' },
-      { shirt: '#9333ea', overalls: '#581c87', hat: '#fcd34d', hair: '#292524' }
-    ];
-    const DRESS_PALETTE = { shirt: '#ec4899', overalls: '#be185d', hat: '#fbcfe8', hair: '#451a03' };
-    const VILLAGE_HOUSES = [
-      { tx: 2, ty: 2, w: 3, h: 2, roof: '#b91c1c', label: '🏠' },
-      { tx: 19, ty: 2, w: 3, h: 2, roof: '#1d4ed8', label: '🏡' },
-      { tx: 2, ty: 18, w: 3, h: 2, roof: '#047857', label: '🏠' },
-      { tx: 19, ty: 18, w: 3, h: 2, roof: '#b45309', label: '🏪' }
-    ];
-    const MARKET_STALL = { tx: 11, ty: 4 };
-    const POND_RECT = { tx: 19, ty: 11, w: 3, h: 3 };
-    const VILLAGE_TREES = [[1,1],[6,1],[11,1],[16,1],[22,1],[1,6],[22,6],[1,13],[1,22],[7,22],[12,22],[17,22],[22,22]];
-
-    let farmActive = false, farmRAF = null, farmLastTime = 0, farmLastSync = 0;
-    let farmTool = 'hoe', farmGold = 10, lastMarketTipAt = 0, farmTiles = {};
-    let giftBag = {}, receivedGifts = [], wearingDress = false;
-    let shopTab = 'shop';
-    let farmPlayer = { x: 12 * FARM_TILE + 26, y: 13 * FARM_TILE + 26, angle: -Math.PI / 2, paletteIdx: 0, walkPhase: 0, moving: false };
-    let remoteFarmPlayers = {}, farmFloatTexts = [];
-    let farmJoystick = { active: false, pointerId: null, originX: 0, originY: 0, knobX: 0, knobY: 0, radius: 52, dx: 0, dy: 0 };
-
-    let strokes = [], remoteDrafts = {}, items = [], undoStack = [], redoStack = [];
-    let roomActive = false, warnedStrokeCap = false, warnedItemCap = false;
-    const imageCache = new Map(); let selectedId = null, cropMode = false;
-    const pointers = new Map();
-    let drawingStroke = null, draggingItem = null, lastPinchDist = 0, lastPanCenter = null, isPinching = false;
-    let lastTap = { time: 0, id: null }, editingId = null, toastTimer = null, rafId = null, animLoopId = null;
-    let holdTimer = null, holdStart = null, emojiHoldTimer = null, emojiHoldStart = null;
-
-    // ==================== VILLAGE ECONOMY & GIFTS ====================
-    function saveFarmLocal() {
-      try { localStorage.setItem('canvas_farm_local_v2', JSON.stringify({ gold: farmGold, tiles: farmTiles, bag: giftBag, wearingDress })); } catch (e) {}
-    }
-    function loadFarmLocal() {
-      try {
-        const raw = localStorage.getItem('canvas_farm_local_v2'); if (!raw) return;
-        const d = JSON.parse(raw);
-        if (Number.isFinite(d.gold)) farmGold = d.gold;
-        if (d.tiles && typeof d.tiles === 'object') farmTiles = d.tiles;
-        if (d.bag && typeof d.bag === 'object') giftBag = d.bag;
-        wearingDress = !!d.wearingDress;
-      } catch (e) {}
-    }
-    function updateGiftBadge() { giftBadgeEl.textContent = String(receivedGifts.length); }
-
-    function renderShopModal() {
-      shopGoldEl.textContent = String(farmGold);
-      farmGoldEl.textContent = String(farmGold);
-      updateGiftBadge();
-      document.getElementById('tabShop').classList.toggle('active', shopTab === 'shop');
-      document.getElementById('tabBag').classList.toggle('active', shopTab === 'bag');
-
-      const frag = document.createDocumentFragment();
-      if (shopTab === 'shop') {
-        for (const [id, g] of Object.entries(SHOP_GIFTS)) {
-          const row = document.createElement('div'); row.className = 'shop-item';
-          row.innerHTML = `<div class="shop-item-meta"><div class="shop-item-title">${g.icon} ${g.name}</div><div class="shop-item-sub">${g.desc} • Owned: ${giftBag[id] || 0}</div></div>`;
-          const btn = document.createElement('button'); btn.className = 'shop-buy'; btn.textContent = `Buy ${g.price}g`;
-          btn.disabled = farmGold < g.price;
-          btn.onclick = () => {
-            if (farmGold < g.price) return;
-            farmGold -= g.price;
-            giftBag[id] = (giftBag[id] || 0) + 1;
-            window.syncFarmGold?.(farmGold);
-            if (!roomActive) saveFarmLocal();
-            showToast(`Bought ${g.name}!`, 1200);
-            renderShopModal();
-          };
-          row.appendChild(btn); frag.appendChild(row);
-        }
-      } else {
-        const owned = Object.entries(giftBag).filter(([, cnt]) => cnt > 0);
-        const peers = Object.keys(remoteFarmPlayers);
-        if (!owned.length) {
-          const empty = document.createElement('div'); empty.className = 'badge'; empty.textContent = 'Your gift bag is empty. Grow crops & buy gifts in the Shop!';
-          frag.appendChild(empty);
-        }
-        for (const [id, cnt] of owned) {
-          const g = SHOP_GIFTS[id]; if (!g) continue;
-          const row = document.createElement('div'); row.className = 'shop-item';
-          row.innerHTML = `<div class="shop-item-meta"><div class="shop-item-title">${g.icon} ${g.name} ×${cnt}</div><div class="shop-item-sub">${id === 'dress' ? (wearingDress ? 'Currently wearing' : 'Tap Wear or Gift') : 'Ready to send'}</div></div>`;
-          const actions = document.createElement('div'); actions.style.display = 'flex'; actions.style.gap = '6px';
-          if (id === 'dress') {
-            const wearBtn = document.createElement('button'); wearBtn.className = 'shop-buy alt';
-            wearBtn.textContent = wearingDress ? 'Take Off' : 'Wear';
-            wearBtn.onclick = () => { wearingDress = !wearingDress; if (!roomActive) saveFarmLocal(); window.syncFarmPlayer?.(farmPlayer, farmTool); renderShopModal(); };
-            actions.appendChild(wearBtn);
-          }
-          const sendBtn = document.createElement('button'); sendBtn.className = 'shop-buy';
-          sendBtn.textContent = peers.length ? 'Gift' : 'No Friend';
-          sendBtn.disabled = !peers.length || !roomActive;
-          sendBtn.onclick = () => {
-            const targetId = peers[0]; if (!targetId) return;
-            giftBag[id] = Math.max(0, (giftBag[id] || 0) - 1);
-            if (!roomActive) saveFarmLocal();
-            window.sendGiftToPlayer?.(targetId, id);
-            addFarmFloatText(farmPlayer.x, farmPlayer.y - 20, `${g.icon} Sent!`, '#f472b6');
-            showToast(`Sent ${g.name}!`, 1400);
-            renderShopModal();
-          };
-          actions.appendChild(sendBtn); row.appendChild(actions); frag.appendChild(row);
-        }
-
-        if (receivedGifts.length) {
-          const hdr = document.createElement('div'); hdr.className = 'badge'; hdr.style.textAlign = 'left'; hdr.style.marginTop = '6px'; hdr.textContent = 'Received Gifts';
-          frag.appendChild(hdr);
-          for (const rg of receivedGifts.slice(-6).reverse()) {
-            const g = SHOP_GIFTS[rg.giftId]; if (!g) continue;
-            const row = document.createElement('div'); row.className = 'shop-item';
-            row.innerHTML = `<div class="shop-item-meta"><div class="shop-item-title">${g.icon} ${g.name}</div><div class="shop-item-sub">From room partner</div></div>`;
-            frag.appendChild(row);
-          }
-        }
-      }
-      shopList.replaceChildren(frag);
-    }
-
-    document.getElementById('btnOpenShop').onclick = () => { shopTab = 'shop'; renderShopModal(); shopOverlay.classList.add('open'); };
-    document.getElementById('btnOpenGifts').onclick = () => { shopTab = 'bag'; renderShopModal(); shopOverlay.classList.add('open'); };
-    document.getElementById('tabShop').onclick = () => { shopTab = 'shop'; renderShopModal(); };
-    document.getElementById('tabBag').onclick = () => { shopTab = 'bag'; renderShopModal(); };
-    document.getElementById('btnCloseShop').onclick = () => shopOverlay.classList.remove('open');
-    shopOverlay.addEventListener('click', e => { if (e.target === shopOverlay) shopOverlay.classList.remove('open'); });
-
-    window.onIncomingGift = (giftId) => {
-      receivedGifts.push({ giftId, at: Date.now() });
-      updateGiftBadge();
-      const g = SHOP_GIFTS[giftId];
-      if (g) {
-        addFarmFloatText(farmPlayer.x, farmPlayer.y - 24, `${g.icon} Gift!`, '#f472b6');
-        showToast(`You received ${g.icon} ${g.name}!`, 2200);
-      }
-      if (shopOverlay.classList.contains('open') && shopTab === 'bag') renderShopModal();
-    };
-
-    // ==================== CO-OP VILLAGE ====================
-    function addFarmFloatText(x, y, text, color = '#facc15') { farmFloatTexts.push({ x, y, text, color, born: performance.now() }); }
-    function isSolidVillageTile(tx, ty) {
-      if (tx < 0 || ty < 0 || tx >= FARM_GRID || ty >= FARM_GRID) return true;
-      for (const h of VILLAGE_HOUSES) if (tx >= h.tx && tx < h.tx + h.w && ty >= h.ty && ty < h.ty + h.h) return true;
-      if (tx >= POND_RECT.tx && tx < POND_RECT.tx + POND_RECT.w && ty >= POND_RECT.ty && ty < POND_RECT.ty + POND_RECT.h) return true;
-      if (tx === MARKET_STALL.tx && ty === MARKET_STALL.ty) return true;
-      return false;
-    }
-    function isPathTile(tx, ty) { return (ty === 6 || ty === 20) ? (tx >= 3 && tx <= 20) : ((tx === 11 || tx === 12) && ty >= 4 && ty <= 20); }
-    function isFarmPlotTile(tx, ty) { return tx >= PLOT_MIN_X && tx <= PLOT_MAX_X && ty >= PLOT_MIN_Y && ty <= PLOT_MAX_Y; }
-
-    function startFarm() {
-      if (slitherActive) stopSlither();
-      if (farmActive) return;
-      farmActive = true; document.body.classList.add('farm-active'); insertSubmenu.classList.remove('open'); closeEmojiWheel();
-      if (editingId) commitTextEdit();
-      if (!roomActive) loadFarmLocal();
-      farmPlayer.paletteIdx = Math.floor(Math.random() * OUTFIT_PALETTES.length);
-      farmLastTime = performance.now(); farmLastSync = 0; farmGoldEl.textContent = String(farmGold); updateGiftBadge();
-      window.syncFarmPlayer?.(farmPlayer, farmTool); farmLoop(performance.now());
-      showToast('Grow crops to afford gifts in 🛍️ Shop!', 2000);
-    }
-
-    function stopFarm() {
-      if (!farmActive) return;
-      farmActive = false; farmJoystick.active = false; farmJoystick.pointerId = null; farmJoystick.dx = farmJoystick.dy = 0;
-      document.body.classList.remove('farm-active'); shopOverlay.classList.remove('open');
-      if (farmRAF) { cancelAnimationFrame(farmRAF); farmRAF = null; }
-      window.removeFarmPlayer?.(); render();
-    }
-
-    function getTargetFarmTile() {
-      const tx = Math.floor((farmPlayer.x + Math.cos(farmPlayer.angle) * 30) / FARM_TILE);
-      const ty = Math.floor((farmPlayer.y + Math.sin(farmPlayer.angle) * 30) / FARM_TILE);
-      if (tx < 0 || ty < 0 || tx >= FARM_GRID || ty >= FARM_GRID) return null;
-      return { tx, ty, key: `${tx}_${ty}` };
-    }
-
-    function useFarmTool() {
-      if (!farmActive) return;
-      const target = getTargetFarmTile(); if (!target) return;
-      const { tx, ty, key } = target, cx = tx * FARM_TILE + FARM_TILE / 2, cy = ty * FARM_TILE + FARM_TILE / 2;
-
-      if (Math.hypot(farmPlayer.x - (MARKET_STALL.tx + 0.5) * FARM_TILE, farmPlayer.y - (MARKET_STALL.ty + 0.5) * FARM_TILE) < 76) {
-        const nowP = performance.now();
-        if (nowP - lastMarketTipAt > 20000) {
-          lastMarketTipAt = nowP; farmGold += 1; farmGoldEl.textContent = String(farmGold);
-          addFarmFloatText((MARKET_STALL.tx + 0.5) * FARM_TILE, MARKET_STALL.ty * FARM_TILE, '+1g Tip', '#4ade80');
-          window.syncFarmGold?.(farmGold); if (!roomActive) saveFarmLocal();
-        } else {
-          shopTab = 'shop'; renderShopModal(); shopOverlay.classList.add('open');
-        }
-        return;
-      }
-
-      if (!isFarmPlotTile(tx, ty) && farmTool !== 'lantern') { showToast('Head to the farm plots to till/plant', 1100); return; }
-
-      const tile = { ...(farmTiles[key] || {}) }, now = Date.now();
-      if (farmTool === 'hoe') {
-        if (tile.lantern) { showToast('Lamp placed here', 1000); return; }
-        if (!tile.tilled) { tile.tilled = true; farmTiles[key] = tile; window.syncFarmTile?.(key, tile); if (!roomActive) saveFarmLocal(); }
-      } else if (farmTool === 'turnip' || farmTool === 'strawberry' || farmTool === 'sunflower') {
-        const def = CROPS[farmTool];
-        if (!tile.tilled) { showToast('Till soil with Hoe first', 1100); return; }
-        if (tile.crop) { showToast('Already planted', 900); return; }
-        if (farmGold < def.cost) { showToast(`Need ${def.cost}g`, 1000); return; }
-        farmGold -= def.cost; farmGoldEl.textContent = String(farmGold); tile.crop = farmTool; tile.plantedAt = now; farmTiles[key] = tile;
-        addFarmFloatText(cx, cy - 10, `-${def.cost}g`, '#f87171'); window.syncFarmGold?.(farmGold); window.syncFarmTile?.(key, tile); if (!roomActive) saveFarmLocal();
-      } else if (farmTool === 'water') {
-        if (!tile.tilled) { showToast('Nothing tilled here', 900); return; }
-        tile.watered = true; if (tile.crop && !tile.plantedAt) tile.plantedAt = now; farmTiles[key] = tile;
-        addFarmFloatText(cx, cy - 10, '💧', '#38bdf8'); window.syncFarmTile?.(key, tile); if (!roomActive) saveFarmLocal();
-      } else if (farmTool === 'harvest') {
-        if (!tile.crop || !tile.watered) { showToast(tile.crop ? 'Water crop to grow!' : 'Nothing to harvest', 1100); return; }
-        const def = CROPS[tile.crop], age = now - (tile.plantedAt || now);
-        if (!def || age < def.growMs) { showToast(`Growing... ${Math.max(1, Math.ceil((def.growMs - age) / 1000))}s left`, 950); return; }
-        farmGold += def.sell; farmGoldEl.textContent = String(farmGold);
-        addFarmFloatText(cx, cy - 12, `+${def.sell}g`, '#4ade80');
-        tile.crop = null; tile.plantedAt = null; tile.watered = false; farmTiles[key] = tile;
-        window.syncFarmGold?.(farmGold); window.syncFarmTile?.(key, tile); if (!roomActive) saveFarmLocal();
-      } else if (farmTool === 'lantern') {
-        if (tile.lantern) { tile.lantern = false; farmTiles[key] = tile; window.syncFarmTile?.(key, tile); if (!roomActive) saveFarmLocal(); return; }
-        if (farmGold < 18) { showToast('Need 18g for Lamp', 1000); return; }
-        farmGold -= 18; farmGoldEl.textContent = String(farmGold); tile.lantern = true; tile.crop = null; farmTiles[key] = tile;
-        addFarmFloatText(cx, cy - 10, '-18g', '#facc15'); window.syncFarmGold?.(farmGold); window.syncFarmTile?.(key, tile); if (!roomActive) saveFarmLocal();
-      }
-    }
-
-    document.querySelectorAll('.farm-tool').forEach(btn => {
-      btn.onclick = () => { farmTool = btn.dataset.ftool; document.querySelectorAll('.farm-tool').forEach(b => b.classList.toggle('active', b.dataset.ftool === farmTool)); farmActionBtn.textContent = FARM_TOOL_ICONS[farmTool] || '⛏️'; };
-    });
-    farmActionBtn.onclick = useFarmTool;
-    window.addEventListener('keydown', e => { if (farmActive && e.code === 'Space') { e.preventDefault(); useFarmTool(); } });
-
-    function stepFarm(dt) {
-      for (const rp of Object.values(remoteFarmPlayers)) {
-        if (!rp) continue;
-        const a = Math.min(1, dt * 14), dx = (rp.tx ?? rp.x) - rp.x, dy = (rp.ty ?? rp.y) - rp.y;
-        rp.x += dx * a; rp.y += dy * a; rp.moving = Math.hypot(dx, dy) > 1.5;
-        if (rp.moving) rp.walkPhase = (rp.walkPhase || 0) + dt * 11;
-      }
-      if (farmJoystick.active && (farmJoystick.dx !== 0 || farmJoystick.dy !== 0)) {
-        const mag = Math.min(1, Math.hypot(farmJoystick.dx, farmJoystick.dy) / farmJoystick.radius);
-        const ang = Math.atan2(farmJoystick.dy, farmJoystick.dx);
-        farmPlayer.angle = ang; farmPlayer.moving = mag > 0.12;
-        if (farmPlayer.moving) farmPlayer.walkPhase += dt * 11 * mag;
-        const speed = 165 * mag;
-        const nx = Math.max(18, Math.min(FARM_SIZE - 18, farmPlayer.x + Math.cos(ang) * speed * dt));
-        const ny = Math.max(18, Math.min(FARM_SIZE - 18, farmPlayer.y + Math.sin(ang) * speed * dt));
-        if (!isSolidVillageTile(Math.floor(nx / FARM_TILE), Math.floor(farmPlayer.y / FARM_TILE))) farmPlayer.x = nx;
-        if (!isSolidVillageTile(Math.floor(farmPlayer.x / FARM_TILE), Math.floor(ny / FARM_TILE))) farmPlayer.y = ny;
-      } else farmPlayer.moving = false;
-
-      const ptx = Math.floor(farmPlayer.x / FARM_TILE), pty = Math.floor(farmPlayer.y / FARM_TILE);
-      farmZoneEl.textContent = Math.hypot(ptx - POND_RECT.tx - 1, pty - POND_RECT.ty - 1) <= 2 ? '🌊 Pond' : (isFarmPlotTile(ptx, pty) ? '🌾 Farm' : '🏘️ Village');
-      const now = performance.now(); farmFloatTexts = farmFloatTexts.filter(ft => now - ft.born < 1100);
-    }
-
-    function drawFarmerCharacter(c, p, activeTool, wearing, isMe) {
-      const pal = wearing ? DRESS_PALETTE : OUTFIT_PALETTES[(p.paletteIdx || 0) % OUTFIT_PALETTES.length];
-      const swing = p.moving ? Math.sin(p.walkPhase || 0) * 5.5 : 0;
-      c.save(); c.translate(p.x, p.y);
-      c.fillStyle = 'rgba(0,0,0,0.25)'; c.beginPath(); c.ellipse(0, 12, 13, 6, 0, 0, Math.PI * 2); c.fill();
-      c.rotate((p.angle || 0) + Math.PI / 2);
-
-      c.fillStyle = '#3f2314';
-      c.beginPath(); c.ellipse(-5.5, 6 + swing * 0.55, 4, 5.5, 0, 0, Math.PI * 2); c.ellipse(5.5, 6 - swing * 0.55, 4, 5.5, 0, 0, Math.PI * 2); c.fill();
-
-      c.fillStyle = pal.shirt; c.beginPath(); c.roundRect(-12, -5, 24, 13, 6); c.fill();
-      c.fillStyle = pal.overalls; c.beginPath(); c.roundRect(-8.5, -2, 17, 10, 4); c.fill();
-      if (wearing) { c.fillStyle = '#f472b6'; c.beginPath(); c.ellipse(0, 6, 13, 6, 0, 0, Math.PI * 2); c.fill(); }
-
-      c.fillStyle = '#f1c29b';
-      c.beginPath(); c.arc(-13, -1 - swing * 0.65, 4.2, 0, Math.PI * 2); c.arc(13, -1 + swing * 0.65, 4.2, 0, Math.PI * 2); c.fill();
-
-      c.save(); c.translate(14, -9 + swing * 0.4); c.font = '15px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
-      c.fillText(FARM_TOOL_ICONS[activeTool] || '⛏️', 0, 0); c.restore();
-
-      c.fillStyle = '#f1c29b'; c.beginPath(); c.arc(0, -5, 8.2, 0, Math.PI * 2); c.fill();
-      c.fillStyle = pal.hair; c.beginPath(); c.arc(0, -3.5, 7.6, 0, Math.PI); c.fill();
-
-      c.fillStyle = pal.hat; c.strokeStyle = wearing ? '#9d174d' : '#92400e'; c.lineWidth = 1.4;
-      c.beginPath(); c.ellipse(0, -6.5, 13.5, 10.5, 0, 0, Math.PI * 2); c.fill(); c.stroke();
-      c.fillStyle = wearing ? '#f472b6' : '#ca8a04'; c.beginPath(); c.arc(0, -7, 6.8, 0, Math.PI * 2); c.fill();
-      c.strokeStyle = isMe ? '#ffffff' : 'rgba(255,255,255,0.65)'; c.lineWidth = 1.6;
-      c.beginPath(); c.arc(0, -6.5, 7.4, 0, Math.PI * 2); c.stroke();
-      c.restore();
-    }
-
-    function renderFarm() {
-      const dpr = window.devicePixelRatio || 1, vw = window.innerWidth, vh = window.innerHeight;
-      const nowMs = Date.now(), cycle = (nowMs % 120000) / 120000, nightAmt = Math.max(0, Math.sin((cycle - 0.5) * Math.PI * 2));
-      farmPhaseEl.textContent = nightAmt > 0.45 ? '🌙' : (cycle > 0.4 && cycle < 0.6 ? '🌅' : '☀️');
-
-      ctx.save(); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = '#243e23'; ctx.fillRect(0, 0, vw, vh);
-      ctx.translate(vw / 2 - farmPlayer.x, vh / 2 - farmPlayer.y);
-
-      for (let ty = 0; ty < FARM_GRID; ty++) {
-        for (let tx = 0; tx < FARM_GRID; tx++) {
-          const x = tx * FARM_TILE, y = ty * FARM_TILE;
-          ctx.fillStyle = isPathTile(tx, ty) ? ((tx + ty) % 2 === 0 ? '#c9a473' : '#be9765') : (isFarmPlotTile(tx, ty) ? ((tx + ty) % 2 === 0 ? '#5c9c49' : '#538e42') : ((tx + ty) % 2 === 0 ? '#48813a' : '#407534'));
-          ctx.fillRect(x, y, FARM_TILE, FARM_TILE);
-          const tile = farmTiles[`${tx}_${ty}`]; if (!tile) continue;
-          if (tile.tilled) { ctx.fillStyle = tile.watered ? '#5c3a21' : '#9c6b3b'; ctx.fillRect(x + 3, y + 3, FARM_TILE - 6, FARM_TILE - 6); }
-          if (tile.lantern) { ctx.font = '24px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('🏮', x + FARM_TILE / 2, y + FARM_TILE / 2 + 1); }
-          else if (tile.crop) {
-            const def = CROPS[tile.crop], progress = tile.watered ? Math.min(1, (nowMs - (tile.plantedAt || nowMs)) / def.growMs) : 0;
-            ctx.font = progress >= 1 ? '26px sans-serif' : (progress > 0.45 ? '19px sans-serif' : '14px sans-serif');
-            ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(progress >= 1 ? def.icon : (progress > 0.45 ? '🌿' : '🌱'), x + FARM_TILE / 2, y + FARM_TILE / 2 + 1);
-            if (progress < 1) { ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(x + 8, y + FARM_TILE - 9, FARM_TILE - 16, 4); ctx.fillStyle = tile.watered ? '#38bdf8' : '#f59e0b'; ctx.fillRect(x + 8, y + FARM_TILE - 9, (FARM_TILE - 16) * progress, 4); }
-          }
-        }
-      }
-
-      const px = POND_RECT.tx * FARM_TILE, py = POND_RECT.ty * FARM_TILE, pw = POND_RECT.w * FARM_TILE, ph = POND_RECT.h * FARM_TILE;
-      ctx.fillStyle = '#0284c7'; ctx.beginPath(); ctx.roundRect(px + 4, py + 4, pw - 8, ph - 8, 26); ctx.fill();
-      ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(px + pw / 2, py + ph / 2, 14 + ((nowMs % 2000) / 2000) * 28, 0, Math.PI * 2); ctx.stroke();
-
-      for (const h of VILLAGE_HOUSES) {
-        const hx = h.tx * FARM_TILE, hy = h.ty * FARM_TILE, hw = h.w * FARM_TILE, hh = h.h * FARM_TILE;
-        ctx.fillStyle = 'rgba(0,0,0,0.22)'; ctx.fillRect(hx + 6, hy + 10, hw, hh);
-        ctx.fillStyle = '#f8fafc'; ctx.fillRect(hx + 6, hy + 20, hw - 12, hh - 24);
-        ctx.fillStyle = h.roof; ctx.beginPath(); ctx.roundRect(hx + 2, hy + 4, hw - 4, hh * 0.55, 10); ctx.fill();
-        ctx.fillStyle = nightAmt > 0.35 ? '#fde047' : '#38bdf8'; ctx.fillRect(hx + 24, hy + hh - 20, 16, 12); ctx.fillRect(hx + hw - 40, hy + hh - 20, 16, 12);
-        ctx.font = '22px sans-serif'; ctx.textAlign = 'center'; ctx.fillText(h.label, hx + hw / 2, hy + 24);
-      }
-
-      const mx = MARKET_STALL.tx * FARM_TILE, my = MARKET_STALL.ty * FARM_TILE;
-      ctx.fillStyle = '#92400e'; ctx.fillRect(mx + 4, my + 8, FARM_TILE - 8, FARM_TILE - 12);
-      ctx.font = '24px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('🏪', mx + FARM_TILE / 2, my + FARM_TILE / 2 + 2);
-
-      ctx.font = '30px sans-serif'; for (const [ttx, tty] of VILLAGE_TREES) ctx.fillText('🌳', ttx * FARM_TILE + FARM_TILE / 2, tty * FARM_TILE + FARM_TILE / 2);
-
-      const tgt = getTargetFarmTile();
-      if (tgt && isFarmPlotTile(tgt.tx, tgt.ty)) { ctx.strokeStyle = '#facc15'; ctx.lineWidth = 3; ctx.strokeRect(tgt.tx * FARM_TILE + 2, tgt.ty * FARM_TILE + 2, FARM_TILE - 4, FARM_TILE - 4); }
-
-      const chars = [
-        ...Object.values(remoteFarmPlayers).map(rp => ({ p: rp, tool: rp.tool || 'hoe', wearing: !!rp.wearingDress, isMe: false })),
-        { p: farmPlayer, tool: farmTool, wearing: wearingDress, isMe: true }
-      ].sort((a, b) => a.p.y - b.p.y);
-      for (const ch of chars) drawFarmerCharacter(ctx, ch.p, ch.tool, ch.wearing, ch.isMe);
-
-      if (nightAmt > 0.05) {
-        ctx.fillStyle = `rgba(12, 18, 42, ${nightAmt * 0.44})`; ctx.fillRect(-120, -120, FARM_SIZE + 240, FARM_SIZE + 240);
-        const glows = VILLAGE_HOUSES.map(h => ({ x: (h.tx + h.w / 2) * FARM_TILE, y: (h.ty + h.h / 2) * FARM_TILE, r: 120 }));
-        for (const [k, tile] of Object.entries(farmTiles)) { if (tile.lantern) { const [tx, ty] = k.split('_').map(Number); glows.push({ x: (tx + 0.5) * FARM_TILE, y: (ty + 0.5) * FARM_TILE, r: 100 }); } }
-        for (const g of glows) { const grad = ctx.createRadialGradient(g.x, g.y, 4, g.x, g.y, g.r); grad.addColorStop(0, `rgba(255, 208, 102, ${nightAmt * 0.55})`); grad.addColorStop(1, 'rgba(255, 208, 102, 0)'); ctx.fillStyle = grad; ctx.beginPath(); ctx.arc(g.x, g.y, g.r, 0, Math.PI * 2); ctx.fill(); }
-      }
-
-      const pNow = performance.now(); ctx.font = '700 14px -apple-system, sans-serif'; ctx.textAlign = 'center';
-      for (const ft of farmFloatTexts) { const t = (pNow - ft.born) / 1100; ctx.globalAlpha = Math.max(0, 1 - t); ctx.fillStyle = ft.color; ctx.fillText(ft.text, ft.x, ft.y - t * 28); }
-      ctx.globalAlpha = 1; ctx.restore();
-
-      if (farmJoystick.active) {
-        ctx.save(); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.arc(farmJoystick.originX, farmJoystick.originY, farmJoystick.radius, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = 'rgba(22, 163, 74, 0.85)'; ctx.beginPath(); ctx.arc(farmJoystick.knobX, farmJoystick.knobY, 20, 0, Math.PI * 2); ctx.fill(); ctx.restore();
-      }
-    }
-
-    function farmLoop(now) {
-      if (!farmActive) return;
-      const dt = Math.min(0.05, Math.max(0.001, (now - farmLastTime) / 1000)); farmLastTime = now;
-      stepFarm(dt); renderFarm();
-      if (now - farmLastSync > 90) { farmLastSync = now; window.syncFarmPlayer?.(farmPlayer, farmTool); }
-      farmRAF = requestAnimationFrame(farmLoop);
-    }
-
-    // ==================== SLITHER ====================
     function desiredSegmentCount(score) { return Math.min(120, 14 + Math.floor((score || 0) * 0.8)); }
-    function resampleSpine(points, spacing, count) {
-      if (!points || !points.length) return []; if (points.length === 1 || count <= 1) return [{ x: points[0].x, y: points[0].y }];
-      const out = [{ x: points[0].x, y: points[0].y }]; let segIdx = 0, segStart = points[0], carry = 0;
-      while (out.length < count && segIdx < points.length - 1) {
-        const segEnd = points[segIdx + 1], dx = segEnd.x - segStart.x, dy = segEnd.y - segStart.y, segLen = Math.hypot(dx, dy);
-        if (segLen < 0.0001) { segIdx++; segStart = segEnd; continue; }
+
+    function resampleFromTrail(trail, spacing, count) {
+      if (!trail || trail.length === 0) return [];
+      const out = [{ x: trail[0].x, y: trail[0].y }];
+      let idx = 0, start = trail[0], carry = 0;
+      while (out.length < count && idx < trail.length - 1) {
+        const end = trail[idx + 1];
+        const dx = end.x - start.x, dy = end.y - start.y;
+        const segLen = Math.hypot(dx, dy);
+        if (segLen < 0.0001) { idx++; start = end; continue; }
         const need = spacing - carry;
-        if (segLen >= need) { const t = need / segLen, nx = segStart.x + dx * t, ny = segStart.y + dy * t; out.push({ x: nx, y: ny }); segStart = { x: nx, y: ny }; carry = 0; }
-        else { carry += segLen; segIdx++; segStart = segEnd; }
+        if (segLen >= need) {
+          const t = need / segLen;
+          const nx = start.x + dx * t, ny = start.y + dy * t;
+          out.push({ x: nx, y: ny });
+          start = { x: nx, y: ny };
+          carry = 0;
+        } else {
+          carry += segLen;
+          idx++;
+          start = end;
+        }
       }
-      while (out.length < count) { const last = out[out.length - 1]; out.push({ x: last.x, y: last.y }); }
+      while (out.length < count) {
+        const last = out[out.length - 1];
+        out.push({ x: last.x, y: last.y });
+      }
       return out;
     }
+
+    function appendSubsteppedTrail(trail, prevHead, nextHead, maxPoints) {
+      const dist = Math.hypot(nextHead.x - prevHead.x, nextHead.y - prevHead.y);
+      const steps = Math.max(1, Math.ceil(dist / 5));
+      for (let k = 1; k <= steps; k++) {
+        const t = k / steps;
+        trail.unshift({ x: prevHead.x + (nextHead.x - prevHead.x) * t, y: prevHead.y + (nextHead.y - prevHead.y) * t });
+      }
+      if (trail.length > maxPoints) trail.length = maxPoints;
+    }
+
     function spawnSnake() {
       const margin = 200, sx = Math.round(margin + Math.random() * (ARENA_SIZE - margin * 2)), sy = Math.round(margin + Math.random() * (ARENA_SIZE - margin * 2));
-      const angle = Math.random() * Math.PI * 2; steerAngle = angle; const color = SLITHER_COLORS[Math.floor(Math.random() * SLITHER_COLORS.length)], segs = [];
-      for (let i = 0; i < 14; i++) segs.push({ x: sx - Math.cos(angle) * i * SEG_SPACING, y: sy - Math.sin(angle) * i * SEG_SPACING });
-      buffs = { boostUntil: 0, shield: false, magnetUntil: 0 }; mySnake = { id: CLIENT_ID, color, angle, speed: 180, score: 0, targetLen: 14, shield: false, segs };
+      const angle = Math.random() * Math.PI * 2; steerAngle = angle;
+      const color = SLITHER_COLORS[Math.floor(Math.random() * SLITHER_COLORS.length)];
+      const trail = [];
+      for (let i = 0; i < 32; i++) trail.push({ x: sx - Math.cos(angle) * i * 4, y: sy - Math.sin(angle) * i * 4 });
+      buffs = { boostUntil: 0, shield: false, magnetUntil: 0 };
+      const score = 0, targetLen = desiredSegmentCount(score);
+      mySnake = { id: CLIENT_ID, color, angle, speed: 180, boosting: false, score, targetLen, shield: false, trail, segs: resampleFromTrail(trail, SEG_SPACING, targetLen) };
       slitherScoreEl.textContent = '0'; slitherBuffsEl.textContent = '';
     }
+
     function ensureLocalPellets() {
       const pKeys = Object.keys(pellets);
       if (pKeys.length < PELLET_TARGET) for (let i = 0; i < Math.min(4, PELLET_TARGET - pKeys.length); i++) { const pid = uid('f'), p = { id: pid, x: Math.round(60 + Math.random() * (ARENA_SIZE - 120)), y: Math.round(60 + Math.random() * (ARENA_SIZE - 120)), color: SLITHER_COLORS[Math.floor(Math.random() * SLITHER_COLORS.length)], r: 5 + Math.floor(Math.random() * 4) }; pellets[pid] = p; window.syncSlitherPellet?.(p); }
       if (Object.keys(powerups).length < POWERUP_TARGET) { const uidKey = uid('u'), pu = { id: uidKey, type: POWERUP_TYPES[Math.floor(Math.random() * POWERUP_TYPES.length)], x: Math.round(120 + Math.random() * (ARENA_SIZE - 240)), y: Math.round(120 + Math.random() * (ARENA_SIZE - 240)) }; powerups[uidKey] = pu; window.syncSlitherPowerup?.(pu); }
     }
+
     function startSlither() {
       if (farmActive) stopFarm(); if (slitherActive) return; slitherActive = true; document.body.classList.add('slither-active'); insertSubmenu.classList.remove('open'); closeEmojiWheel();
       if (editingId) commitTextEdit(); spawnSnake(); ensureLocalPellets(); slitherLastTime = performance.now(); slitherLastSync = 0; window.syncSlitherPlayer?.(mySnake); slitherLoop(performance.now()); showToast('Drag anywhere for joystick!', 1600);
@@ -785,21 +428,64 @@
     function stopSlither() { if (!slitherActive) return; slitherActive = false; joystick.active = false; joystick.pointerId = null; document.body.classList.remove('slither-active'); if (slitherRAF) { cancelAnimationFrame(slitherRAF); slitherRAF = null; } mySnake = null; window.removeSlitherPlayer?.(); render(); }
     function burstSnakeIntoPellets(snake) { if (!snake?.segs) return; const step = Math.max(2, Math.floor(snake.segs.length / 8)); for (let i = 0; i < snake.segs.length; i += step) { const seg = snake.segs[i], pid = uid('f'), p = { id: pid, x: Math.round(seg.x), y: Math.round(seg.y), color: snake.color, r: 7 }; pellets[pid] = p; window.syncSlitherPellet?.(p); } }
     function updateBuffHUD(now) { const tags = []; if (buffs.boostUntil > now) tags.push(`⚡${Math.ceil((buffs.boostUntil - now) / 1000)}s`); if (buffs.shield) tags.push('🛡️'); if (buffs.magnetUntil > now) tags.push(`🧲${Math.ceil((buffs.magnetUntil - now) / 1000)}s`); slitherBuffsEl.textContent = tags.join(' '); }
+
     function stepSlither(dt, now) {
-      for (const rs of Object.values(remoteSnakes)) { if (!rs?.targetSegs?.length) continue; const targetLen = desiredSegmentCount(rs.score), desiredSpine = resampleSpine(rs.targetSegs, SEG_SPACING, targetLen); if (!Array.isArray(rs.segs) || rs.segs.length !== desiredSpine.length) rs.segs = desiredSpine; else { const alpha = Math.min(1, dt * 16); for (let i = 0; i < rs.segs.length; i++) { rs.segs[i].x += (desiredSpine[i].x - rs.segs[i].x) * alpha; rs.segs[i].y += (desiredSpine[i].y - rs.segs[i].y) * alpha; } rs.segs = resampleSpine(rs.segs, SEG_SPACING, targetLen); } }
-      if (!mySnake) return; updateBuffHUD(now); let diff = steerAngle - mySnake.angle; while (diff > Math.PI) diff -= Math.PI * 2; while (diff < -Math.PI) diff += Math.PI * 2; mySnake.angle += Math.sign(diff) * Math.min(Math.abs(diff), 6.2 * dt);
-      const speed = buffs.boostUntil > now ? 290 : 180, head = mySnake.segs[0], nx = head.x + Math.cos(mySnake.angle) * speed * dt, ny = head.y + Math.sin(mySnake.angle) * speed * dt;
-      const handleCrash = reason => { if (buffs.shield) { buffs.shield = false; mySnake.shield = false; mySnake.angle = Math.atan2(ARENA_SIZE / 2 - head.y, ARENA_SIZE / 2 - head.x); showToast('Shield absorbed crash!', 1300); return false; } burstSnakeIntoPellets(mySnake); showToast(`${reason}! Respawning...`, 1200); spawnSnake(); return true; };
+      // Dead-reckon + blend remote snakes for low-lag multiplayer
+      for (const rs of Object.values(remoteSnakes)) {
+        if (!rs?.trail?.length) continue;
+        let diff = (rs.targetAngle ?? rs.angle) - rs.angle;
+        while (diff > Math.PI) diff -= Math.PI * 2; while (diff < -Math.PI) diff += Math.PI * 2;
+        rs.angle += diff * Math.min(1, dt * 12);
+
+        const speed = rs.boosting ? 290 : 180;
+        const prevHead = rs.trail[0];
+        let nx = prevHead.x + Math.cos(rs.angle) * speed * dt;
+        let ny = prevHead.y + Math.sin(rs.angle) * speed * dt;
+
+        // Softly pull toward last synced target head to prevent drift
+        if (Number.isFinite(rs.tx) && Number.isFinite(rs.ty)) {
+          const blend = Math.min(0.35, dt * 6);
+          nx += (rs.tx - nx) * blend;
+          ny += (rs.ty - ny) * blend;
+        }
+
+        const targetLen = desiredSegmentCount(rs.score);
+        appendSubsteppedTrail(rs.trail, prevHead, { x: nx, y: ny }, targetLen * 4 + 24);
+        rs.targetLen = targetLen;
+        rs.segs = resampleFromTrail(rs.trail, SEG_SPACING, targetLen);
+      }
+
+      if (!mySnake) return;
+      updateBuffHUD(now);
+      let diff = steerAngle - mySnake.angle; while (diff > Math.PI) diff -= Math.PI * 2; while (diff < -Math.PI) diff += Math.PI * 2;
+      mySnake.angle += Math.sign(diff) * Math.min(Math.abs(diff), 6.2 * dt);
+
+      const boosting = buffs.boostUntil > now;
+      mySnake.boosting = boosting;
+      const speed = boosting ? 290 : 180;
+      mySnake.speed = speed;
+      const head = mySnake.trail[0];
+      const nx = head.x + Math.cos(mySnake.angle) * speed * dt;
+      const ny = head.y + Math.sin(mySnake.angle) * speed * dt;
+
+      const handleCrash = reason => {
+        if (buffs.shield) { buffs.shield = false; mySnake.shield = false; mySnake.angle = Math.atan2(ARENA_SIZE / 2 - head.y, ARENA_SIZE / 2 - head.x); showToast('Shield absorbed crash!', 1300); return false; }
+        burstSnakeIntoPellets(mySnake); showToast(`${reason}! Respawning...`, 1200); spawnSnake(); return true;
+      };
       if (nx < 16 || ny < 16 || nx > ARENA_SIZE - 16 || ny > ARENA_SIZE - 16) if (handleCrash('Hit the wall')) return;
       for (const rs of Object.values(remoteSnakes)) { if (!rs?.segs) continue; for (let i = 1; i < rs.segs.length; i++) if (Math.hypot(nx - rs.segs[i].x, ny - rs.segs[i].y) < 14) { if (handleCrash('Crashed')) return; break; } }
-      const dist = Math.hypot(nx - head.x, ny - head.y), steps = Math.max(1, Math.ceil(dist / (SEG_SPACING * 0.6))), spine = [{ x: nx, y: ny }];
-      for (let k = 1; k < steps; k++) { const t = 1 - k / steps; spine.push({ x: head.x + (nx - head.x) * t, y: head.y + (ny - head.y) * t }); }
-      for (const s of mySnake.segs) spine.push(s); mySnake.targetLen = desiredSegmentCount(mySnake.score); mySnake.segs = resampleSpine(spine, SEG_SPACING, mySnake.targetLen);
+
+      const targetLen = desiredSegmentCount(mySnake.score);
+      appendSubsteppedTrail(mySnake.trail, head, { x: nx, y: ny }, targetLen * 4 + 24);
+      mySnake.targetLen = targetLen;
+      mySnake.segs = resampleFromTrail(mySnake.trail, SEG_SPACING, targetLen);
+
       for (const [uidKey, pu] of Object.entries(powerups)) if (Math.hypot(nx - pu.x, ny - pu.y) < 24) { delete powerups[uidKey]; window.removeSlitherPowerup?.(uidKey); if (pu.type === 'boost') { buffs.boostUntil = now + 5000; showToast('⚡ Speed Boost!', 1200); } else if (pu.type === 'shield') { buffs.shield = true; mySnake.shield = true; showToast('🛡️ Shield Active!', 1200); } else if (pu.type === 'magnet') { buffs.magnetUntil = now + 6000; showToast('🧲 Pellet Magnet!', 1200); } }
       const magnetActive = buffs.magnetUntil > now;
       for (const [pid, p] of Object.entries(pellets)) { const dx = nx - p.x, dy = ny - p.y, d = Math.hypot(dx, dy); if (magnetActive && d < 190 && d > 1) { p.x += (dx / d) * 340 * dt; p.y += (dy / d) * 340 * dt; } if (d < 17 + (p.r || 5)) { delete pellets[pid]; window.removeSlitherPellet?.(pid); mySnake.score += (p.r || 5) >= 7 ? 2 : 1; mySnake.targetLen = desiredSegmentCount(mySnake.score); slitherScoreEl.textContent = String(mySnake.score); } }
       ensureLocalPellets();
     }
+
     function drawSnake(c, snake, isMe) {
       const segs = snake.segs; if (!segs?.length) return; c.save();
       for (let i = segs.length - 1; i >= 0; i--) { const s = segs[i], rad = i === 0 ? 11 : Math.max(6, 9.5 - (i / segs.length) * 2.5); c.fillStyle = snake.color || '#3b82f6'; c.beginPath(); c.arc(s.x, s.y, rad, 0, Math.PI * 2); c.fill(); if (i === 0) { if (snake.shield) { c.strokeStyle = '#38bdf8'; c.lineWidth = 3.5; c.beginPath(); c.arc(s.x, s.y, rad + 5, 0, Math.PI * 2); c.stroke(); } c.strokeStyle = isMe ? '#ffffff' : 'rgba(255,255,255,0.65)'; c.lineWidth = 2; c.beginPath(); c.arc(s.x, s.y, rad, 0, Math.PI * 2); c.stroke(); const ang = snake.angle || 0, ex = Math.cos(ang), ey = Math.sin(ang), px = -ey, py = ex; c.fillStyle = '#ffffff'; c.beginPath(); c.arc(s.x + ex * 4 + px * 4, s.y + ey * 4 + py * 4, 2.8, 0, Math.PI * 2); c.arc(s.x + ex * 4 - px * 4, s.y + ey * 4 - py * 4, 2.8, 0, Math.PI * 2); c.fill(); c.fillStyle = '#111'; c.beginPath(); c.arc(s.x + ex * 5.2 + px * 4, s.y + ey * 5.2 + py * 4, 1.3, 0, Math.PI * 2); c.arc(s.x + ex * 5.2 - px * 4, s.y + ey * 5.2 - py * 4, 1.3, 0, Math.PI * 2); c.fill(); } }
@@ -823,133 +509,166 @@
       if (joystick.active) { ctx.strokeStyle = dark ? 'rgba(255,255,255,0.25)' : 'rgba(24,24,27,0.22)'; ctx.fillStyle = dark ? 'rgba(255,255,255,0.06)' : 'rgba(24,24,27,0.05)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(joystick.originX, joystick.originY, joystick.radius, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.fillStyle = 'rgba(59, 130, 246, 0.78)'; ctx.beginPath(); ctx.arc(joystick.knobX, joystick.knobY, 20, 0, Math.PI * 2); ctx.fill(); }
       ctx.restore(); slitherPlayersEl.textContent = String(1 + Object.keys(remoteSnakes).length);
     }
-    function slitherLoop(now) { if (!slitherActive) return; const dt = Math.min(0.05, Math.max(0.001, (now - slitherLastTime) / 1000)); slitherLastTime = now; stepSlither(dt, now); renderSlither(); if (now - slitherLastSync > 70) { slitherLastSync = now; window.syncSlitherPlayer?.(mySnake); } slitherRAF = requestAnimationFrame(slitherLoop); }
+    function slitherLoop(now) { if (!slitherActive) return; const dt = Math.min(0.05, Math.max(0.001, (now - slitherLastTime) / 1000)); slitherLastTime = now; stepSlither(dt, now); renderSlither(); if (now - slitherLastSync > 110) { slitherLastSync = now; window.syncSlitherPlayer?.(mySnake); } slitherRAF = requestAnimationFrame(slitherLoop); }
 
-    // ==================== INFINITE CANVAS ====================
-    function spawnPingDOM(p) { if (p.el) return; const el = document.createElement('div'); el.className = 'ping-pop'; el.textContent = p.emoji || '📍'; document.body.appendChild(el); p.el = el; const s = worldToScreen(p.x, p.y); el.style.left = `${s.x}px`; el.style.top = `${s.y}px`; setTimeout(() => { el.remove(); pings = pings.filter(x => x !== p); }, PING_LIFE_MS); }
-    function updatePingPositions() { for (const p of pings) { if (!p.el) spawnPingDOM(p); const s = worldToScreen(p.x, p.y); p.el.style.left = `${s.x}px`; p.el.style.top = `${s.y}px`; } }
-    function emitPing(emoji, wx, wy) { const ping = { id: uid('p'), x: wx, y: wy, emoji, born: performance.now() }; pings.push(ping); spawnPingDOM(ping); window.syncPing?.(ping); ensureTransientLoop(); scheduleRender(); }
-    (function buildEmojiWheel() { const r = 58; WHEEL_EMOJIS.forEach((em, idx) => { const angle = (-90 + idx * (360 / WHEEL_EMOJIS.length)) * (Math.PI / 180); const btn = document.createElement('button'); btn.className = 'wheel-item'; btn.textContent = em; btn.style.left = `${Math.round(Math.cos(angle) * r)}px`; btn.style.top = `${Math.round(Math.sin(angle) * r)}px`; btn.addEventListener('pointerdown', e => { e.stopPropagation(); if (wheelWorldPos) emitPing(em, wheelWorldPos.x, wheelWorldPos.y); closeEmojiWheel(); }); emojiWheel.appendChild(btn); }); })();
-    function openEmojiWheel(sx, sy, wx, wy) { const pad = 92; wheelWorldPos = { x: wx, y: wy }; emojiWheel.style.left = `${Math.max(pad, Math.min(window.innerWidth - pad, sx))}px`; emojiWheel.style.top = `${Math.max(pad, Math.min(window.innerHeight - pad, sy))}px`; emojiWheel.classList.add('open'); }
-    function closeEmojiWheel() { emojiWheel.classList.remove('open'); wheelWorldPos = null; }
-    function showToast(msg, duration = 1200) { zoomToast.textContent = msg; zoomToast.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => zoomToast.classList.remove('show'), duration); }
-    function ensureTransientLoop() { if (animLoopId) return; const tick = () => { const now = performance.now(); laserTrails = laserTrails.filter(tr => now - tr.born < LASER_LIFE_MS); for (const [cid, tr] of Object.entries(remoteLasers)) if (now - tr.born >= LASER_LIFE_MS) delete remoteLasers[cid]; pings = pings.filter(p => now - p.born < PING_LIFE_MS); if (!slitherActive && !farmActive) render(); if (laserTrails.length || Object.keys(remoteLasers).length || pings.length || activeLaser) animLoopId = requestAnimationFrame(tick); else animLoopId = null; }; animLoopId = requestAnimationFrame(tick); }
-    function scheduleRender() { if (slitherActive || farmActive || rafId) return; rafId = requestAnimationFrame(() => { rafId = null; render(); }); }
-    function resetRoomCapWarnings() { warnedStrokeCap = false; warnedItemCap = false; }
-    function checkRoomCaps() { if (!roomActive) return; if (strokes.length >= MAX_ROOM_STROKES && !warnedStrokeCap) { warnedStrokeCap = true; showToast(`Room has ${strokes.length} strokes — export soon`, 2400); } if (items.length >= MAX_ROOM_ITEMS && !warnedItemCap) { warnedItemCap = true; showToast(`Room has ${items.length} items — sync may slow down`, 2400); } }
-    function updateHistoryButtons() { const disabled = roomActive || roomLocked; btnUndo.classList.toggle('disabled', disabled); btnRedo.classList.toggle('disabled', disabled); }
-    window.setRoomModeUI = active => { roomActive = !!active; if (roomActive) { undoStack = []; redoStack = []; } updateHistoryButtons(); };
-    window.setRoomLockUI = locked => { roomLocked = !!locked; btnLockToggle.textContent = `Lock Room: ${roomLocked ? 'On' : 'Off'}`; btnLockToggle.classList.toggle('active-toggle', roomLocked); updateHistoryButtons(); };
-    function scheduleVanishStroke(strokeId) { if (!vanishInk || !strokeId) return; if (vanishTimers.has(strokeId)) clearTimeout(vanishTimers.get(strokeId)); vanishTimers.set(strokeId, setTimeout(() => { vanishTimers.delete(strokeId); strokes = strokes.filter(s => s.id !== strokeId); window.deleteStrokeRemote?.(strokeId); scheduleRender(); }, VANISH_MS)); }
-    function clearAllVanishTimers() { for (const t of vanishTimers.values()) clearTimeout(t); vanishTimers.clear(); }
-    function fontStr(sz) { return FONT_STACK.replace('{sz}', sz); }
-    function isBlackInk(col) { const c = (col || '').toLowerCase(); return c === BLACK_INK || c === '#000000' || c === '#000' || c === 'black'; }
-    function isWhiteInk(col) { const c = (col || '').toLowerCase(); return c === WHITE_INK || c === '#ffffff' || c === '#fff' || c === 'white'; }
-    function flipBWColor(col) { if (isBlackInk(col)) return WHITE_INK; if (isWhiteInk(col)) return BLACK_INK; return col; }
-    function displayInkColor(col) { return col || (dark ? WHITE_INK : BLACK_INK); }
-    function getCachedImage(src) { if (!src) return null; if (imageCache.has(src)) { const existing = imageCache.get(src); imageCache.delete(src); imageCache.set(src, existing); return existing; } const img = new Image(); img.onload = () => scheduleRender(); img.src = src; imageCache.set(src, img); if (imageCache.size > IMAGE_CACHE_LIMIT) imageCache.delete(imageCache.keys().next().value); return img; }
-    function flipSnapshotBW(snap) { const d = JSON.parse(snap); for (const s of d.strokes || []) s.color = flipBWColor(s.color); for (const it of d.items || []) if (it.type === 'text') it.color = flipBWColor(it.color); return JSON.stringify(d); }
-    function interconvertBWInScene() { penColor = flipBWColor(penColor); for (const s of strokes) s.color = flipBWColor(s.color); for (const it of items) if (it.type === 'text') it.color = flipBWColor(it.color); undoStack = undoStack.map(flipSnapshotBW); redoStack = redoStack.map(flipSnapshotBW); }
-    function clearHoldTimer() { if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; } holdStart = null; }
-    function clearEmojiHoldTimer() { if (emojiHoldTimer) { clearTimeout(emojiHoldTimer); emojiHoldTimer = null; } emojiHoldStart = null; }
+    // ==================== VILLAGE ECONOMY & GIFTS ====================
+    const FARM_GRID = 24, FARM_TILE = 52, FARM_SIZE = FARM_GRID * FARM_TILE;
+    const PLOT_MIN_X = 6, PLOT_MAX_X = 17, PLOT_MIN_Y = 8, PLOT_MAX_Y = 19;
+    const CROPS = { turnip: { name: 'Turnip', cost: 5, sell: 11, growMs: 20000, icon: '🥬' }, strawberry: { name: 'Berry', cost: 14, sell: 29, growMs: 42000, icon: '🍓' }, sunflower: { name: 'Flower', cost: 26, sell: 54, growMs: 70000, icon: '🌻' } };
+    const SHOP_GIFTS = { bouquet: { name: 'Flower Bouquet', price: 35, icon: '💐', desc: 'Classic romance gift' }, chocolate: { name: 'चॉकलेट', price: 40, icon: '🍫', desc: 'Sweet treat for two' }, cake: { name: 'Cake', price: 55, icon: '🎂', desc: 'Celebrate a moment' }, plushie: { name: 'Plushie', price: 70, icon: '🧸', desc: 'Cozy keepsake' }, dress: { name: 'Dress', price: 85, icon: '👗', desc: 'Wearable outfit or gift' }, ring: { name: 'Ring', price: 140, icon: '💍', desc: 'Forever gift' } };
+    const FARM_TOOL_ICONS = { hoe: '⛏️', turnip: '🌱', strawberry: '🍓', sunflower: '🌻', water: '💧', harvest: '🧺', lantern: '🏮' };
+    const OUTFIT_PALETTES = [{ shirt: '#2563eb', overalls: '#1e3a8a', hat: '#eab308', hair: '#451a03' }, { shirt: '#dc2626', overalls: '#7f1d1d', hat: '#f59e0b', hair: '#1c1917' }, { shirt: '#16a34a', overalls: '#14532d', hat: '#fde047', hair: '#78350f' }, { shirt: '#9333ea', overalls: '#581c87', hat: '#fcd34d', hair: '#292524' }];
+    const DRESS_PALETTE = { shirt: '#ec4899', overalls: '#be185d', hat: '#fbcfe8', hair: '#451a03' };
+    const VILLAGE_HOUSES = [{ tx: 2, ty: 2, w: 3, h: 2, roof: '#b91c1c', label: '🏠' }, { tx: 19, ty: 2, w: 3, h: 2, roof: '#1d4ed8', label: '🏡' }, { tx: 2, ty: 18, w: 3, h: 2, roof: '#047857', label: '🏠' }, { tx: 19, ty: 18, w: 3, h: 2, roof: '#b45309', label: '🏪' }];
+    const MARKET_STALL = { tx: 11, ty: 4 }, POND_RECT = { tx: 19, ty: 11, w: 3, h: 3 };
+    const VILLAGE_TREES = [[1,1],[6,1],[11,1],[16,1],[22,1],[1,6],[22,6],[1,13],[1,22],[7,22],[12,22],[17,22],[22,22]];
+
+    let farmActive = false, farmRAF = null, farmLastTime = 0, farmLastSync = 0;
+    let farmTool = 'hoe', farmGold = 10, lastMarketTipAt = 0, farmTiles = {}, giftBag = {}, receivedGifts = [], wearingDress = false, shopTab = 'shop';
+    let farmPlayer = { x: 12 * FARM_TILE + 26, y: 13 * FARM_TILE + 26, angle: -Math.PI / 2, paletteIdx: 0, walkPhase: 0, moving: false };
+    let remoteFarmPlayers = {}, farmFloatTexts = [];
+    let farmJoystick = { active: false, pointerId: null, originX: 0, originY: 0, knobX: 0, knobY: 0, radius: 52, dx: 0, dy: 0 };
+
+    function saveFarmLocal() { try { localStorage.setItem('canvas_farm_local_v2', JSON.stringify({ gold: farmGold, tiles: farmTiles, bag: giftBag, wearingDress })); } catch (e) {} }
+    function loadFarmLocal() { try { const raw = localStorage.getItem('canvas_farm_local_v2'); if (!raw) return; const d = JSON.parse(raw); if (Number.isFinite(d.gold)) farmGold = d.gold; if (d.tiles) farmTiles = d.tiles; if (d.bag) giftBag = d.bag; wearingDress = !!d.wearingDress; } catch (e) {} }
+    function updateGiftBadge() { giftBadgeEl.textContent = String(receivedGifts.length); }
+
+    function renderShopModal() {
+      shopGoldEl.textContent = String(farmGold); farmGoldEl.textContent = String(farmGold); updateGiftBadge();
+      document.getElementById('tabShop').classList.toggle('active', shopTab === 'shop'); document.getElementById('tabBag').classList.toggle('active', shopTab === 'bag');
+      const frag = document.createDocumentFragment();
+      if (shopTab === 'shop') {
+        for (const [id, g] of Object.entries(SHOP_GIFTS)) {
+          const row = document.createElement('div'); row.className = 'shop-item';
+          row.innerHTML = `<div class="shop-item-meta"><div class="shop-item-title">${g.icon} ${g.name}</div><div class="shop-item-sub">${g.desc} • Owned: ${giftBag[id] || 0}</div></div>`;
+          const btn = document.createElement('button'); btn.className = 'shop-buy'; btn.textContent = `Buy ${g.price}g`; btn.disabled = farmGold < g.price;
+          btn.onclick = () => { if (farmGold < g.price) return; farmGold -= g.price; giftBag[id] = (giftBag[id] || 0) + 1; window.syncFarmGold?.(farmGold); if (!roomActive) saveFarmLocal(); renderShopModal(); };
+          row.appendChild(btn); frag.appendChild(row);
+        }
+      } else {
+        const owned = Object.entries(giftBag).filter(([, cnt]) => cnt > 0), peers = Object.keys(remoteFarmPlayers);
+        if (!owned.length) { const empty = document.createElement('div'); empty.className = 'badge'; empty.textContent = 'Your gift bag is empty.'; frag.appendChild(empty); }
+        for (const [id, cnt] of owned) {
+          const g = SHOP_GIFTS[id]; if (!g) continue;
+          const row = document.createElement('div'); row.className = 'shop-item';
+          row.innerHTML = `<div class="shop-item-meta"><div class="shop-item-title">${g.icon} ${g.name} ×${cnt}</div><div class="shop-item-sub">${id === 'dress' ? (wearingDress ? 'Wearing' : 'Wearable') : 'Gift'}</div></div>`;
+          const actions = document.createElement('div'); actions.style.display = 'flex'; actions.style.gap = '6px';
+          if (id === 'dress') { const wearBtn = document.createElement('button'); wearBtn.className = 'shop-buy alt'; wearBtn.textContent = wearingDress ? 'Take Off' : 'Wear'; wearBtn.onclick = () => { wearingDress = !wearingDress; if (!roomActive) saveFarmLocal(); window.syncFarmPlayer?.(farmPlayer, farmTool); renderShopModal(); }; actions.appendChild(wearBtn); }
+          const sendBtn = document.createElement('button'); sendBtn.className = 'shop-buy'; sendBtn.textContent = peers.length ? 'Gift' : 'No Friend'; sendBtn.disabled = !peers.length || !roomActive;
+          sendBtn.onclick = () => { const t = peers[0]; if (!t) return; giftBag[id] = Math.max(0, (giftBag[id] || 0) - 1); if (!roomActive) saveFarmLocal(); window.sendGiftToPlayer?.(t, id); renderShopModal(); };
+          actions.appendChild(sendBtn); row.appendChild(actions); frag.appendChild(row);
+        }
+      }
+      shopList.replaceChildren(frag);
+    }
+    document.getElementById('btnOpenShop').onclick = () => { shopTab = 'shop'; renderShopModal(); shopOverlay.classList.add('open'); };
+    document.getElementById('btnOpenGifts').onclick = () => { shopTab = 'bag'; renderShopModal(); shopOverlay.classList.add('open'); };
+    document.getElementById('tabShop').onclick = () => { shopTab = 'shop'; renderShopModal(); };
+    document.getElementById('tabBag').onclick = () => { shopTab = 'bag'; renderShopModal(); };
+    document.getElementById('btnCloseShop').onclick = () => shopOverlay.classList.remove('open');
+    shopOverlay.addEventListener('click', e => { if (e.target === shopOverlay) shopOverlay.classList.remove('open'); });
+    window.onIncomingGift = giftId => { receivedGifts.push({ giftId, at: Date.now() }); updateGiftBadge(); const g = SHOP_GIFTS[giftId]; if (g) { farmFloatTexts.push({ x: farmPlayer.x, y: farmPlayer.y - 24, text: `${g.icon} Gift!`, color: '#f472b6', born: performance.now() }); showToast(`Received ${g.icon} ${g.name}!`, 2200); } };
+
+    function isSolidVillageTile(tx, ty) { if (tx < 0 || ty < 0 || tx >= FARM_GRID || ty >= FARM_GRID) return true; for (const h of VILLAGE_HOUSES) if (tx >= h.tx && tx < h.tx + h.w && ty >= h.ty && ty < h.ty + h.h) return true; if (tx >= POND_RECT.tx && tx < POND_RECT.tx + POND_RECT.w && ty >= POND_RECT.ty && ty < POND_RECT.ty + POND_RECT.h) return true; return tx === MARKET_STALL.tx && ty === MARKET_STALL.ty; }
+    function isPathTile(tx, ty) { return (ty === 6 || ty === 20) ? (tx >= 3 && tx <= 20) : ((tx === 11 || tx === 12) && ty >= 4 && ty <= 20); }
+    function isFarmPlotTile(tx, ty) { return tx >= PLOT_MIN_X && tx <= PLOT_MAX_X && ty >= PLOT_MIN_Y && ty <= PLOT_MAX_Y; }
+
+    function startFarm() { if (slitherActive) stopSlither(); if (farmActive) return; farmActive = true; document.body.classList.add('farm-active'); if (!roomActive) loadFarmLocal(); farmPlayer.paletteIdx = Math.floor(Math.random() * OUTFIT_PALETTES.length); farmLastTime = performance.now(); farmLastSync = 0; farmGoldEl.textContent = String(farmGold); updateGiftBadge(); window.syncFarmPlayer?.(farmPlayer, farmTool); farmLoop(performance.now()); }
+    function stopFarm() { if (!farmActive) return; farmActive = false; farmJoystick.active = false; document.body.classList.remove('farm-active'); shopOverlay.classList.remove('open'); if (farmRAF) cancelAnimationFrame(farmRAF); farmRAF = null; window.removeFarmPlayer?.(); render(); }
+    function getTargetFarmTile() { const tx = Math.floor((farmPlayer.x + Math.cos(farmPlayer.angle) * 30) / FARM_TILE), ty = Math.floor((farmPlayer.y + Math.sin(farmPlayer.angle) * 30) / FARM_TILE); return (tx < 0 || ty < 0 || tx >= FARM_GRID || ty >= FARM_GRID) ? null : { tx, ty, key: `${tx}_${ty}` }; }
+
+    function useFarmTool() {
+      if (!farmActive) return; const target = getTargetFarmTile(); if (!target) return; const { tx, ty, key } = target, cx = tx * FARM_TILE + FARM_TILE / 2, cy = ty * FARM_TILE + FARM_TILE / 2;
+      if (Math.hypot(farmPlayer.x - (MARKET_STALL.tx + 0.5) * FARM_TILE, farmPlayer.y - (MARKET_STALL.ty + 0.5) * FARM_TILE) < 76) { const nowP = performance.now(); if (nowP - lastMarketTipAt > 20000) { lastMarketTipAt = nowP; farmGold += 1; farmGoldEl.textContent = String(farmGold); window.syncFarmGold?.(farmGold); } else { shopTab = 'shop'; renderShopModal(); shopOverlay.classList.add('open'); } return; }
+      if (!isFarmPlotTile(tx, ty) && farmTool !== 'lantern') { showToast('Head to the farm plots', 1100); return; }
+      const tile = { ...(farmTiles[key] || {}) }, now = Date.now();
+      if (farmTool === 'hoe') { if (!tile.lantern && !tile.tilled) { tile.tilled = true; farmTiles[key] = tile; window.syncFarmTile?.(key, tile); } }
+      else if (CROPS[farmTool]) { const def = CROPS[farmTool]; if (!tile.tilled || tile.crop || farmGold < def.cost) return; farmGold -= def.cost; farmGoldEl.textContent = String(farmGold); tile.crop = farmTool; tile.plantedAt = now; farmTiles[key] = tile; window.syncFarmGold?.(farmGold); window.syncFarmTile?.(key, tile); }
+      else if (farmTool === 'water') { if (!tile.tilled) return; tile.watered = true; if (tile.crop && !tile.plantedAt) tile.plantedAt = now; farmTiles[key] = tile; window.syncFarmTile?.(key, tile); }
+      else if (farmTool === 'harvest') { if (!tile.crop || !tile.watered) return; const def = CROPS[tile.crop]; if (now - (tile.plantedAt || now) < def.growMs) return; farmGold += def.sell; farmGoldEl.textContent = String(farmGold); tile.crop = null; tile.plantedAt = null; tile.watered = false; farmTiles[key] = tile; window.syncFarmGold?.(farmGold); window.syncFarmTile?.(key, tile); }
+      else if (farmTool === 'lantern') { if (tile.lantern) { tile.lantern = false; farmTiles[key] = tile; window.syncFarmTile?.(key, tile); return; } if (farmGold < 18) return; farmGold -= 18; farmGoldEl.textContent = String(farmGold); tile.lantern = true; tile.crop = null; farmTiles[key] = tile; window.syncFarmGold?.(farmGold); window.syncFarmTile?.(key, tile); }
+    }
+
+    document.querySelectorAll('.farm-tool').forEach(btn => { btn.onclick = () => { farmTool = btn.dataset.ftool; document.querySelectorAll('.farm-tool').forEach(b => b.classList.toggle('active', b.dataset.ftool === farmTool)); farmActionBtn.textContent = FARM_TOOL_ICONS[farmTool] || '⛏️'; }; });
+    farmActionBtn.onclick = useFarmTool;
+
+    function stepFarm(dt) {
+      for (const rp of Object.values(remoteFarmPlayers)) { if (!rp) continue; const a = Math.min(1, dt * 14), dx = (rp.tx ?? rp.x) - rp.x, dy = (rp.ty ?? rp.y) - rp.y; rp.x += dx * a; rp.y += dy * a; rp.moving = Math.hypot(dx, dy) > 1.5; if (rp.moving) rp.walkPhase = (rp.walkPhase || 0) + dt * 11; }
+      if (farmJoystick.active && (farmJoystick.dx || farmJoystick.dy)) { const mag = Math.min(1, Math.hypot(farmJoystick.dx, farmJoystick.dy) / farmJoystick.radius), ang = Math.atan2(farmJoystick.dy, farmJoystick.dx); farmPlayer.angle = ang; farmPlayer.moving = mag > 0.12; if (farmPlayer.moving) farmPlayer.walkPhase += dt * 11 * mag; const speed = 165 * mag, nx = Math.max(18, Math.min(FARM_SIZE - 18, farmPlayer.x + Math.cos(ang) * speed * dt)), ny = Math.max(18, Math.min(FARM_SIZE - 18, farmPlayer.y + Math.sin(ang) * speed * dt)); if (!isSolidVillageTile(Math.floor(nx / FARM_TILE), Math.floor(farmPlayer.y / FARM_TILE))) farmPlayer.x = nx; if (!isSolidVillageTile(Math.floor(farmPlayer.x / FARM_TILE), Math.floor(ny / FARM_TILE))) farmPlayer.y = ny; } else farmPlayer.moving = false;
+      const ptx = Math.floor(farmPlayer.x / FARM_TILE), pty = Math.floor(farmPlayer.y / FARM_TILE);
+      farmZoneEl.textContent = Math.hypot(ptx - POND_RECT.tx - 1, pty - POND_RECT.ty - 1) <= 2 ? '🌊 Pond' : (isFarmPlotTile(ptx, pty) ? '🌾 Farm' : '🏘️ Village');
+      const now = performance.now(); farmFloatTexts = farmFloatTexts.filter(ft => now - ft.born < 1100);
+    }
+
+    function drawFarmerCharacter(c, p, activeTool, wearing, isMe) {
+      const pal = wearing ? DRESS_PALETTE : OUTFIT_PALETTES[(p.paletteIdx || 0) % OUTFIT_PALETTES.length], swing = p.moving ? Math.sin(p.walkPhase || 0) * 5.5 : 0;
+      c.save(); c.translate(p.x, p.y); c.fillStyle = 'rgba(0,0,0,0.25)'; c.beginPath(); c.ellipse(0, 12, 13, 6, 0, 0, Math.PI * 2); c.fill(); c.rotate((p.angle || 0) + Math.PI / 2);
+      c.fillStyle = '#3f2314'; c.beginPath(); c.ellipse(-5.5, 6 + swing * 0.55, 4, 5.5, 0, 0, Math.PI * 2); c.ellipse(5.5, 6 - swing * 0.55, 4, 5.5, 0, 0, Math.PI * 2); c.fill();
+      c.fillStyle = pal.shirt; c.beginPath(); c.roundRect(-12, -5, 24, 13, 6); c.fill(); c.fillStyle = pal.overalls; c.beginPath(); c.roundRect(-8.5, -2, 17, 10, 4); c.fill();
+      if (wearing) { c.fillStyle = '#f472b6'; c.beginPath(); c.ellipse(0, 6, 13, 6, 0, 0, Math.PI * 2); c.fill(); }
+      c.fillStyle = '#f1c29b'; c.beginPath(); c.arc(-13, -1 - swing * 0.65, 4.2, 0, Math.PI * 2); c.arc(13, -1 + swing * 0.65, 4.2, 0, Math.PI * 2); c.fill();
+      c.save(); c.translate(14, -9 + swing * 0.4); c.font = '15px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(FARM_TOOL_ICONS[activeTool] || '⛏️', 0, 0); c.restore();
+      c.fillStyle = '#f1c29b'; c.beginPath(); c.arc(0, -5, 8.2, 0, Math.PI * 2); c.fill(); c.fillStyle = pal.hair; c.beginPath(); c.arc(0, -3.5, 7.6, 0, Math.PI); c.fill();
+      c.fillStyle = pal.hat; c.strokeStyle = wearing ? '#9d174d' : '#92400e'; c.lineWidth = 1.4; c.beginPath(); c.ellipse(0, -6.5, 13.5, 10.5, 0, 0, Math.PI * 2); c.fill(); c.stroke();
+      c.fillStyle = wearing ? '#f472b6' : '#ca8a04'; c.beginPath(); c.arc(0, -7, 6.8, 0, Math.PI * 2); c.fill(); c.strokeStyle = isMe ? '#ffffff' : 'rgba(255,255,255,0.65)'; c.lineWidth = 1.6; c.beginPath(); c.arc(0, -6.5, 7.4, 0, Math.PI * 2); c.stroke(); c.restore();
+    }
+
+    function renderFarm() {
+      const dpr = window.devicePixelRatio || 1, vw = window.innerWidth, vh = window.innerHeight, nowMs = Date.now(), cycle = (nowMs % 120000) / 120000, nightAmt = Math.max(0, Math.sin((cycle - 0.5) * Math.PI * 2));
+      farmPhaseEl.textContent = nightAmt > 0.45 ? '🌙' : (cycle > 0.4 && cycle < 0.6 ? '🌅' : '☀️');
+      ctx.save(); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = '#243e23'; ctx.fillRect(0, 0, vw, vh); ctx.translate(vw / 2 - farmPlayer.x, vh / 2 - farmPlayer.y);
+      for (let ty = 0; ty < FARM_GRID; ty++) for (let tx = 0; tx < FARM_GRID; tx++) {
+        const x = tx * FARM_TILE, y = ty * FARM_TILE; ctx.fillStyle = isPathTile(tx, ty) ? ((tx + ty) % 2 === 0 ? '#c9a473' : '#be9765') : (isFarmPlotTile(tx, ty) ? ((tx + ty) % 2 === 0 ? '#5c9c49' : '#538e42') : ((tx + ty) % 2 === 0 ? '#48813a' : '#407534')); ctx.fillRect(x, y, FARM_TILE, FARM_TILE);
+        const tile = farmTiles[`${tx}_${ty}`]; if (!tile) continue; if (tile.tilled) { ctx.fillStyle = tile.watered ? '#5c3a21' : '#9c6b3b'; ctx.fillRect(x + 3, y + 3, FARM_TILE - 6, FARM_TILE - 6); }
+        if (tile.lantern) { ctx.font = '24px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('🏮', x + FARM_TILE / 2, y + FARM_TILE / 2 + 1); }
+        else if (tile.crop) { const def = CROPS[tile.crop], progress = tile.watered ? Math.min(1, (nowMs - (tile.plantedAt || nowMs)) / def.growMs) : 0; ctx.font = progress >= 1 ? '26px sans-serif' : '15px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(progress >= 1 ? def.icon : '🌱', x + FARM_TILE / 2, y + FARM_TILE / 2 + 1); }
+      }
+      const px = POND_RECT.tx * FARM_TILE, py = POND_RECT.ty * FARM_TILE, pw = POND_RECT.w * FARM_TILE, ph = POND_RECT.h * FARM_TILE; ctx.fillStyle = '#0284c7'; ctx.beginPath(); ctx.roundRect(px + 4, py + 4, pw - 8, ph - 8, 26); ctx.fill();
+      for (const h of VILLAGE_HOUSES) { const hx = h.tx * FARM_TILE, hy = h.ty * FARM_TILE, hw = h.w * FARM_TILE, hh = h.h * FARM_TILE; ctx.fillStyle = '#f8fafc'; ctx.fillRect(hx + 6, hy + 20, hw - 12, hh - 24); ctx.fillStyle = h.roof; ctx.beginPath(); ctx.roundRect(hx + 2, hy + 4, hw - 4, hh * 0.55, 10); ctx.fill(); ctx.font = '22px sans-serif'; ctx.textAlign = 'center'; ctx.fillText(h.label, hx + hw / 2, hy + 24); }
+      ctx.fillStyle = '#92400e'; ctx.fillRect(MARKET_STALL.tx * FARM_TILE + 4, MARKET_STALL.ty * FARM_TILE + 8, FARM_TILE - 8, FARM_TILE - 12); ctx.font = '24px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('🏪', (MARKET_STALL.tx + 0.5) * FARM_TILE, (MARKET_STALL.ty + 0.5) * FARM_TILE + 2);
+      ctx.font = '30px sans-serif'; for (const [ttx, tty] of VILLAGE_TREES) ctx.fillText('🌳', ttx * FARM_TILE + FARM_TILE / 2, tty * FARM_TILE + FARM_TILE / 2);
+      const chars = [...Object.values(remoteFarmPlayers).map(rp => ({ p: rp, tool: rp.tool || 'hoe', wearing: !!rp.wearingDress, isMe: false })), { p: farmPlayer, tool: farmTool, wearing: wearingDress, isMe: true }].sort((a, b) => a.p.y - b.p.y);
+      for (const ch of chars) drawFarmerCharacter(ctx, ch.p, ch.tool, ch.wearing, ch.isMe);
+      ctx.restore();
+      if (farmJoystick.active) { ctx.save(); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.beginPath(); ctx.arc(farmJoystick.originX, farmJoystick.originY, farmJoystick.radius, 0, Math.PI * 2); ctx.stroke(); ctx.fillStyle = 'rgba(22, 163, 74, 0.85)'; ctx.beginPath(); ctx.arc(farmJoystick.knobX, farmJoystick.knobY, 20, 0, Math.PI * 2); ctx.fill(); ctx.restore(); }
+    }
+    function farmLoop(now) { if (!farmActive) return; const dt = Math.min(0.05, Math.max(0.001, (now - farmLastTime) / 1000)); farmLastTime = now; stepFarm(dt); renderFarm(); if (now - farmLastSync > 90) { farmLastSync = now; window.syncFarmPlayer?.(farmPlayer, farmTool); } farmRAF = requestAnimationFrame(farmLoop); }
+
+    // ==================== CANVAS / INPUT WIRING ====================
+    let strokes = [], remoteDrafts = {}, items = [], undoStack = [], redoStack = [], roomActive = false;
+    const pointers = new Map(); let drawingStroke = null, lastPanCenter = null, editingId = null, toastTimer = null, rafId = null;
+    function showToast(msg, d = 1200) { zoomToast.textContent = msg; zoomToast.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => zoomToast.classList.remove('show'), d); }
+    function screenToWorld(sx, sy) { return { x: (sx - window.innerWidth / 2) / cam.zoom + cam.x, y: (sy - window.innerHeight / 2) / cam.zoom + cam.y }; }
     function resizeCanvas() { const dpr = window.devicePixelRatio || 1, w = window.innerWidth, h = window.innerHeight; canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); canvas.style.width = w + 'px'; canvas.style.height = h + 'px'; if (farmActive) renderFarm(); else if (slitherActive) renderSlither(); else render(); }
     window.addEventListener('resize', resizeCanvas);
-    function screenToWorld(sx, sy) { return { x: (sx - window.innerWidth / 2) / cam.zoom + cam.x, y: (sy - window.innerHeight / 2) / cam.zoom + cam.y }; }
-    function worldToScreen(wx, wy) { return { x: (wx - cam.x) * cam.zoom + window.innerWidth / 2, y: (wy - cam.y) * cam.zoom + window.innerHeight / 2 }; }
-    function getViewBounds(vw = window.innerWidth, vh = window.innerHeight) { const hw = vw / (2 * cam.zoom), hh = vh / (2 * cam.zoom); return { left: cam.x - hw, top: cam.y - hh, right: cam.x + hw, bottom: cam.y + hh }; }
-    function markActive(wx, wy) { if (!Number.isFinite(wx) || !Number.isFinite(wy)) return; lastActivePos = { x: wx, y: wy }; try { localStorage.setItem('infinite_canvas_active_v2', JSON.stringify(lastActivePos)); } catch (e) {} }
-    function snapToZoomStep(z) { let best = ZOOM_STEPS[0], minDiff = Math.abs(z - best); for (let i = 1; i < ZOOM_STEPS.length; i++) { const d = Math.abs(z - ZOOM_STEPS[i]); if (d < minDiff) { minDiff = d; best = ZOOM_STEPS[i]; } } return best; }
-    function serializeState() { return JSON.stringify({ strokes, items: items.map(it => ({ id: it.id, type: it.type, x: it.x, y: it.y, w: it.w, h: it.h, anchored: !!it.anchored, rev: it.rev || 1, text: it.text, color: it.color, fontSize: it.fontSize, src: it.src, syncSrc: it.syncSrc })) }); }
-    function pushHistory() { if (roomActive) return; const snap = serializeState(); undoStack.push(snap); if (undoStack.length > 40) undoStack.shift(); redoStack = []; try { localStorage.setItem('infinite_canvas_data_v2', snap); localStorage.setItem('infinite_canvas_cam_v2', JSON.stringify(cam)); } catch (e) {} }
-    function restoreState(json) { const data = JSON.parse(json); strokes = (data.strokes || []).filter(s => Array.isArray(s.points) && s.points.length); items = (data.items || []).map(it => { if (it.type === 'image' && it.src) it.imgEl = getCachedImage(it.src); return it; }); selectedId = null; cropMode = false; updateRightRail(); render(); }
-    function saveToLocal() { try { localStorage.setItem('infinite_canvas_data_v2', serializeState()); localStorage.setItem('infinite_canvas_cam_v2', JSON.stringify(cam)); } catch (e) { showToast('Local storage full — export to save', 1800); } }
-    function loadFromLocal() { try { const raw = localStorage.getItem('infinite_canvas_data_v2'); if (raw) restoreState(raw); const c = localStorage.getItem('infinite_canvas_cam_v2'); if (c) { const parsed = JSON.parse(c); cam = { x: Number.isFinite(parsed.x) ? parsed.x : 0, y: Number.isFinite(parsed.y) ? parsed.y : 0, zoom: snapToZoomStep(parsed.zoom || 1) }; } const a = localStorage.getItem('infinite_canvas_active_v2'); if (a) { const pos = JSON.parse(a); if (Number.isFinite(pos?.x) && Number.isFinite(pos?.y)) lastActivePos = pos; } } catch (e) {} }
-    function wrapText(c, text, maxWidth, fSize) { c.font = fontStr(fSize); const paragraphs = (text || '').split('\n'), lines = [], avail = Math.max(24, maxWidth - 12); for (const para of paragraphs) { if (!para) { lines.push(''); continue; } const words = para.split(' '); let line = ''; for (const word of words) { const test = line ? line + ' ' + word : word; if (c.measureText(test).width > avail && line) { lines.push(line); line = word; } else line = test; while (c.measureText(line).width > avail && line.length > 1) { let cut = line.length - 1; while (cut > 1 && c.measureText(line.slice(0, cut)).width > avail) cut--; lines.push(line.slice(0, cut)); line = line.slice(cut); } } if (line) lines.push(line); } return lines; }
-    function fitTextToBox(it, scaleHint = 1) { if (!it || it.type !== 'text') return; it.fontSize = Math.max(9, Math.min(96, Math.round((it.fontSize || 20) * scaleHint))); if (!it.text) { it.h = Math.max(36, it.fontSize * 1.35 + 14); return; } const availH = Math.max(24, it.h - 14); while (it.fontSize > 9) { const lines = wrapText(ctx, it.text, it.w, it.fontSize); if (lines.length * it.fontSize * 1.35 <= availH) break; it.fontSize -= 1; } fontSize = it.fontSize; }
-    function getHandles(it) { const mx = it.x + it.w / 2, my = it.y + it.h / 2; return [{ name: 'nw', x: it.x, y: it.y }, { name: 'n', x: mx, y: it.y }, { name: 'ne', x: it.x + it.w, y: it.y }, { name: 'e', x: it.x + it.w, y: my }, { name: 'se', x: it.x + it.w, y: it.y + it.h }, { name: 's', x: mx, y: it.y + it.h }, { name: 'sw', x: it.x, y: it.y + it.h }, { name: 'w', x: it.x, y: my }]; }
-    function hitHandle(sx, sy, it) { for (const h of getHandles(it)) { const p = worldToScreen(h.x, h.y); if (Math.hypot(sx - p.x, sy - p.y) <= HANDLE_HIT) return h.name; } return null; }
-    function hitItem(wx, wy) { for (let i = items.length - 1; i >= 0; i--) { const it = items[i]; if (wx >= it.x && wx <= it.x + it.w && wy >= it.y && wy <= it.y + it.h) return it; } return null; }
-    function strokeIntersectsBounds(s, b) { if (!s?.points?.length) return false; if (!b) return true; const pad = (s.size || 2) * 2; for (const p of s.points) if (p.x + pad >= b.left && p.x - pad <= b.right && p.y + pad >= b.top && p.y - pad <= b.bottom) return true; return false; }
-    function drawStroke(c, s) { const pts = s.points; if (!pts?.length) return; const mode = s.mode || 'free', ink = displayInkColor(s.color), baseSize = Number.isFinite(s.size) && s.size > 0 ? s.size : 2; c.save(); c.lineCap = 'round'; c.lineJoin = 'round'; c.strokeStyle = ink; c.fillStyle = ink; if (pts.length === 1) { c.beginPath(); c.arc(pts[0].x, pts[0].y, (baseSize * (pts[0].wScale || 1)) / 2, 0, Math.PI * 2); c.fill(); c.restore(); return; } c.lineWidth = baseSize; c.beginPath(); c.moveTo(pts[0].x, pts[0].y); for (let i = 1; i < pts.length; i++) c.lineTo(pts[i].x, pts[i].y); c.stroke(); c.restore(); }
-    function drawLaserTrail(c, tr, now) { const pts = tr.points; if (!pts || pts.length < 2) return; const age = now - tr.born, alpha = Math.max(0, 1 - age / LASER_LIFE_MS); if (alpha <= 0.02) return; c.save(); c.lineCap = 'round'; c.lineJoin = 'round'; c.beginPath(); c.moveTo(pts[0].x, pts[0].y); for (let i = 1; i < pts.length; i++) c.lineTo(pts[i].x, pts[i].y); c.strokeStyle = `rgba(255, 92, 92, ${alpha * 0.95})`; c.lineWidth = Math.max(1.8, (tr.size || 5) * alpha); c.stroke(); c.restore(); }
-    function drawSceneContent(c, isExport = false, viewBounds = null) { for (const it of items) { if (it.id === editingId && !isExport) continue; if (viewBounds && (it.x + it.w < viewBounds.left || it.x > viewBounds.right || it.y + it.h < viewBounds.top || it.y > viewBounds.bottom)) continue; if (it.type === 'image' && it.src) { const img = it.imgEl || getCachedImage(it.src); if (img?.complete && img.naturalWidth > 0) c.drawImage(img, it.x, it.y, it.w, it.h); } else if (it.type === 'text') { const lines = wrapText(c, it.text, it.w, it.fontSize); c.fillStyle = displayInkColor(it.color); c.font = fontStr(it.fontSize); c.textBaseline = 'top'; const lineH = it.fontSize * 1.35; for (let i = 0; i < lines.length; i++) c.fillText(lines[i], it.x + 6, it.y + 6 + i * lineH); } } for (const s of strokes) if (strokeIntersectsBounds(s, viewBounds)) drawStroke(c, s); }
-    function hasContentInBounds(b) { for (const it of items) if (it.x + it.w >= b.left && it.x <= b.right && it.y + it.h >= b.top && it.y <= b.bottom) return true; for (const s of strokes) if (strokeIntersectsBounds(s, b)) return true; return false; }
-    function drawLastActiveArrow(vw, vh, viewBounds) { arrowHitBox = null; if ((strokes.length === 0 && items.length === 0) || !lastActivePos || hasContentInBounds(viewBounds)) return; const p = worldToScreen(lastActivePos.x, lastActivePos.y), dx = p.x - vw / 2, dy = p.y - vh / 2; if (!dx && !dy) return; const pad = 68, t = Math.min(Math.abs(dx) > 0.001 ? (vw / 2 - pad) / Math.abs(dx) : Infinity, Math.abs(dy) > 0.001 ? (vh / 2 - pad) / Math.abs(dy) : Infinity); const cx = vw / 2 + dx * t, cy = vh / 2 + dy * t; arrowHitBox = { x: cx, y: cy, r: 24 }; ctx.save(); ctx.setTransform(1,0,0,1,0,0); ctx.translate(cx, cy); ctx.rotate(Math.atan2(dy, dx)); ctx.fillStyle = '#3b82f6'; ctx.beginPath(); ctx.moveTo(13,0); ctx.lineTo(-9,-8); ctx.lineTo(-5,0); ctx.lineTo(-9,8); ctx.closePath(); ctx.fill(); ctx.restore(); }
-    function render() { if (slitherActive || farmActive) return; const dpr = window.devicePixelRatio || 1, vw = window.innerWidth, vh = window.innerHeight, b = getViewBounds(vw, vh); ctx.save(); ctx.setTransform(dpr,0,0,dpr,0,0); ctx.fillStyle = dark ? '#111318' : '#f6f7f9'; ctx.fillRect(0,0,vw,vh); ctx.translate(vw/2, vh/2); ctx.scale(cam.zoom, cam.zoom); ctx.translate(-cam.x, -cam.y); drawSceneContent(ctx, false, b); drawLastActiveArrow(vw, vh, b); ctx.restore(); updatePingPositions(); }
-    function setZoom(newZoom, centerScreen = null, snap = false) { cam.zoom = snap ? snapToZoomStep(newZoom) : Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, newZoom)); showToast(`${Math.round(cam.zoom * 100)}%`, 1100); scheduleRender(); }
-    function makeBtn(label, title, onClick, active = false, small = false) { const b = document.createElement('button'); b.className = 'btn' + (active ? ' active' : '') + (small ? ' small' : ''); b.textContent = label; b.title = title; b.onclick = onClick; return b; }
-    function makeDivider() { const d = document.createElement('div'); d.className = 'divider'; return d; }
-    function makeBadge(val) { const d = document.createElement('div'); d.className = 'badge'; d.textContent = val; return d; }
-    function appendSwatches(frag, currentColor, onSelect) { for (const col of COLORS) { const sw = document.createElement('div'); sw.className = 'swatch' + (currentColor === col ? ' active' : ''); sw.style.background = col; sw.onclick = () => onSelect(col); frag.appendChild(sw); } }
-    function bumpItemRev(it) { it.rev = (it.rev || 1) + 1; }
-    function updateRightRail() { const frag = document.createDocumentFragment(); if (tool === 'pen') { appendSwatches(frag, penColor, col => { penColor = col; updateRightRail(); }); } else for (const z of ZOOM_STEPS) frag.appendChild(makeBtn(`${Math.round(z*100)}%`, `Zoom`, () => { setZoom(z, null, true); updateRightRail(); }, Math.abs(cam.zoom - z) < 0.05, true)); rightRail.replaceChildren(frag); }
-    function autoFitTextHeight(it) { it.h = Math.max(40, wrapText(ctx, it.text, it.w, it.fontSize).length * it.fontSize * 1.35 + 14); }
-    function startEditingText(it) { if (roomLocked) return; editingId = it.id; const p = worldToScreen(it.x, it.y); textEditor.style.display = 'block'; textEditor.style.left = p.x+'px'; textEditor.style.top = p.y+'px'; textEditor.style.width = Math.max(80, it.w*cam.zoom)+'px'; textEditor.style.fontSize = (it.fontSize*cam.zoom)+'px'; textEditor.value = it.text || ''; textEditor.focus(); }
-    function commitTextEdit() { if (!editingId) return; const it = items.find(i => i.id === editingId); if (it) { it.text = textEditor.value; autoFitTextHeight(it); bumpItemRev(it); window.syncItem?.(it); } editingId = null; textEditor.style.display = 'none'; scheduleRender(); }
-    textEditor.addEventListener('blur', commitTextEdit);
-    function eraseAt(wx, wy) { if (roomLocked) return; const r = eraserSize / cam.zoom; const removed = strokes.filter(s => s.points.some(pt => Math.hypot(pt.x - wx, pt.y - wy) <= r)); if (removed.length) { const ids = new Set(removed.map(s => s.id)); strokes = strokes.filter(s => !ids.has(s.id)); for (const s of removed) window.deleteStrokeRemote?.(s.id); scheduleRender(); } }
-    function updateJoystick(sx, sy) { const dx = sx - joystick.originX, dy = sy - joystick.originY, dist = Math.hypot(dx, dy); if (dist > 6) { steerAngle = Math.atan2(dy, dx); const c = Math.min(dist, joystick.radius); joystick.knobX = joystick.originX + (dx/dist)*c; joystick.knobY = joystick.originY + (dy/dist)*c; } }
-    function updateFarmJoystick(sx, sy) { const dx = sx - farmJoystick.originX, dy = sy - farmJoystick.originY, dist = Math.hypot(dx, dy); farmJoystick.dx = dx; farmJoystick.dy = dy; if (dist > 4) { const c = Math.min(dist, farmJoystick.radius); farmJoystick.knobX = farmJoystick.originX + (dx/dist)*c; farmJoystick.knobY = farmJoystick.originY + (dy/dist)*c; } }
-
-    canvas.addEventListener('pointerdown', e => {
-      if (farmActive) { canvas.setPointerCapture(e.pointerId); farmJoystick = { active: true, pointerId: e.pointerId, originX: e.clientX, originY: e.clientY, knobX: e.clientX, knobY: e.clientY, radius: 52, dx: 0, dy: 0 }; return; }
-      if (slitherActive) { canvas.setPointerCapture(e.pointerId); joystick = { active: true, pointerId: e.pointerId, originX: e.clientX, originY: e.clientY, knobX: e.clientX, knobY: e.clientY, radius: 52 }; return; }
-      insertSubmenu.classList.remove('open'); closeEmojiWheel(); if (editingId) commitTextEdit();
-      canvas.setPointerCapture(e.pointerId); pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      const w = screenToWorld(e.clientX, e.clientY);
-      if (tool === 'pan') { lastPanCenter = { x: e.clientX, y: e.clientY }; return; }
-      if (roomLocked) return;
-      pushHistory();
-      if (tool === 'pen') { drawingStroke = { id: uid('s'), points: [{ x: w.x, y: w.y, t: performance.now(), wScale: 1 }], color: penColor, size: penSize / cam.zoom, mode: lineMode }; strokes.push(drawingStroke); window.syncDraftStroke?.(drawingStroke); scheduleRender(); }
-      else if (tool === 'eraser') eraseAt(w.x, w.y);
-    });
-    canvas.addEventListener('pointermove', e => {
-      if (farmActive) { if (farmJoystick.active && farmJoystick.pointerId === e.pointerId) updateFarmJoystick(e.clientX, e.clientY); return; }
-      if (slitherActive) { if (joystick.active && joystick.pointerId === e.pointerId) updateJoystick(e.clientX, e.clientY); return; }
-      if (!pointers.has(e.pointerId)) return; const w = screenToWorld(e.clientX, e.clientY);
-      if (tool === 'pan' && lastPanCenter) { cam.x -= (e.clientX - lastPanCenter.x) / cam.zoom; cam.y -= (e.clientY - lastPanCenter.y) / cam.zoom; lastPanCenter = { x: e.clientX, y: e.clientY }; scheduleRender(); }
-      else if (tool === 'pen' && drawingStroke) { drawingStroke.points.push({ x: w.x, y: w.y, t: performance.now(), wScale: 1 }); window.syncDraftStroke?.(drawingStroke); scheduleRender(); }
-      else if (tool === 'eraser') eraseAt(w.x, w.y);
-    });
-    function endPointer(e) {
-      if (farmActive) { if (farmJoystick.pointerId === e.pointerId) { farmJoystick.active = false; farmJoystick.pointerId = null; farmJoystick.dx = farmJoystick.dy = 0; } return; }
-      if (slitherActive) { if (joystick.pointerId === e.pointerId) { joystick.active = false; joystick.pointerId = null; } return; }
-      pointers.delete(e.pointerId);
-      if (!pointers.size) { lastPanCenter = null; if (drawingStroke) { window.syncStroke?.(drawingStroke); window.clearDraftStroke?.(); saveToLocal(); } drawingStroke = null; }
-    }
+    function scheduleRender() { if (slitherActive || farmActive || rafId) return; rafId = requestAnimationFrame(() => { rafId = null; render(); }); }
+    function render() { if (slitherActive || farmActive) return; const dpr = window.devicePixelRatio || 1, vw = window.innerWidth, vh = window.innerHeight; ctx.save(); ctx.setTransform(dpr,0,0,dpr,0,0); ctx.fillStyle = dark ? '#111318' : '#f6f7f9'; ctx.fillRect(0,0,vw,vh); ctx.translate(vw/2, vh/2); ctx.scale(cam.zoom, cam.zoom); ctx.translate(-cam.x, -cam.y); for (const s of strokes) { if (!s.points?.length) continue; ctx.strokeStyle = s.color || (dark ? WHITE_INK : BLACK_INK); ctx.lineWidth = s.size || 2; ctx.beginPath(); ctx.moveTo(s.points[0].x, s.points[0].y); for (let i = 1; i < s.points.length; i++) ctx.lineTo(s.points[i].x, s.points[i].y); ctx.stroke(); } ctx.restore(); }
+    function updateJoystick(sx, sy) { const dx = sx - joystick.originX, dy = sy - joystick.originY, dist = Math.hypot(dx, dy); if (dist > 6) { steerAngle = Math.atan2(dy, dx); const c = Math.min(dist, joystick.radius); joystick.knobX = joystick.originX + (dx / dist) * c; joystick.knobY = joystick.originY + (dy / dist) * c; } }
+    function updateFarmJoystick(sx, sy) { const dx = sx - farmJoystick.originX, dy = sy - farmJoystick.originY, dist = Math.hypot(dx, dy); farmJoystick.dx = dx; farmJoystick.dy = dy; if (dist > 4) { const c = Math.min(dist, farmJoystick.radius); farmJoystick.knobX = farmJoystick.originX + (dx / dist) * c; farmJoystick.knobY = farmJoystick.originY + (dy / dist) * c; } }
+    canvas.addEventListener('pointerdown', e => { if (farmActive) { canvas.setPointerCapture(e.pointerId); farmJoystick = { active: true, pointerId: e.pointerId, originX: e.clientX, originY: e.clientY, knobX: e.clientX, knobY: e.clientY, radius: 52, dx: 0, dy: 0 }; return; } if (slitherActive) { canvas.setPointerCapture(e.pointerId); joystick = { active: true, pointerId: e.pointerId, originX: e.clientX, originY: e.clientY, knobX: e.clientX, knobY: e.clientY, radius: 52 }; return; } canvas.setPointerCapture(e.pointerId); pointers.set(e.pointerId, { x: e.clientX, y: e.clientY }); const w = screenToWorld(e.clientX, e.clientY); if (tool === 'pan') { lastPanCenter = { x: e.clientX, y: e.clientY }; return; } if (roomLocked || tool !== 'pen') return; drawingStroke = { id: uid('s'), points: [{ x: w.x, y: w.y }], color: penColor, size: penSize / cam.zoom }; strokes.push(drawingStroke); window.syncDraftStroke?.(drawingStroke); scheduleRender(); });
+    canvas.addEventListener('pointermove', e => { if (farmActive) { if (farmJoystick.active && farmJoystick.pointerId === e.pointerId) updateFarmJoystick(e.clientX, e.clientY); return; } if (slitherActive) { if (joystick.active && joystick.pointerId === e.pointerId) updateJoystick(e.clientX, e.clientY); return; } if (!pointers.has(e.pointerId)) return; const w = screenToWorld(e.clientX, e.clientY); if (tool === 'pan' && lastPanCenter) { cam.x -= (e.clientX - lastPanCenter.x) / cam.zoom; cam.y -= (e.clientY - lastPanCenter.y) / cam.zoom; lastPanCenter = { x: e.clientX, y: e.clientY }; scheduleRender(); } else if (drawingStroke) { drawingStroke.points.push({ x: w.x, y: w.y }); window.syncDraftStroke?.(drawingStroke); scheduleRender(); } });
+    function endPointer(e) { if (farmActive) { if (farmJoystick.pointerId === e.pointerId) { farmJoystick.active = false; farmJoystick.dx = farmJoystick.dy = 0; } return; } if (slitherActive) { if (joystick.pointerId === e.pointerId) joystick.active = false; return; } pointers.delete(e.pointerId); if (!pointers.size) { lastPanCenter = null; if (drawingStroke) { window.syncStroke?.(drawingStroke); window.clearDraftStroke?.(); } drawingStroke = null; } }
     canvas.addEventListener('pointerup', endPointer); canvas.addEventListener('pointercancel', endPointer);
-
-    function setTool(t) { tool = t; document.querySelectorAll('[data-tool]').forEach(b => b.classList.toggle('active', b.dataset.tool === t)); updateRightRail(); scheduleRender(); }
-    document.querySelectorAll('[data-tool]').forEach(btn => { btn.onclick = () => setTool(btn.dataset.tool); });
-    document.getElementById('btnInsert').onclick = e => { e.stopPropagation(); insertSubmenu.classList.toggle('open'); };
-    document.getElementById('optInsertText').onclick = () => { insertSubmenu.classList.remove('open'); const it = { id: uid('t'), type: 'text', x: cam.x - 110, y: cam.y - 30, w: 220, h: 56, anchored: false, rev: 1, text: '', color: dark ? WHITE_INK : BLACK_INK, fontSize }; items.push(it); setTool('pan'); startEditingText(it); };
-    document.getElementById('optInsertImage').onclick = () => { insertSubmenu.classList.remove('open'); imageInput.value = ''; imageInput.click(); };
-    btnUndo.onclick = () => { if (!undoStack.length || roomActive) return; redoStack.push(serializeState()); restoreState(undoStack.pop()); };
-    btnRedo.onclick = () => { if (!redoStack.length || roomActive) return; undoStack.push(serializeState()); restoreState(redoStack.pop()); };
-    document.getElementById('btnTheme').onclick = () => { dark = !dark; document.body.classList.toggle('dark', dark); localStorage.setItem('canvas_dark', dark ? '1' : '0'); interconvertBWInScene(); updateRightRail(); scheduleRender(); };
+    document.querySelectorAll('[data-tool]').forEach(btn => { btn.onclick = () => { tool = btn.dataset.tool; document.querySelectorAll('[data-tool]').forEach(b => b.classList.toggle('active', b.dataset.tool === tool)); }; });
+    document.getElementById('btnTheme').onclick = () => { dark = !dark; document.body.classList.toggle('dark', dark); localStorage.setItem('canvas_dark', dark ? '1' : '0'); scheduleRender(); };
     document.getElementById('btnToggleUI').onclick = () => { const isMin = leftRail.classList.toggle('minimized'); rightRail.classList.toggle('minimized', isMin); };
     btnFullscreen.onclick = () => { if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {}); else document.exitFullscreen?.().catch(() => {}); };
-    btnFollowToggle.onclick = () => { followMode = !followMode; btnFollowToggle.textContent = `Follow: ${followMode ? 'On' : 'Off'}`; };
-    btnVanishToggle.onclick = () => { vanishInk = !vanishInk; btnVanishToggle.textContent = `Vanish Ink: ${vanishInk ? 'On' : 'Off'}`; };
-    btnLockToggle.onclick = () => { roomLocked = !roomLocked; window.setRoomLockUI(roomLocked); window.syncLockRemote?.(roomLocked); };
-    document.getElementById('btnCoinFlip').onclick = () => { emitPing(Math.random() < 0.5 ? '🪙H' : '🪙T', cam.x, cam.y); modalOverlay.classList.remove('open'); };
-    document.getElementById('btnDiceRoll').onclick = () => { const faces = ['1️⃣','2️⃣','3️⃣','4️⃣','5️⃣','6️⃣']; emitPing(faces[Math.floor(Math.random()*6)], cam.x, cam.y); modalOverlay.classList.remove('open'); };
+    btnLockToggle.onclick = () => { roomLocked = !roomLocked; window.setRoomLockUI?.(roomLocked); window.syncLockRemote?.(roomLocked); };
     document.getElementById('btnPlaySlither').onclick = () => { modalOverlay.classList.remove('open'); startSlither(); };
     document.getElementById('btnExitSlither').onclick = stopSlither;
     document.getElementById('btnPlayFarm').onclick = () => { modalOverlay.classList.remove('open'); startFarm(); };
     document.getElementById('btnExitFarm').onclick = stopFarm;
     document.getElementById('btnMenu').onclick = () => modalOverlay.classList.add('open');
     document.getElementById('btnCloseModal').onclick = () => modalOverlay.classList.remove('open');
-    document.getElementById('btnSaveLocal').onclick = () => { saveToLocal(); modalOverlay.classList.remove('open'); };
-    document.getElementById('btnClearCanvas').onclick = () => { strokes = []; items = []; window.clearRoomRemote?.(); saveToLocal(); scheduleRender(); modalOverlay.classList.remove('open'); };
-    document.getElementById('btnExportPNG').onclick = () => { const off = document.createElement('canvas'); off.width = canvas.width; off.height = canvas.height; off.getContext('2d').drawImage(canvas, 0, 0); off.toBlob(b => { if (!b) return; const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `canvas-${Date.now()}.png`; a.click(); }); modalOverlay.classList.remove('open'); };
-
-    loadFromLocal(); updateHistoryButtons(); updateRightRail(); resizeCanvas();
+    document.getElementById('btnClearCanvas').onclick = () => { strokes = []; window.clearRoomRemote?.(); scheduleRender(); modalOverlay.classList.remove('open'); };
+    window.setRoomModeUI = active => { roomActive = !!active; btnUndo.classList.toggle('disabled', roomActive); btnRedo.classList.toggle('disabled', roomActive); };
+    window.setRoomLockUI = locked => { roomLocked = !!locked; btnLockToggle.textContent = `Lock Room: ${roomLocked ? 'On' : 'Off'}`; };
+    resizeCanvas();
   </script>
 
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
-    import { getDatabase, ref, set, remove, get, onChildAdded, onChildChanged, onChildRemoved, onValue, onDisconnect } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js";
+    import { getDatabase, ref, set, remove, onChildAdded, onChildRemoved, onValue, onDisconnect } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js";
 
     const firebaseConfig = {
       apiKey: "AIzaSyBibygEc5Bq5FT811qroQdxMYVTV2kdc0E",
@@ -967,22 +686,16 @@
     const statusEl = document.getElementById('syncStatus');
     const roomInput = document.getElementById('roomInput');
     let currentRoom = '', joinToken = 0, unsubs = [];
-    const deletedStrokeIds = new Set();
     let activeDisconnect = null, slitherDisconnect = null, farmDisconnect = null;
 
     function detachListeners() { for (const off of unsubs) off(); unsubs = []; for (const d of [activeDisconnect, slitherDisconnect, farmDisconnect]) d?.cancel().catch(() => {}); }
-
-    function leaveRoom() {
-      stopSlither(); stopFarm(); detachListeners(); currentRoom = ''; remoteDrafts = {}; remoteSnakes = {}; pellets = {}; powerups = {}; remoteFarmPlayers = {};
-      window.setRoomModeUI?.(false); window.setRoomLockUI?.(false); statusEl.textContent = 'Offline (Local only)'; scheduleRender();
-    }
+    function leaveRoom() { stopSlither(); stopFarm(); detachListeners(); currentRoom = ''; remoteSnakes = {}; pellets = {}; powerups = {}; remoteFarmPlayers = {}; window.setRoomModeUI?.(false); statusEl.textContent = 'Offline (Local only)'; }
 
     async function joinRoom(rawRoom) {
       const roomId = (rawRoom || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
       if (roomId.length < 3) { statusEl.textContent = 'Enter a room code (3+ chars)'; return; }
       const token = ++joinToken; detachListeners(); currentRoom = roomId; roomInput.value = roomId;
       window.setRoomModeUI?.(true); statusEl.textContent = `Live: canvas_rooms/${roomId}`;
-
       activeDisconnect = onDisconnect(ref(db, `canvas_rooms/${roomId}/drafts/${CLIENT_ID}`)); activeDisconnect.remove().catch(() => {});
       slitherDisconnect = onDisconnect(ref(db, `canvas_rooms/${roomId}/slither/players/${CLIENT_ID}`)); slitherDisconnect.remove().catch(() => {});
       farmDisconnect = onDisconnect(ref(db, `canvas_rooms/${roomId}/farm/players/${CLIENT_ID}`)); farmDisconnect.remove().catch(() => {});
@@ -992,29 +705,31 @@
         onValue(ref(db, `canvas_rooms/${roomId}/farm/tiles`), snap => { if (token === joinToken) farmTiles = snap.val() || {}; }),
         onValue(ref(db, `canvas_rooms/${roomId}/farm/players`), snap => {
           if (token !== joinToken) return; const val = snap.val() || {}, next = {};
-          for (const [cid, p] of Object.entries(val)) {
-            if (cid !== CLIENT_ID && p && Number.isFinite(p.x)) {
-              const prev = remoteFarmPlayers[cid];
-              next[cid] = { x: prev ? prev.x : p.x, y: prev ? prev.y : p.y, tx: p.x, ty: p.y, angle: p.angle || 0, paletteIdx: p.paletteIdx || 0, tool: p.tool || 'hoe', wearingDress: !!p.wearingDress, walkPhase: prev?.walkPhase || 0, moving: false };
-            }
-          }
+          for (const [cid, p] of Object.entries(val)) if (cid !== CLIENT_ID && p && Number.isFinite(p.x)) { const prev = remoteFarmPlayers[cid]; next[cid] = { x: prev ? prev.x : p.x, y: prev ? prev.y : p.y, tx: p.x, ty: p.y, angle: p.angle || 0, paletteIdx: p.paletteIdx || 0, tool: p.tool || 'hoe', wearingDress: !!p.wearingDress, walkPhase: prev?.walkPhase || 0, moving: false }; }
           remoteFarmPlayers = next;
         }),
-        onChildAdded(ref(db, `canvas_rooms/${roomId}/farm/gifts/${CLIENT_ID}`), snap => {
-          if (token !== joinToken) return; const g = snap.val(); if (!g?.giftId) return;
-          window.onIncomingGift?.(g.giftId);
-          remove(ref(db, `canvas_rooms/${roomId}/farm/gifts/${CLIENT_ID}/${snap.key}`)).catch(() => {});
-        }),
+        onChildAdded(ref(db, `canvas_rooms/${roomId}/farm/gifts/${CLIENT_ID}`), snap => { if (token !== joinToken) return; const g = snap.val(); if (!g?.giftId) return; window.onIncomingGift?.(g.giftId); remove(ref(db, `canvas_rooms/${roomId}/farm/gifts/${CLIENT_ID}/${snap.key}`)).catch(() => {}); }),
         onValue(ref(db, `canvas_rooms/${roomId}/slither/players`), snap => {
           if (token !== joinToken) return; const val = snap.val() || {}, next = {};
-          for (const [cid, p] of Object.entries(val)) if (cid !== CLIENT_ID && p?.segs?.length) { const prev = remoteSnakes[cid]; next[cid] = { color: p.color, angle: p.angle, score: p.score || 0, shield: !!p.shield, targetSegs: p.segs, segs: prev?.segs || p.segs.map(s => ({ x: s.x, y: s.y })) }; }
+          for (const [cid, p] of Object.entries(val)) {
+            if (cid === CLIENT_ID || !p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
+            const prev = remoteSnakes[cid];
+            const incomingTrail = Array.isArray(p.trail) && p.trail.length ? p.trail : [{ x: p.x, y: p.y }];
+            const trail = prev?.trail?.length ? prev.trail.slice() : incomingTrail.slice();
+            if (!prev?.trail?.length) trail[0] = { x: p.x, y: p.y };
+            const score = p.score || 0, targetLen = desiredSegmentCount(score);
+            next[cid] = {
+              color: p.color || '#ef4444', angle: prev?.angle ?? (p.angle || 0), targetAngle: p.angle || 0,
+              tx: p.x, ty: p.y, boosting: !!p.boosting, score, shield: !!p.shield,
+              trail, segs: resampleFromTrail(trail, SEG_SPACING, targetLen)
+            };
+          }
           remoteSnakes = next;
         }),
         onValue(ref(db, `canvas_rooms/${roomId}/slither/pellets`), snap => { if (token === joinToken) pellets = snap.val() || {}; }),
         onValue(ref(db, `canvas_rooms/${roomId}/slither/powerups`), snap => { if (token === joinToken) powerups = snap.val() || {}; }),
-        onChildAdded(ref(db, `canvas_rooms/${roomId}/strokes`), snap => { if (token !== joinToken) return; const s = snap.val(); if (!s?.points?.length || deletedStrokeIds.has(snap.key) || strokes.some(x => x.id === snap.key)) return; s.id = snap.key; strokes.push(s); scheduleRender(); }),
-        onChildRemoved(ref(db, `canvas_rooms/${roomId}/strokes`), snap => { if (token === joinToken) { strokes = strokes.filter(x => x.id !== snap.key); scheduleRender(); } }),
-        onChildAdded(ref(db, `canvas_rooms/${roomId}/items`), snap => { if (token !== joinToken) return; const it = snap.val(); if (!it || items.some(x => x.id === snap.key)) return; it.id = snap.key; if (it.type === 'image' && it.src) it.imgEl = getCachedImage(it.src); items.push(it); scheduleRender(); })
+        onChildAdded(ref(db, `canvas_rooms/${roomId}/strokes`), snap => { if (token !== joinToken) return; const s = snap.val(); if (!s?.points?.length || strokes.some(x => x.id === snap.key)) return; s.id = snap.key; strokes.push(s); scheduleRender(); }),
+        onChildRemoved(ref(db, `canvas_rooms/${roomId}/strokes`), snap => { if (token === joinToken) { strokes = strokes.filter(x => x.id !== snap.key); scheduleRender(); } })
       );
     }
 
@@ -1024,7 +739,17 @@
     window.syncFarmGold = g => { if (currentRoom && Number.isFinite(g)) set(ref(db, `canvas_rooms/${currentRoom}/farm/gold`), g).catch(() => {}); };
     window.sendGiftToPlayer = (targetId, giftId) => { if (!currentRoom || !targetId) return; set(ref(db, `canvas_rooms/${currentRoom}/farm/gifts/${targetId}/${uid('g')}`), { giftId, from: CLIENT_ID, at: Date.now() }).catch(() => {}); };
 
-    window.syncSlitherPlayer = snake => { if (!currentRoom || !snake) return; set(ref(db, `canvas_rooms/${currentRoom}/slither/players/${CLIENT_ID}`), { color: snake.color, angle: Number(snake.angle.toFixed(2)), score: snake.score, shield: !!snake.shield, segs: snake.segs.slice(0, desiredSegmentCount(snake.score)).map(s => ({ x: Math.round(s.x), y: Math.round(s.y) })) }).catch(() => {}); };
+    window.syncSlitherPlayer = snake => {
+      if (!currentRoom || !snake?.trail?.length) return;
+      const head = snake.trail[0];
+      const keepPts = Math.min(snake.trail.length, desiredSegmentCount(snake.score) * 2 + 12);
+      set(ref(db, `canvas_rooms/${currentRoom}/slither/players/${CLIENT_ID}`), {
+        x: Math.round(head.x), y: Math.round(head.y),
+        angle: Number(snake.angle.toFixed(2)), boosting: !!snake.boosting,
+        color: snake.color, score: snake.score, shield: !!snake.shield,
+        trail: snake.trail.slice(0, keepPts).map(pt => ({ x: Math.round(pt.x), y: Math.round(pt.y) }))
+      }).catch(() => {});
+    };
     window.removeSlitherPlayer = () => { if (currentRoom) remove(ref(db, `canvas_rooms/${currentRoom}/slither/players/${CLIENT_ID}`)).catch(() => {}); };
     window.syncSlitherPellet = p => { if (currentRoom && p) set(ref(db, `canvas_rooms/${currentRoom}/slither/pellets/${p.id}`), p).catch(() => {}); };
     window.removeSlitherPellet = pid => { if (currentRoom && pid) remove(ref(db, `canvas_rooms/${currentRoom}/slither/pellets/${pid}`)).catch(() => {}); };
@@ -1032,21 +757,13 @@
     window.removeSlitherPowerup = uidKey => { if (currentRoom && uidKey) remove(ref(db, `canvas_rooms/${currentRoom}/slither/powerups/${uidKey}`)).catch(() => {}); };
 
     window.syncLockRemote = locked => { if (currentRoom) set(ref(db, `canvas_rooms/${currentRoom}/locked`), !!locked).catch(() => {}); };
-    window.syncLaserRemote = l => { if (currentRoom && l?.points?.length) set(ref(db, `canvas_rooms/${currentRoom}/lasers/${CLIENT_ID}`), { points: l.points, size: l.size || 5 }).catch(() => {}); };
-    window.clearLaserRemote = () => { if (currentRoom) remove(ref(db, `canvas_rooms/${currentRoom}/lasers/${CLIENT_ID}`)).catch(() => {}); };
-    window.syncPing = ping => { if (currentRoom && ping) set(ref(db, `canvas_rooms/${currentRoom}/pings/${ping.id}`), { x: ping.x, y: ping.y, emoji: ping.emoji, sender: CLIENT_ID }).catch(() => {}); };
-    window.syncDraftStroke = s => { if (currentRoom && s?.points?.length) { const { _lastDraft, ...clean } = s; set(ref(db, `canvas_rooms/${currentRoom}/drafts/${CLIENT_ID}`), clean).catch(() => {}); } };
+    window.syncDraftStroke = s => { if (currentRoom && s?.points?.length) set(ref(db, `canvas_rooms/${currentRoom}/drafts/${CLIENT_ID}`), s).catch(() => {}); };
     window.clearDraftStroke = () => { if (currentRoom) remove(ref(db, `canvas_rooms/${currentRoom}/drafts/${CLIENT_ID}`)).catch(() => {}); };
-    window.syncStroke = s => { if (currentRoom && s?.points?.length) { const { _lastDraft, ...clean } = s; clean.id = clean.id || uid('s'); set(ref(db, `canvas_rooms/${currentRoom}/strokes/${clean.id}`), clean).catch(() => {}); } };
-    window.deleteStrokeRemote = id => { if (currentRoom && id) { deletedStrokeIds.add(id); remove(ref(db, `canvas_rooms/${currentRoom}/strokes/${id}`)).catch(() => {}); } };
-    window.syncItem = it => { if (currentRoom && it) { const { imgEl, syncSrc, ...clean } = it; if (it.type === 'image' && syncSrc) clean.src = syncSrc; set(ref(db, `canvas_rooms/${currentRoom}/items/${it.id}`), clean).catch(() => {}); } };
-    window.deleteItemRemote = id => { if (currentRoom && id) remove(ref(db, `canvas_rooms/${currentRoom}/items/${id}`)).catch(() => {}); };
+    window.syncStroke = s => { if (currentRoom && s?.points?.length) { s.id = s.id || uid('s'); set(ref(db, `canvas_rooms/${currentRoom}/strokes/${s.id}`), s).catch(() => {}); } };
     window.clearRoomRemote = () => { if (currentRoom) remove(ref(db, `canvas_rooms/${currentRoom}`)).catch(() => {}); };
 
     document.getElementById('btnJoinRoom').onclick = () => { joinRoom(roomInput.value); modalOverlay.classList.remove('open'); };
     document.getElementById('btnLeaveRoom').onclick = () => { leaveRoom(); modalOverlay.classList.remove('open'); };
-    document.getElementById('btnCopyInvite').onclick = async () => { const code = (roomInput.value || currentRoom || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, ''); if (code.length < 3) return; if (!currentRoom) await joinRoom(code); const u = new URL(location.href); u.searchParams.set('room', code); try { await navigator.clipboard.writeText(u.toString()); statusEl.textContent = 'Room link copied'; } catch (e) {} };
-
     const initialRoom = new URLSearchParams(location.search).get('room');
     if (initialRoom) { roomInput.value = initialRoom; joinRoom(initialRoom); }
   </script>
