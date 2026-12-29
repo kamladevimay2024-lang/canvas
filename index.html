@@ -84,7 +84,7 @@
     .rail-right { right: max(8px, env(safe-area-inset-right)); }
     .rail.minimized .hide-on-min { display: none; }
     .rail-right.minimized { display: none; }
-    body.ui-hidden .rail, body.slither-active .rail {
+    body.ui-hidden .rail, body.slither-active .rail, body.farm-active .rail {
       opacity: 0;
       pointer-events: none;
     }
@@ -110,7 +110,7 @@
       white-space: nowrap;
     }
     body.slither-active #slitherHUD { display: flex; }
-    #btnExitSlither {
+    #btnExitSlither, #btnExitFarm {
       padding: 4px 10px;
       border-radius: 999px;
       border: none;
@@ -120,6 +120,96 @@
       font-weight: 700;
       cursor: pointer;
     }
+
+    /* Farm HUD */
+    #farmHUD {
+      position: fixed;
+      top: max(12px, env(safe-area-inset-top));
+      left: 50%;
+      transform: translateX(-50%);
+      display: none;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: var(--panel);
+      border: 1px solid var(--panel-border);
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(12px);
+      z-index: 42;
+      font-size: 13px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    body.farm-active #farmHUD { display: flex; }
+
+    #farmToolbar {
+      position: fixed;
+      bottom: max(14px, env(safe-area-inset-bottom));
+      left: 50%;
+      transform: translateX(-50%);
+      display: none;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 8px;
+      border-radius: 18px;
+      background: var(--panel);
+      border: 1px solid var(--panel-border);
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(12px);
+      z-index: 42;
+      max-width: calc(100vw - 24px);
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    #farmToolbar::-webkit-scrollbar { display: none; }
+    body.farm-active #farmToolbar { display: flex; }
+
+    .farm-tool {
+      min-width: 48px;
+      height: 46px;
+      padding: 0 10px;
+      border-radius: 12px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 600;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 1px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .farm-tool .ico { font-size: 17px; line-height: 1; }
+    .farm-tool.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    #farmActionBtn {
+      position: fixed;
+      right: max(18px, env(safe-area-inset-right));
+      bottom: calc(max(14px, env(safe-area-inset-bottom)) + 72px);
+      width: 62px;
+      height: 62px;
+      border-radius: 50%;
+      border: 2px solid rgba(255, 255, 255, 0.7);
+      background: #16a34a;
+      color: #fff;
+      font-size: 26px;
+      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.28);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      z-index: 43;
+    }
+    #farmActionBtn:active { transform: scale(0.92); }
+    body.farm-active #farmActionBtn { display: flex; }
 
     .btn {
       width: 44px;
@@ -138,45 +228,18 @@
       transition: background 0.15s, border-color 0.15s, transform 0.1s;
     }
     .btn:active { transform: scale(0.93); }
-    .btn.disabled {
-      opacity: 0.38;
-      cursor: not-allowed;
-    }
-    .btn.active {
-      background: var(--accent-soft);
-      border-color: var(--accent);
-      color: var(--accent);
-    }
+    .btn.disabled { opacity: 0.38; cursor: not-allowed; }
+    .btn.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
     .btn.danger { color: var(--danger); }
-    .btn.small {
-      width: 46px;
-      height: 32px;
-      min-height: 32px;
-      font-size: 11px;
-    }
+    .btn.small { width: 46px; height: 32px; min-height: 32px; font-size: 11px; }
 
-    .divider {
-      width: 24px;
-      height: 1px;
-      background: var(--panel-border);
-      margin: 2px 0;
-      flex-shrink: 0;
-    }
+    .divider { width: 24px; height: 1px; background: var(--panel-border); margin: 2px 0; flex-shrink: 0; }
 
     .swatch {
-      width: 26px;
-      height: 26px;
-      min-height: 26px;
-      border-radius: 50%;
-      border: 2px solid rgba(128, 128, 128, 0.35);
-      cursor: pointer;
-      flex-shrink: 0;
+      width: 26px; height: 26px; min-height: 26px; border-radius: 50%;
+      border: 2px solid rgba(128, 128, 128, 0.35); cursor: pointer; flex-shrink: 0;
     }
-    .swatch.active {
-      border-color: var(--accent);
-      box-shadow: 0 0 0 2px var(--accent-soft);
-      transform: scale(1.1);
-    }
+    .swatch.active { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); transform: scale(1.1); }
 
     .submenu {
       position: fixed;
@@ -197,23 +260,11 @@
     .submenu.open { display: flex; }
 
     .submenu-item {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      padding: 10px 14px;
-      border-radius: 12px;
-      border: none;
-      background: transparent;
-      color: var(--text);
-      font-size: 15px;
-      font-weight: 500;
-      cursor: pointer;
-      white-space: nowrap;
+      display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 12px;
+      border: none; background: transparent; color: var(--text); font-size: 15px; font-weight: 500;
+      cursor: pointer; white-space: nowrap;
     }
-    .submenu-item:active, .submenu-item.active {
-      background: var(--accent-soft);
-      color: var(--accent);
-    }
+    .submenu-item:active, .submenu-item.active { background: var(--accent-soft); color: var(--accent); }
 
     #zoomToast {
       position: fixed;
@@ -235,87 +286,33 @@
     #zoomToast.show { opacity: 1; }
 
     #textEditor {
-      position: fixed;
-      display: none;
-      background: transparent;
-      border: 2px dashed var(--accent);
-      border-radius: 6px;
-      outline: none;
-      resize: none;
-      overflow: hidden;
-      margin: 0;
-      padding: 4px 6px;
-      line-height: 1.35;
-      color: var(--text);
-      z-index: 35;
-      user-select: text;
-      -webkit-user-select: text;
-      font-family: inherit;
+      position: fixed; display: none; background: transparent; border: 2px dashed var(--accent);
+      border-radius: 6px; outline: none; resize: none; overflow: hidden; margin: 0; padding: 4px 6px;
+      line-height: 1.35; color: var(--text); z-index: 35; user-select: text; -webkit-user-select: text; font-family: inherit;
     }
 
     #imageInput { display: none; }
 
-    .badge {
-      font-size: 11px;
-      font-weight: 600;
-      color: var(--muted);
-      text-align: center;
-      line-height: 1.25;
-    }
+    .badge { font-size: 11px; font-weight: 600; color: var(--muted); text-align: center; line-height: 1.25; }
 
-    /* Radial Emoji Picker Wheel */
-    #emojiWheel {
-      position: fixed;
-      display: none;
-      width: 0;
-      height: 0;
-      z-index: 45;
-    }
+    #emojiWheel { position: fixed; display: none; width: 0; height: 0; z-index: 45; }
     #emojiWheel.open { display: block; }
     .wheel-ring {
-      position: absolute;
-      left: -82px;
-      top: -82px;
-      width: 164px;
-      height: 164px;
-      border-radius: 50%;
-      background: var(--panel);
-      border: 1px solid var(--panel-border);
-      box-shadow: var(--shadow);
-      backdrop-filter: blur(12px);
-      pointer-events: none;
+      position: absolute; left: -82px; top: -82px; width: 164px; height: 164px; border-radius: 50%;
+      background: var(--panel); border: 1px solid var(--panel-border); box-shadow: var(--shadow);
+      backdrop-filter: blur(12px); pointer-events: none;
     }
     .wheel-item {
-      position: absolute;
-      width: 38px;
-      height: 38px;
-      margin-left: -19px;
-      margin-top: -19px;
-      border-radius: 50%;
-      border: 1px solid transparent;
-      background: transparent;
-      font-size: 20px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
+      position: absolute; width: 38px; height: 38px; margin-left: -19px; margin-top: -19px;
+      border-radius: 50%; border: 1px solid transparent; background: transparent; font-size: 20px;
+      display: flex; align-items: center; justify-content: center; cursor: pointer;
       transition: transform 0.12s, background 0.12s;
     }
-    .wheel-item:hover, .wheel-item:active {
-      background: var(--accent-soft);
-      border-color: var(--accent);
-      transform: scale(1.18);
-    }
+    .wheel-item:hover, .wheel-item:active { background: var(--accent-soft); border-color: var(--accent); transform: scale(1.18); }
 
-    /* Crisp DOM emoji reaction pop */
     .ping-pop {
-      position: fixed;
-      transform: translate(-50%, -50%);
-      font-size: 42px;
-      line-height: 1;
-      pointer-events: none;
-      z-index: 38;
-      filter: drop-shadow(0 3px 10px rgba(0, 0, 0, 0.35));
+      position: fixed; transform: translate(-50%, -50%); font-size: 42px; line-height: 1;
+      pointer-events: none; z-index: 38; filter: drop-shadow(0 3px 10px rgba(0, 0, 0, 0.35));
       animation: pingFade 2.2s ease-out forwards;
     }
     @keyframes pingFade {
@@ -327,77 +324,34 @@
     }
 
     #modalOverlay {
-      position: fixed;
-      inset: 0;
-      background: rgba(0, 0, 0, 0.45);
-      display: none;
-      align-items: center;
-      justify-content: center;
-      z-index: 50;
+      position: fixed; inset: 0; background: rgba(0, 0, 0, 0.45); display: none;
+      align-items: center; justify-content: center; z-index: 50;
       padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
       overflow-y: auto;
     }
     #modalOverlay.open { display: flex; }
     .modal {
-      width: 100%;
-      max-width: 340px;
-      max-height: calc(100dvh - 24px);
-      overflow-y: auto;
-      -webkit-overflow-scrolling: touch;
-      background: var(--panel);
-      border: 1px solid var(--panel-border);
-      border-radius: 18px;
-      padding: 16px;
-      box-shadow: var(--shadow);
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
+      width: 100%; max-width: 340px; max-height: calc(100dvh - 24px); overflow-y: auto;
+      -webkit-overflow-scrolling: touch; background: var(--panel); border: 1px solid var(--panel-border);
+      border-radius: 18px; padding: 16px; box-shadow: var(--shadow);
+      display: flex; flex-direction: column; gap: 10px;
     }
     .modal h3 { margin: 0 0 4px 0; font-size: 16px; }
     .modal-btn {
-      padding: 10px 14px;
-      border-radius: 12px;
-      border: 1px solid var(--panel-border);
-      background: transparent;
-      color: var(--text);
-      font-size: 14px;
-      font-weight: 600;
-      cursor: pointer;
+      padding: 10px 14px; border-radius: 12px; border: 1px solid var(--panel-border);
+      background: transparent; color: var(--text); font-size: 14px; font-weight: 600; cursor: pointer;
     }
-    .modal-btn.primary {
-      background: var(--accent);
-      border-color: var(--accent);
-      color: #fff;
-    }
-    .modal-btn.active-toggle {
-      background: var(--accent-soft);
-      border-color: var(--accent);
-      color: var(--accent);
-    }
-    .room-row {
-      display: flex;
-      gap: 6px;
-      flex-wrap: wrap;
-    }
+    .modal-btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .modal-btn.active-toggle { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+    .room-row { display: flex; gap: 6px; flex-wrap: wrap; }
     .room-input {
-      flex: 1;
-      min-width: 140px;
-      padding: 10px 12px;
-      border-radius: 12px;
-      border: 1px solid var(--panel-border);
-      background: transparent;
-      color: var(--text);
-      font-size: 14px;
-      user-select: text;
-      -webkit-user-select: text;
+      flex: 1; min-width: 140px; padding: 10px 12px; border-radius: 12px;
+      border: 1px solid var(--panel-border); background: transparent; color: var(--text);
+      font-size: 14px; user-select: text; -webkit-user-select: text;
     }
 
     @media (orientation: landscape) and (max-height: 500px) {
-      .modal {
-        max-width: 460px;
-        padding: 12px 14px;
-        gap: 7px;
-      }
+      .modal { max-width: 460px; padding: 12px 14px; gap: 7px; }
       .modal h3 { font-size: 14px; margin-bottom: 2px; }
       .modal-btn { padding: 7px 10px; font-size: 13px; }
       .room-input { padding: 7px 10px; font-size: 13px; }
@@ -419,6 +373,27 @@
     <span>👥 <span id="slitherPlayers">1</span></span>
     <button id="btnExitSlither">Exit</button>
   </div>
+
+  <!-- FARM HUD -->
+  <div id="farmHUD">
+    <span>💰 <span id="farmGold">20</span></span>
+    <span id="farmPhase">☀️</span>
+    <span style="color:var(--muted);">|</span>
+    <span>👥 <span id="farmPlayers">1</span></span>
+    <button id="btnExitFarm">Exit</button>
+  </div>
+
+  <!-- FARM BOTTOM TOOLBAR -->
+  <div id="farmToolbar">
+    <button class="farm-tool active" data-ftool="hoe"><span class="ico">⛏️</span><span>Hoe</span></button>
+    <button class="farm-tool" data-ftool="turnip"><span class="ico">🌱</span><span>Turnip 2g</span></button>
+    <button class="farm-tool" data-ftool="strawberry"><span class="ico">🍓</span><span>Berry 6g</span></button>
+    <button class="farm-tool" data-ftool="sunflower"><span class="ico">🌻</span><span>Flower 12g</span></button>
+    <button class="farm-tool" data-ftool="water"><span class="ico">💧</span><span>Water</span></button>
+    <button class="farm-tool" data-ftool="harvest"><span class="ico">🧺</span><span>Harvest</span></button>
+    <button class="farm-tool" data-ftool="lantern"><span class="ico">🏮</span><span>Lamp 10g</span></button>
+  </div>
+  <button id="farmActionBtn" title="Use Tool">⛏️</button>
 
   <!-- LONG-PRESS RADIAL EMOJI WHEEL -->
   <div id="emojiWheel">
@@ -444,14 +419,8 @@
 
   <!-- PLUS (+) INSERT SUBMENU -->
   <div class="submenu" id="insertSubmenu">
-    <button class="submenu-item" id="optInsertText">
-      <span>T</span>
-      <span>Add Text</span>
-    </button>
-    <button class="submenu-item" id="optInsertImage">
-      <span>🖼️</span>
-      <span>Add Image</span>
-    </button>
+    <button class="submenu-item" id="optInsertText"><span>T</span><span>Add Text</span></button>
+    <button class="submenu-item" id="optInsertImage"><span>🖼️</span><span>Add Image</span></button>
   </div>
 
   <!-- RIGHT MARGIN RAIL -->
@@ -481,7 +450,10 @@
         <button class="modal-btn" style="flex:1;" id="btnCoinFlip">🪙 Coin Flip</button>
         <button class="modal-btn" style="flex:1;" id="btnDiceRoll">🎲 Roll Dice</button>
       </div>
-      <button class="modal-btn primary" id="btnPlaySlither">🐍 Play Slither in Room</button>
+      <div class="room-row">
+        <button class="modal-btn primary" style="flex:1;" id="btnPlaySlither">🐍 Slither</button>
+        <button class="modal-btn primary" style="flex:1; background:#16a34a; border-color:#16a34a;" id="btnPlayFarm">🌾 Co-op Farm</button>
+      </div>
       <div class="badge" style="text-align:left;">Tip: Hold empty canvas to drop an emoji reaction</div>
       <div id="syncStatus" class="badge" style="text-align:left;">Offline (Local only)</div>
       <div class="divider" style="width:100%;"></div>
@@ -512,6 +484,10 @@
     const slitherScoreEl = document.getElementById('slitherScore');
     const slitherBuffsEl = document.getElementById('slitherBuffs');
     const slitherPlayersEl = document.getElementById('slitherPlayers');
+    const farmGoldEl = document.getElementById('farmGold');
+    const farmPhaseEl = document.getElementById('farmPhase');
+    const farmPlayersEl = document.getElementById('farmPlayers');
+    const farmActionBtn = document.getElementById('farmActionBtn');
 
     const BLACK_INK = '#18181b';
     const WHITE_INK = '#f1f5f9';
@@ -535,233 +511,439 @@
     const VANISH_MS = 5000;
     const PING_LIFE_MS = 2200;
 
-    function uid(prefix) {
-      return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-    }
-
+    function uid(prefix) { return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`; }
     const CLIENT_ID = uid('c');
 
     // App State
-    let tool = 'pen';
-    let lineMode = 'free';
-    let eraserMode = 'stroke';
+    let tool = 'pen', lineMode = 'free', eraserMode = 'stroke';
     let cam = { x: 0, y: 0, zoom: 1 };
-
-    let lastActivePos = null;
-    let arrowHitBox = null;
+    let lastActivePos = null, arrowHitBox = null;
     let dark = localStorage.getItem('canvas_dark') === '1';
     if (dark) document.body.classList.add('dark');
-
-    let penColor = dark ? WHITE_INK : BLACK_INK;
-    let penSize = 2;
-    let eraserSize = 24;
-    let fontSize = 20;
+    let penColor = dark ? WHITE_INK : BLACK_INK, penSize = 2, eraserSize = 24, fontSize = 20;
 
     // Room Fun State
-    let followMode = false;
-    let vanishInk = false;
-    let roomLocked = false;
-    let laserTrails = [];
-    let remoteLasers = {};
-    let activeLaser = null;
-    let pings = [];
+    let followMode = false, vanishInk = false, roomLocked = false;
+    let laserTrails = [], remoteLasers = {}, activeLaser = null, pings = [];
     const vanishTimers = new Map();
     let wheelWorldPos = null;
 
     // Slither Game State
-    const ARENA_SIZE = 1500;
-    const SEG_SPACING = 7;
-    const PELLET_TARGET = 32;
-    const POWERUP_TARGET = 5;
-    let slitherActive = false;
-    let slitherRAF = null;
-    let slitherLastTime = 0;
-    let slitherLastSync = 0;
-    let mySnake = null;
-    let remoteSnakes = {};
-    let pellets = {};
-    let powerups = {};
-    let steerAngle = 0;
+    const ARENA_SIZE = 1500, SEG_SPACING = 7, PELLET_TARGET = 32, POWERUP_TARGET = 5;
+    let slitherActive = false, slitherRAF = null, slitherLastTime = 0, slitherLastSync = 0;
+    let mySnake = null, remoteSnakes = {}, pellets = {}, powerups = {}, steerAngle = 0;
     let joystick = { active: false, pointerId: null, originX: 0, originY: 0, knobX: 0, knobY: 0, radius: 52 };
     let buffs = { boostUntil: 0, shield: false, magnetUntil: 0 };
 
-    // Scene Objects
-    let strokes = [];
-    let remoteDrafts = {};
-    let items = [];
-    let undoStack = [];
-    let redoStack = [];
-    let roomActive = false;
-    let warnedStrokeCap = false;
-    let warnedItemCap = false;
-    const imageCache = new Map();
+    // Co-op Farm Game State
+    const FARM_GRID = 12, FARM_TILE = 52;
+    const FARM_SIZE = FARM_GRID * FARM_TILE;
+    const CROPS = {
+      turnip:     { name: 'Turnip', cost: 2, sell: 8,  growMs: 15000, icon: '🥬' },
+      strawberry: { name: 'Berry',  cost: 6, sell: 22, growMs: 35000, icon: '🍓' },
+      sunflower:  { name: 'Flower', cost: 12, sell: 45, growMs: 60000, icon: '🌻' }
+    };
+    const FARM_TOOL_ICONS = { hoe: '⛏️', turnip: '🌱', strawberry: '🍓', sunflower: '🌻', water: '💧', harvest: '🧺', lantern: '🏮' };
+    let farmActive = false, farmRAF = null, farmLastTime = 0, farmLastSync = 0;
+    let farmTool = 'hoe';
+    let farmGold = 20;
+    let farmTiles = {}; // "x_y" -> { tilled, watered, crop, plantedAt, lantern }
+    let farmPlayer = { x: FARM_SIZE / 2, y: FARM_SIZE / 2 + 40, angle: -Math.PI / 2, color: '#3b82f6' };
+    let remoteFarmPlayers = {};
+    let farmFloatTexts = [];
+    let farmJoystick = { active: false, pointerId: null, originX: 0, originY: 0, knobX: 0, knobY: 0, radius: 52, dx: 0, dy: 0 };
 
-    let selectedId = null;
-    let cropMode = false;
+    // Scene Objects
+    let strokes = [], remoteDrafts = {}, items = [], undoStack = [], redoStack = [];
+    let roomActive = false, warnedStrokeCap = false, warnedItemCap = false;
+    const imageCache = new Map();
+    let selectedId = null, cropMode = false;
 
     // Interaction State
     const pointers = new Map();
-    let drawingStroke = null;
-    let draggingItem = null;
-    let lastPinchDist = 0;
-    let lastPanCenter = null;
-    let isPinching = false;
-    let lastTap = { time: 0, id: null };
-    let editingId = null;
-    let toastTimer = null;
-    let rafId = null;
-    let animLoopId = null;
+    let drawingStroke = null, draggingItem = null, lastPinchDist = 0, lastPanCenter = null, isPinching = false;
+    let lastTap = { time: 0, id: null }, editingId = null, toastTimer = null, rafId = null, animLoopId = null;
+    let holdTimer = null, holdStart = null, emojiHoldTimer = null, emojiHoldStart = null;
 
-    let holdTimer = null;
-    let holdStart = null;
-    let emojiHoldTimer = null;
-    let emojiHoldStart = null;
-
-    function desiredSegmentCount(score) {
-      return Math.min(120, 14 + Math.floor((score || 0) * 0.8));
+    // ==================== CO-OP FARM ====================
+    function saveFarmLocal() {
+      try { localStorage.setItem('canvas_farm_local_v1', JSON.stringify({ gold: farmGold, tiles: farmTiles })); } catch (e) {}
+    }
+    function loadFarmLocal() {
+      try {
+        const raw = localStorage.getItem('canvas_farm_local_v1');
+        if (!raw) return;
+        const d = JSON.parse(raw);
+        if (Number.isFinite(d.gold)) farmGold = d.gold;
+        if (d.tiles && typeof d.tiles === 'object') farmTiles = d.tiles;
+      } catch (e) {}
     }
 
-    function resampleSpine(points, spacing, count) {
-      if (!points || points.length === 0) return [];
-      if (points.length === 1 || count <= 1) return [{ x: points[0].x, y: points[0].y }];
+    function addFarmFloatText(x, y, text, color = '#facc15') {
+      farmFloatTexts.push({ x, y, text, color, born: performance.now() });
+    }
 
-      const out = [{ x: points[0].x, y: points[0].y }];
-      let segIdx = 0;
-      let segStart = points[0];
-      let carry = 0;
+    function startFarm() {
+      if (slitherActive) stopSlither();
+      if (farmActive) return;
+      farmActive = true;
+      document.body.classList.add('farm-active');
+      insertSubmenu.classList.remove('open');
+      closeEmojiWheel();
+      if (editingId) commitTextEdit();
+      if (!roomActive) loadFarmLocal();
+      farmPlayer.color = SLITHER_COLORS[Math.floor(Math.random() * SLITHER_COLORS.length)];
+      farmLastTime = performance.now();
+      farmLastSync = 0;
+      farmGoldEl.textContent = String(farmGold);
+      window.syncFarmPlayer?.(farmPlayer, farmTool);
+      farmLoop(performance.now());
+      showToast('Drag to walk • Tap green button to farm!', 1800);
+    }
 
-      while (out.length < count && segIdx < points.length - 1) {
-        const segEnd = points[segIdx + 1];
-        const dx = segEnd.x - segStart.x;
-        const dy = segEnd.y - segStart.y;
-        const segLen = Math.hypot(dx, dy);
+    function stopFarm() {
+      if (!farmActive) return;
+      farmActive = false;
+      farmJoystick.active = false;
+      farmJoystick.pointerId = null;
+      farmJoystick.dx = farmJoystick.dy = 0;
+      document.body.classList.remove('farm-active');
+      if (farmRAF) { cancelAnimationFrame(farmRAF); farmRAF = null; }
+      window.removeFarmPlayer?.();
+      render();
+    }
 
-        if (segLen < 0.0001) {
-          segIdx++;
-          segStart = segEnd;
-          continue;
+    function getTargetFarmTile() {
+      const tx = Math.floor((farmPlayer.x + Math.cos(farmPlayer.angle) * 28) / FARM_TILE);
+      const ty = Math.floor((farmPlayer.y + Math.sin(farmPlayer.angle) * 28) / FARM_TILE);
+      if (tx < 0 || ty < 0 || tx >= FARM_GRID || ty >= FARM_GRID) return null;
+      return { tx, ty, key: `${tx}_${ty}` };
+    }
+
+    function useFarmTool() {
+      if (!farmActive) return;
+      const target = getTargetFarmTile();
+      if (!target) return;
+      const { tx, ty, key } = target;
+      const cx = tx * FARM_TILE + FARM_TILE / 2;
+      const cy = ty * FARM_TILE + FARM_TILE / 2;
+      const tile = { ...(farmTiles[key] || {}) };
+      const now = Date.now();
+
+      if (farmTool === 'hoe') {
+        if (tile.lantern) { showToast('Lamp placed here', 1000); return; }
+        if (!tile.tilled) {
+          tile.tilled = true;
+          farmTiles[key] = tile;
+          window.syncFarmTile?.(key, tile);
+          if (!roomActive) saveFarmLocal();
         }
+      } else if (farmTool === 'turnip' || farmTool === 'strawberry' || farmTool === 'sunflower') {
+        const def = CROPS[farmTool];
+        if (!tile.tilled) { showToast('Till soil with Hoe first', 1100); return; }
+        if (tile.crop) { showToast('Already planted', 900); return; }
+        if (farmGold < def.cost) { showToast(`Need ${def.cost}g`, 1000); return; }
+        farmGold -= def.cost;
+        farmGoldEl.textContent = String(farmGold);
+        tile.crop = farmTool;
+        tile.plantedAt = now;
+        farmTiles[key] = tile;
+        addFarmFloatText(cx, cy - 10, `-${def.cost}g`, '#f87171');
+        window.syncFarmGold?.(farmGold);
+        window.syncFarmTile?.(key, tile);
+        if (!roomActive) saveFarmLocal();
+      } else if (farmTool === 'water') {
+        if (!tile.tilled) { showToast('Nothing tilled here', 900); return; }
+        tile.watered = true;
+        if (tile.crop && !tile.plantedAt) tile.plantedAt = now;
+        farmTiles[key] = tile;
+        addFarmFloatText(cx, cy - 10, '💧', '#38bdf8');
+        window.syncFarmTile?.(key, tile);
+        if (!roomActive) saveFarmLocal();
+      } else if (farmTool === 'harvest') {
+        if (!tile.crop || !tile.watered) { showToast(tile.crop ? 'Water crop to grow!' : 'Nothing to harvest', 1100); return; }
+        const def = CROPS[tile.crop];
+        const age = now - (tile.plantedAt || now);
+        if (!def || age < def.growMs) {
+          const left = Math.max(1, Math.ceil((def.growMs - age) / 1000));
+          showToast(`Growing... ${left}s left`, 950);
+          return;
+        }
+        farmGold += def.sell;
+        farmGoldEl.textContent = String(farmGold);
+        addFarmFloatText(cx, cy - 12, `+${def.sell}g`, '#4ade80');
+        tile.crop = null;
+        tile.plantedAt = null;
+        tile.watered = false;
+        farmTiles[key] = tile;
+        window.syncFarmGold?.(farmGold);
+        window.syncFarmTile?.(key, tile);
+        if (!roomActive) saveFarmLocal();
+      } else if (farmTool === 'lantern') {
+        if (tile.lantern) {
+          tile.lantern = false;
+          farmTiles[key] = tile;
+          window.syncFarmTile?.(key, tile);
+          if (!roomActive) saveFarmLocal();
+          return;
+        }
+        if (farmGold < 10) { showToast('Need 10g for Lamp', 1000); return; }
+        farmGold -= 10;
+        farmGoldEl.textContent = String(farmGold);
+        tile.lantern = true;
+        tile.crop = null;
+        farmTiles[key] = tile;
+        addFarmFloatText(cx, cy - 10, '-10g', '#facc15');
+        window.syncFarmGold?.(farmGold);
+        window.syncFarmTile?.(key, tile);
+        if (!roomActive) saveFarmLocal();
+      }
+    }
 
+    document.querySelectorAll('.farm-tool').forEach(btn => {
+      btn.onclick = () => {
+        farmTool = btn.dataset.ftool;
+        document.querySelectorAll('.farm-tool').forEach(b => b.classList.toggle('active', b.dataset.ftool === farmTool));
+        farmActionBtn.textContent = FARM_TOOL_ICONS[farmTool] || '⛏️';
+      };
+    });
+    farmActionBtn.onclick = useFarmTool;
+    window.addEventListener('keydown', e => {
+      if (farmActive && e.code === 'Space') { e.preventDefault(); useFarmTool(); }
+    });
+
+    function stepFarm(dt) {
+      // Smoothly interpolate remote players
+      for (const rp of Object.values(remoteFarmPlayers)) {
+        if (!rp) continue;
+        const a = Math.min(1, dt * 14);
+        rp.x += ((rp.tx ?? rp.x) - rp.x) * a;
+        rp.y += ((rp.ty ?? rp.y) - rp.y) * a;
+      }
+
+      if (farmJoystick.active && (farmJoystick.dx !== 0 || farmJoystick.dy !== 0)) {
+        const mag = Math.min(1, Math.hypot(farmJoystick.dx, farmJoystick.dy) / farmJoystick.radius);
+        const ang = Math.atan2(farmJoystick.dy, farmJoystick.dx);
+        farmPlayer.angle = ang;
+        const speed = 155 * mag;
+        farmPlayer.x = Math.max(18, Math.min(FARM_SIZE - 18, farmPlayer.x + Math.cos(ang) * speed * dt));
+        farmPlayer.y = Math.max(18, Math.min(FARM_SIZE - 18, farmPlayer.y + Math.sin(ang) * speed * dt));
+      }
+
+      const now = performance.now();
+      farmFloatTexts = farmFloatTexts.filter(ft => now - ft.born < 1100);
+    }
+
+    function drawFarmPlayer(c, p, isMe) {
+      c.save();
+      c.translate(p.x, p.y);
+      c.fillStyle = 'rgba(0,0,0,0.22)';
+      c.beginPath(); c.ellipse(0, 11, 11, 5, 0, 0, Math.PI * 2); c.fill();
+      c.fillStyle = p.color || '#3b82f6';
+      c.beginPath(); c.arc(0, 0, 12, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = isMe ? '#ffffff' : 'rgba(255,255,255,0.7)';
+      c.lineWidth = 2; c.stroke();
+      const ex = Math.cos(p.angle || 0), ey = Math.sin(p.angle || 0);
+      const px = -ey, py = ex;
+      c.fillStyle = '#18181b';
+      c.beginPath();
+      c.arc(ex * 5 + px * 3.5, ey * 5 + py * 3.5, 1.8, 0, Math.PI * 2);
+      c.arc(ex * 5 - px * 3.5, ey * 5 - py * 3.5, 1.8, 0, Math.PI * 2);
+      c.fill();
+      c.restore();
+    }
+
+    function renderFarm() {
+      const dpr = window.devicePixelRatio || 1;
+      const vw = window.innerWidth, vh = window.innerHeight;
+      const nowMs = Date.now();
+      // 2-minute cozy day/night cycle
+      const cycle = (nowMs % 120000) / 120000;
+      const nightAmt = Math.max(0, Math.sin((cycle - 0.5) * Math.PI * 2));
+      farmPhaseEl.textContent = nightAmt > 0.45 ? '🌙' : (cycle > 0.4 && cycle < 0.6 ? '🌅' : '☀️');
+
+      ctx.save();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = '#2d4c2b';
+      ctx.fillRect(0, 0, vw, vh);
+
+      ctx.translate(vw / 2 - farmPlayer.x, vh / 2 - farmPlayer.y);
+
+      // Wooden fence border
+      ctx.fillStyle = '#7c4a21';
+      ctx.fillRect(-10, -10, FARM_SIZE + 20, FARM_SIZE + 20);
+
+      // Grass checkerboard & tiles
+      for (let ty = 0; ty < FARM_GRID; ty++) {
+        for (let tx = 0; tx < FARM_GRID; tx++) {
+          const x = tx * FARM_TILE, y = ty * FARM_TILE;
+          ctx.fillStyle = (tx + ty) % 2 === 0 ? '#5c9c49' : '#538e42';
+          ctx.fillRect(x, y, FARM_TILE, FARM_TILE);
+
+          const tile = farmTiles[`${tx}_${ty}`];
+          if (!tile) continue;
+
+          if (tile.tilled) {
+            ctx.fillStyle = tile.watered ? '#5c3a21' : '#9c6b3b';
+            ctx.fillRect(x + 3, y + 3, FARM_TILE - 6, FARM_TILE - 6);
+          }
+
+          if (tile.lantern) {
+            ctx.font = '24px sans-serif';
+            ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.fillText('🏮', x + FARM_TILE / 2, y + FARM_TILE / 2 + 1);
+          } else if (tile.crop) {
+            const def = CROPS[tile.crop];
+            const progress = tile.watered ? Math.min(1, (nowMs - (tile.plantedAt || nowMs)) / def.growMs) : 0;
+            ctx.font = progress >= 1 ? '26px sans-serif' : (progress > 0.45 ? '19px sans-serif' : '14px sans-serif');
+            ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.fillText(progress >= 1 ? def.icon : (progress > 0.45 ? '🌿' : '🌱'), x + FARM_TILE / 2, y + FARM_TILE / 2 + 1);
+            if (progress < 1) {
+              ctx.fillStyle = 'rgba(0,0,0,0.35)';
+              ctx.fillRect(x + 8, y + FARM_TILE - 9, FARM_TILE - 16, 4);
+              ctx.fillStyle = tile.watered ? '#38bdf8' : '#f59e0b';
+              ctx.fillRect(x + 8, y + FARM_TILE - 9, (FARM_TILE - 16) * progress, 4);
+            }
+          }
+        }
+      }
+
+      // Highlight target tile
+      const tgt = getTargetFarmTile();
+      if (tgt) {
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(tgt.tx * FARM_TILE + 2, tgt.ty * FARM_TILE + 2, FARM_TILE - 4, FARM_TILE - 4);
+      }
+
+      // Players
+      for (const rp of Object.values(remoteFarmPlayers)) drawFarmPlayer(ctx, rp, false);
+      drawFarmPlayer(ctx, farmPlayer, true);
+
+      // Night ambient tint + lantern glow
+      if (nightAmt > 0.05) {
+        ctx.fillStyle = `rgba(12, 18, 42, ${nightAmt * 0.42})`;
+        ctx.fillRect(-100, -100, FARM_SIZE + 200, FARM_SIZE + 200);
+        for (const [k, tile] of Object.entries(farmTiles)) {
+          if (!tile.lantern) continue;
+          const [tx, ty] = k.split('_').map(Number);
+          const lx = tx * FARM_TILE + FARM_TILE / 2, ly = ty * FARM_TILE + FARM_TILE / 2;
+          const grad = ctx.createRadialGradient(lx, ly, 4, lx, ly, 92);
+          grad.addColorStop(0, `rgba(255, 208, 102, ${nightAmt * 0.55})`);
+          grad.addColorStop(1, 'rgba(255, 208, 102, 0)');
+          ctx.fillStyle = grad;
+          ctx.beginPath(); ctx.arc(lx, ly, 92, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+
+      // Floating gold/water feedback
+      const pNow = performance.now();
+      ctx.font = '700 14px -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      for (const ft of farmFloatTexts) {
+        const t = (pNow - ft.born) / 1100;
+        ctx.globalAlpha = Math.max(0, 1 - t);
+        ctx.fillStyle = ft.color;
+        ctx.fillText(ft.text, ft.x, ft.y - t * 28);
+      }
+      ctx.globalAlpha = 1;
+      ctx.restore();
+
+      // Floating joystick overlay
+      if (farmJoystick.active) {
+        ctx.save();
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+        ctx.fillStyle = 'rgba(255,255,255,0.08)';
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(farmJoystick.originX, farmJoystick.originY, farmJoystick.radius, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = 'rgba(22, 163, 74, 0.85)';
+        ctx.beginPath(); ctx.arc(farmJoystick.knobX, farmJoystick.knobY, 20, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      }
+
+      farmPlayersEl.textContent = String(1 + Object.keys(remoteFarmPlayers).length);
+    }
+
+    function farmLoop(now) {
+      if (!farmActive) return;
+      const dt = Math.min(0.05, Math.max(0.001, (now - farmLastTime) / 1000));
+      farmLastTime = now;
+      stepFarm(dt);
+      renderFarm();
+      if (now - farmLastSync > 90) {
+        farmLastSync = now;
+        window.syncFarmPlayer?.(farmPlayer, farmTool);
+      }
+      farmRAF = requestAnimationFrame(farmLoop);
+    }
+
+    // ==================== SLITHER ====================
+    function desiredSegmentCount(score) { return Math.min(120, 14 + Math.floor((score || 0) * 0.8)); }
+    function resampleSpine(points, spacing, count) {
+      if (!points || !points.length) return [];
+      if (points.length === 1 || count <= 1) return [{ x: points[0].x, y: points[0].y }];
+      const out = [{ x: points[0].x, y: points[0].y }];
+      let segIdx = 0, segStart = points[0], carry = 0;
+      while (out.length < count && segIdx < points.length - 1) {
+        const segEnd = points[segIdx + 1], dx = segEnd.x - segStart.x, dy = segEnd.y - segStart.y, segLen = Math.hypot(dx, dy);
+        if (segLen < 0.0001) { segIdx++; segStart = segEnd; continue; }
         const need = spacing - carry;
         if (segLen >= need) {
-          const t = need / segLen;
-          const nx = segStart.x + dx * t;
-          const ny = segStart.y + dy * t;
-          out.push({ x: nx, y: ny });
-          segStart = { x: nx, y: ny };
-          carry = 0;
-        } else {
-          carry += segLen;
-          segIdx++;
-          segStart = segEnd;
-        }
+          const t = need / segLen, nx = segStart.x + dx * t, ny = segStart.y + dy * t;
+          out.push({ x: nx, y: ny }); segStart = { x: nx, y: ny }; carry = 0;
+        } else { carry += segLen; segIdx++; segStart = segEnd; }
       }
-
-      while (out.length < count) {
-        const last = out[out.length - 1];
-        out.push({ x: last.x, y: last.y });
-      }
+      while (out.length < count) { const last = out[out.length - 1]; out.push({ x: last.x, y: last.y }); }
       return out;
     }
 
     function spawnSnake() {
-      const margin = 200;
-      const sx = Math.round(margin + Math.random() * (ARENA_SIZE - margin * 2));
-      const sy = Math.round(margin + Math.random() * (ARENA_SIZE - margin * 2));
-      const angle = Math.random() * Math.PI * 2;
-      steerAngle = angle;
-      const color = SLITHER_COLORS[Math.floor(Math.random() * SLITHER_COLORS.length)];
-      const segs = [];
-      for (let i = 0; i < 14; i++) {
-        segs.push({ x: sx - Math.cos(angle) * i * SEG_SPACING, y: sy - Math.sin(angle) * i * SEG_SPACING });
-      }
+      const margin = 200, sx = Math.round(margin + Math.random() * (ARENA_SIZE - margin * 2)), sy = Math.round(margin + Math.random() * (ARENA_SIZE - margin * 2));
+      const angle = Math.random() * Math.PI * 2; steerAngle = angle;
+      const color = SLITHER_COLORS[Math.floor(Math.random() * SLITHER_COLORS.length)], segs = [];
+      for (let i = 0; i < 14; i++) segs.push({ x: sx - Math.cos(angle) * i * SEG_SPACING, y: sy - Math.sin(angle) * i * SEG_SPACING });
       buffs = { boostUntil: 0, shield: false, magnetUntil: 0 };
-      mySnake = {
-        id: CLIENT_ID,
-        color,
-        angle,
-        speed: 180,
-        score: 0,
-        targetLen: 14,
-        shield: false,
-        segs
-      };
-      slitherScoreEl.textContent = '0';
-      slitherBuffsEl.textContent = '';
+      mySnake = { id: CLIENT_ID, color, angle, speed: 180, score: 0, targetLen: 14, shield: false, segs };
+      slitherScoreEl.textContent = '0'; slitherBuffsEl.textContent = '';
     }
 
     function ensureLocalPellets() {
       const pKeys = Object.keys(pellets);
       if (pKeys.length < PELLET_TARGET) {
-        const need = Math.min(4, PELLET_TARGET - pKeys.length);
-        for (let i = 0; i < need; i++) {
-          const pid = uid('f');
-          const p = {
-            id: pid,
-            x: Math.round(60 + Math.random() * (ARENA_SIZE - 120)),
-            y: Math.round(60 + Math.random() * (ARENA_SIZE - 120)),
-            color: SLITHER_COLORS[Math.floor(Math.random() * SLITHER_COLORS.length)],
-            r: 5 + Math.floor(Math.random() * 4)
-          };
-          pellets[pid] = p;
-          window.syncSlitherPellet?.(p);
+        for (let i = 0; i < Math.min(4, PELLET_TARGET - pKeys.length); i++) {
+          const pid = uid('f'), p = { id: pid, x: Math.round(60 + Math.random() * (ARENA_SIZE - 120)), y: Math.round(60 + Math.random() * (ARENA_SIZE - 120)), color: SLITHER_COLORS[Math.floor(Math.random() * SLITHER_COLORS.length)], r: 5 + Math.floor(Math.random() * 4) };
+          pellets[pid] = p; window.syncSlitherPellet?.(p);
         }
       }
-      const uKeys = Object.keys(powerups);
-      if (uKeys.length < POWERUP_TARGET) {
-        const uidKey = uid('u');
-        const type = POWERUP_TYPES[Math.floor(Math.random() * POWERUP_TYPES.length)];
-        const pu = {
-          id: uidKey,
-          type,
-          x: Math.round(120 + Math.random() * (ARENA_SIZE - 240)),
-          y: Math.round(120 + Math.random() * (ARENA_SIZE - 240))
-        };
-        powerups[uidKey] = pu;
-        window.syncSlitherPowerup?.(pu);
+      if (Object.keys(powerups).length < POWERUP_TARGET) {
+        const uidKey = uid('u'), pu = { id: uidKey, type: POWERUP_TYPES[Math.floor(Math.random() * POWERUP_TYPES.length)], x: Math.round(120 + Math.random() * (ARENA_SIZE - 240)), y: Math.round(120 + Math.random() * (ARENA_SIZE - 240)) };
+        powerups[uidKey] = pu; window.syncSlitherPowerup?.(pu);
       }
     }
 
     function startSlither() {
+      if (farmActive) stopFarm();
       if (slitherActive) return;
-      slitherActive = true;
-      document.body.classList.add('slither-active');
-      insertSubmenu.classList.remove('open');
-      closeEmojiWheel();
+      slitherActive = true; document.body.classList.add('slither-active'); insertSubmenu.classList.remove('open'); closeEmojiWheel();
       if (editingId) commitTextEdit();
-      spawnSnake();
-      ensureLocalPellets();
-      slitherLastTime = performance.now();
-      slitherLastSync = 0;
-      window.syncSlitherPlayer?.(mySnake);
-      slitherLoop(performance.now());
-      showToast('Drag anywhere for joystick!', 1600);
+      spawnSnake(); ensureLocalPellets(); slitherLastTime = performance.now(); slitherLastSync = 0;
+      window.syncSlitherPlayer?.(mySnake); slitherLoop(performance.now()); showToast('Drag anywhere for joystick!', 1600);
     }
 
     function stopSlither() {
       if (!slitherActive) return;
-      slitherActive = false;
-      joystick.active = false;
-      joystick.pointerId = null;
-      document.body.classList.remove('slither-active');
-      if (slitherRAF) {
-        cancelAnimationFrame(slitherRAF);
-        slitherRAF = null;
-      }
-      mySnake = null;
-      window.removeSlitherPlayer?.();
-      render();
+      slitherActive = false; joystick.active = false; joystick.pointerId = null; document.body.classList.remove('slither-active');
+      if (slitherRAF) { cancelAnimationFrame(slitherRAF); slitherRAF = null; }
+      mySnake = null; window.removeSlitherPlayer?.(); render();
     }
 
     function burstSnakeIntoPellets(snake) {
       if (!snake || !snake.segs) return;
       const step = Math.max(2, Math.floor(snake.segs.length / 8));
       for (let i = 0; i < snake.segs.length; i += step) {
-        const seg = snake.segs[i];
-        const pid = uid('f');
-        const p = { id: pid, x: Math.round(seg.x), y: Math.round(seg.y), color: snake.color, r: 7 };
-        pellets[pid] = p;
-        window.syncSlitherPellet?.(p);
+        const seg = snake.segs[i], pid = uid('f'), p = { id: pid, x: Math.round(seg.x), y: Math.round(seg.y), color: snake.color, r: 7 };
+        pellets[pid] = p; window.syncSlitherPellet?.(p);
       }
     }
 
@@ -776,152 +958,61 @@
     function stepSlither(dt, now) {
       for (const rs of Object.values(remoteSnakes)) {
         if (!rs || !Array.isArray(rs.targetSegs) || !rs.targetSegs.length) continue;
-        const targetLen = desiredSegmentCount(rs.score);
-        const desiredSpine = resampleSpine(rs.targetSegs, SEG_SPACING, targetLen);
-        if (!Array.isArray(rs.segs) || rs.segs.length !== desiredSpine.length) {
-          rs.segs = desiredSpine;
-        } else {
+        const targetLen = desiredSegmentCount(rs.score), desiredSpine = resampleSpine(rs.targetSegs, SEG_SPACING, targetLen);
+        if (!Array.isArray(rs.segs) || rs.segs.length !== desiredSpine.length) rs.segs = desiredSpine;
+        else {
           const alpha = Math.min(1, dt * 16);
-          for (let i = 0; i < rs.segs.length; i++) {
-            rs.segs[i].x += (desiredSpine[i].x - rs.segs[i].x) * alpha;
-            rs.segs[i].y += (desiredSpine[i].y - rs.segs[i].y) * alpha;
-          }
+          for (let i = 0; i < rs.segs.length; i++) { rs.segs[i].x += (desiredSpine[i].x - rs.segs[i].x) * alpha; rs.segs[i].y += (desiredSpine[i].y - rs.segs[i].y) * alpha; }
           rs.segs = resampleSpine(rs.segs, SEG_SPACING, targetLen);
         }
       }
-
       if (!mySnake) return;
       updateBuffHUD(now);
-
-      let diff = steerAngle - mySnake.angle;
-      while (diff > Math.PI) diff -= Math.PI * 2;
-      while (diff < -Math.PI) diff += Math.PI * 2;
-      const turnRate = 6.2;
-      mySnake.angle += Math.sign(diff) * Math.min(Math.abs(diff), turnRate * dt);
-
-      const speed = buffs.boostUntil > now ? 290 : 180;
-      const head = mySnake.segs[0];
-      const nx = head.x + Math.cos(mySnake.angle) * speed * dt;
-      const ny = head.y + Math.sin(mySnake.angle) * speed * dt;
-
+      let diff = steerAngle - mySnake.angle; while (diff > Math.PI) diff -= Math.PI * 2; while (diff < -Math.PI) diff += Math.PI * 2;
+      mySnake.angle += Math.sign(diff) * Math.min(Math.abs(diff), 6.2 * dt);
+      const speed = buffs.boostUntil > now ? 290 : 180, head = mySnake.segs[0];
+      const nx = head.x + Math.cos(mySnake.angle) * speed * dt, ny = head.y + Math.sin(mySnake.angle) * speed * dt;
       const handleCrash = (reason) => {
-        if (buffs.shield) {
-          buffs.shield = false;
-          mySnake.shield = false;
-          const cx = ARENA_SIZE / 2, cy = ARENA_SIZE / 2;
-          mySnake.angle = Math.atan2(cy - head.y, cx - head.x);
-          showToast('Shield absorbed crash!', 1300);
-          return false;
-        }
-        burstSnakeIntoPellets(mySnake);
-        showToast(`${reason}! Respawning...`, 1200);
-        spawnSnake();
-        return true;
+        if (buffs.shield) { buffs.shield = false; mySnake.shield = false; mySnake.angle = Math.atan2(ARENA_SIZE / 2 - head.y, ARENA_SIZE / 2 - head.x); showToast('Shield absorbed crash!', 1300); return false; }
+        burstSnakeIntoPellets(mySnake); showToast(`${reason}! Respawning...`, 1200); spawnSnake(); return true;
       };
-
-      if (nx < 16 || ny < 16 || nx > ARENA_SIZE - 16 || ny > ARENA_SIZE - 16) {
-        if (handleCrash('Hit the wall')) return;
-      }
-
+      if (nx < 16 || ny < 16 || nx > ARENA_SIZE - 16 || ny > ARENA_SIZE - 16) { if (handleCrash('Hit the wall')) return; }
       for (const rs of Object.values(remoteSnakes)) {
         if (!rs || !Array.isArray(rs.segs)) continue;
-        for (let i = 1; i < rs.segs.length; i++) {
-          const s = rs.segs[i];
-          if (Math.hypot(nx - s.x, ny - s.y) < 14) {
-            if (handleCrash('Crashed')) return;
-            break;
-          }
-        }
+        for (let i = 1; i < rs.segs.length; i++) { if (Math.hypot(nx - rs.segs[i].x, ny - rs.segs[i].y) < 14) { if (handleCrash('Crashed')) return; break; } }
       }
-
-      const dist = Math.hypot(nx - head.x, ny - head.y);
-      const steps = Math.max(1, Math.ceil(dist / (SEG_SPACING * 0.6)));
-      const spine = [{ x: nx, y: ny }];
-      for (let k = 1; k < steps; k++) {
-        const t = 1 - k / steps;
-        spine.push({ x: head.x + (nx - head.x) * t, y: head.y + (ny - head.y) * t });
-      }
+      const dist = Math.hypot(nx - head.x, ny - head.y), steps = Math.max(1, Math.ceil(dist / (SEG_SPACING * 0.6))), spine = [{ x: nx, y: ny }];
+      for (let k = 1; k < steps; k++) { const t = 1 - k / steps; spine.push({ x: head.x + (nx - head.x) * t, y: head.y + (ny - head.y) * t }); }
       for (const s of mySnake.segs) spine.push(s);
-
-      mySnake.targetLen = desiredSegmentCount(mySnake.score);
-      mySnake.segs = resampleSpine(spine, SEG_SPACING, mySnake.targetLen);
-
+      mySnake.targetLen = desiredSegmentCount(mySnake.score); mySnake.segs = resampleSpine(spine, SEG_SPACING, mySnake.targetLen);
       for (const [uidKey, pu] of Object.entries(powerups)) {
         if (Math.hypot(nx - pu.x, ny - pu.y) < 24) {
-          delete powerups[uidKey];
-          window.removeSlitherPowerup?.(uidKey);
-          if (pu.type === 'boost') {
-            buffs.boostUntil = now + 5000;
-            showToast('⚡ Speed Boost!', 1200);
-          } else if (pu.type === 'shield') {
-            buffs.shield = true;
-            mySnake.shield = true;
-            showToast('🛡️ Shield Active!', 1200);
-          } else if (pu.type === 'magnet') {
-            buffs.magnetUntil = now + 6000;
-            showToast('🧲 Pellet Magnet!', 1200);
-          }
+          delete powerups[uidKey]; window.removeSlitherPowerup?.(uidKey);
+          if (pu.type === 'boost') { buffs.boostUntil = now + 5000; showToast('⚡ Speed Boost!', 1200); }
+          else if (pu.type === 'shield') { buffs.shield = true; mySnake.shield = true; showToast('🛡️ Shield Active!', 1200); }
+          else if (pu.type === 'magnet') { buffs.magnetUntil = now + 6000; showToast('🧲 Pellet Magnet!', 1200); }
         }
       }
-
       const magnetActive = buffs.magnetUntil > now;
       for (const [pid, p] of Object.entries(pellets)) {
-        const dx = nx - p.x;
-        const dy = ny - p.y;
-        const d = Math.hypot(dx, dy);
-        if (magnetActive && d < 190 && d > 1) {
-          p.x += (dx / d) * 340 * dt;
-          p.y += (dy / d) * 340 * dt;
-        }
-        if (d < 17 + (p.r || 5)) {
-          delete pellets[pid];
-          window.removeSlitherPellet?.(pid);
-          mySnake.score += (p.r || 5) >= 7 ? 2 : 1;
-          mySnake.targetLen = desiredSegmentCount(mySnake.score);
-          slitherScoreEl.textContent = String(mySnake.score);
-        }
+        const dx = nx - p.x, dy = ny - p.y, d = Math.hypot(dx, dy);
+        if (magnetActive && d < 190 && d > 1) { p.x += (dx / d) * 340 * dt; p.y += (dy / d) * 340 * dt; }
+        if (d < 17 + (p.r || 5)) { delete pellets[pid]; window.removeSlitherPellet?.(pid); mySnake.score += (p.r || 5) >= 7 ? 2 : 1; mySnake.targetLen = desiredSegmentCount(mySnake.score); slitherScoreEl.textContent = String(mySnake.score); }
       }
-
       ensureLocalPellets();
     }
 
     function drawSnake(c, snake, isMe) {
-      const segs = snake.segs;
-      if (!segs || !segs.length) return;
-      c.save();
+      const segs = snake.segs; if (!segs || !segs.length) return; c.save();
       for (let i = segs.length - 1; i >= 0; i--) {
-        const s = segs[i];
-        const rad = i === 0 ? 11 : Math.max(6, 9.5 - (i / segs.length) * 2.5);
-        c.fillStyle = snake.color || '#3b82f6';
-        c.beginPath();
-        c.arc(s.x, s.y, rad, 0, Math.PI * 2);
-        c.fill();
+        const s = segs[i], rad = i === 0 ? 11 : Math.max(6, 9.5 - (i / segs.length) * 2.5);
+        c.fillStyle = snake.color || '#3b82f6'; c.beginPath(); c.arc(s.x, s.y, rad, 0, Math.PI * 2); c.fill();
         if (i === 0) {
-          if (snake.shield) {
-            c.strokeStyle = '#38bdf8';
-            c.lineWidth = 3.5;
-            c.beginPath();
-            c.arc(s.x, s.y, rad + 5, 0, Math.PI * 2);
-            c.stroke();
-          }
-          c.strokeStyle = isMe ? '#ffffff' : 'rgba(255,255,255,0.65)';
-          c.lineWidth = 2;
-          c.beginPath();
-          c.arc(s.x, s.y, rad, 0, Math.PI * 2);
-          c.stroke();
-          const ang = snake.angle || 0;
-          const ex = Math.cos(ang), ey = Math.sin(ang);
-          const px = -ey, py = ex;
-          c.fillStyle = '#ffffff';
-          c.beginPath();
-          c.arc(s.x + ex * 4 + px * 4, s.y + ey * 4 + py * 4, 2.8, 0, Math.PI * 2);
-          c.arc(s.x + ex * 4 - px * 4, s.y + ey * 4 - py * 4, 2.8, 0, Math.PI * 2);
-          c.fill();
-          c.fillStyle = '#111';
-          c.beginPath();
-          c.arc(s.x + ex * 5.2 + px * 4, s.y + ey * 5.2 + py * 4, 1.3, 0, Math.PI * 2);
-          c.arc(s.x + ex * 5.2 - px * 4, s.y + ey * 5.2 - py * 4, 1.3, 0, Math.PI * 2);
-          c.fill();
+          if (snake.shield) { c.strokeStyle = '#38bdf8'; c.lineWidth = 3.5; c.beginPath(); c.arc(s.x, s.y, rad + 5, 0, Math.PI * 2); c.stroke(); }
+          c.strokeStyle = isMe ? '#ffffff' : 'rgba(255,255,255,0.65)'; c.lineWidth = 2; c.beginPath(); c.arc(s.x, s.y, rad, 0, Math.PI * 2); c.stroke();
+          const ang = snake.angle || 0, ex = Math.cos(ang), ey = Math.sin(ang), px = -ey, py = ex;
+          c.fillStyle = '#ffffff'; c.beginPath(); c.arc(s.x + ex * 4 + px * 4, s.y + ey * 4 + py * 4, 2.8, 0, Math.PI * 2); c.arc(s.x + ex * 4 - px * 4, s.y + ey * 4 - py * 4, 2.8, 0, Math.PI * 2); c.fill();
+          c.fillStyle = '#111'; c.beginPath(); c.arc(s.x + ex * 5.2 + px * 4, s.y + ey * 5.2 + py * 4, 1.3, 0, Math.PI * 2); c.arc(s.x + ex * 5.2 - px * 4, s.y + ey * 5.2 - py * 4, 1.3, 0, Math.PI * 2); c.fill();
         }
       }
       c.restore();
@@ -931,292 +1022,112 @@
       const pad = 48;
       for (const rs of Object.values(remoteSnakes)) {
         if (!rs || !Array.isArray(rs.segs) || !rs.segs.length) continue;
-        const rHead = rs.segs[0];
-        const dx = rHead.x - head.x;
-        const dy = rHead.y - head.y;
-        const dist = Math.hypot(dx, dy);
+        const dx = rs.segs[0].x - head.x, dy = rs.segs[0].y - head.y, dist = Math.hypot(dx, dy);
         if (Math.abs(dx) < vw * 0.44 && Math.abs(dy) < vh * 0.44) continue;
-
-        const angle = Math.atan2(dy, dx);
-        const maxX = vw / 2 - pad;
-        const maxY = vh / 2 - pad;
-        const scaleX = Math.abs(dx) > 0.001 ? maxX / Math.abs(dx) : Infinity;
-        const scaleY = Math.abs(dy) > 0.001 ? maxY / Math.abs(dy) : Infinity;
-        const t = Math.min(scaleX, scaleY);
-
-        const ax = vw / 2 + dx * t;
-        const ay = vh / 2 + dy * t;
-
-        c.save();
-        c.translate(ax, ay);
-        c.rotate(angle);
-        c.fillStyle = rs.color || '#ef4444';
-        c.strokeStyle = '#ffffff';
-        c.lineWidth = 2;
-        c.beginPath();
-        c.moveTo(14, 0);
-        c.lineTo(-9, -9);
-        c.lineTo(-5, 0);
-        c.lineTo(-9, 9);
-        c.closePath();
-        c.fill();
-        c.stroke();
-        c.restore();
-
-        c.save();
-        c.font = '700 11px -apple-system, sans-serif';
-        c.textAlign = 'center';
-        c.fillStyle = dark ? '#f1f5f9' : '#18181b';
-        c.fillText(`${Math.round(dist / 10)}m`, ax, ay + 22);
-        c.restore();
+        const angle = Math.atan2(dy, dx), maxX = vw / 2 - pad, maxY = vh / 2 - pad;
+        const t = Math.min(Math.abs(dx) > 0.001 ? maxX / Math.abs(dx) : Infinity, Math.abs(dy) > 0.001 ? maxY / Math.abs(dy) : Infinity);
+        const ax = vw / 2 + dx * t, ay = vh / 2 + dy * t;
+        c.save(); c.translate(ax, ay); c.rotate(angle); c.fillStyle = rs.color || '#ef4444'; c.strokeStyle = '#ffffff'; c.lineWidth = 2;
+        c.beginPath(); c.moveTo(14, 0); c.lineTo(-9, -9); c.lineTo(-5, 0); c.lineTo(-9, 9); c.closePath(); c.fill(); c.stroke(); c.restore();
+        c.save(); c.font = '700 11px -apple-system, sans-serif'; c.textAlign = 'center'; c.fillStyle = dark ? '#f1f5f9' : '#18181b'; c.fillText(`${Math.round(dist / 10)}m`, ax, ay + 22); c.restore();
       }
-    }
-
-    function drawFloatingJoystick(c) {
-      if (!joystick.active) return;
-      c.save();
-      c.strokeStyle = dark ? 'rgba(255,255,255,0.25)' : 'rgba(24,24,27,0.22)';
-      c.fillStyle = dark ? 'rgba(255,255,255,0.06)' : 'rgba(24,24,27,0.05)';
-      c.lineWidth = 2;
-      c.beginPath();
-      c.arc(joystick.originX, joystick.originY, joystick.radius, 0, Math.PI * 2);
-      c.fill();
-      c.stroke();
-
-      c.fillStyle = 'rgba(59, 130, 246, 0.78)';
-      c.beginPath();
-      c.arc(joystick.knobX, joystick.knobY, 20, 0, Math.PI * 2);
-      c.fill();
-      c.restore();
     }
 
     function renderSlither() {
-      const dpr = window.devicePixelRatio || 1;
-      const vw = window.innerWidth;
-      const vh = window.innerHeight;
+      const dpr = window.devicePixelRatio || 1, vw = window.innerWidth, vh = window.innerHeight;
       const head = mySnake ? mySnake.segs[0] : { x: ARENA_SIZE / 2, y: ARENA_SIZE / 2 };
-
-      ctx.save();
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.fillStyle = dark ? '#0d1016' : '#eef2f6';
-      ctx.fillRect(0, 0, vw, vh);
-
+      ctx.save(); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = dark ? '#0d1016' : '#eef2f6'; ctx.fillRect(0, 0, vw, vh);
       ctx.translate(vw / 2 - head.x, vh / 2 - head.y);
-
-      ctx.fillStyle = dark ? '#141821' : '#f8fafc';
-      ctx.fillRect(0, 0, ARENA_SIZE, ARENA_SIZE);
-      ctx.strokeStyle = dark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
+      ctx.fillStyle = dark ? '#141821' : '#f8fafc'; ctx.fillRect(0, 0, ARENA_SIZE, ARENA_SIZE);
+      ctx.strokeStyle = dark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)'; ctx.lineWidth = 1; ctx.beginPath();
       for (let x = 0; x <= ARENA_SIZE; x += 60) { ctx.moveTo(x, 0); ctx.lineTo(x, ARENA_SIZE); }
       for (let y = 0; y <= ARENA_SIZE; y += 60) { ctx.moveTo(0, y); ctx.lineTo(ARENA_SIZE, y); }
       ctx.stroke();
-
-      ctx.strokeStyle = dark ? '#ef4444' : '#dc2626';
-      ctx.lineWidth = 6;
-      ctx.strokeRect(0, 0, ARENA_SIZE, ARENA_SIZE);
-
-      for (const p of Object.values(pellets)) {
-        ctx.fillStyle = p.color || '#f59e0b';
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.r || 6, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      ctx.font = '20px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      for (const pu of Object.values(powerups)) {
-        ctx.fillStyle = 'rgba(59, 130, 246, 0.18)';
-        ctx.beginPath();
-        ctx.arc(pu.x, pu.y, 17, 0, Math.PI * 2);
-        ctx.fill();
-        const icon = pu.type === 'boost' ? '⚡' : (pu.type === 'shield' ? '🛡️' : '🧲');
-        ctx.fillText(icon, pu.x, pu.y + 1);
-      }
-
+      ctx.strokeStyle = dark ? '#ef4444' : '#dc2626'; ctx.lineWidth = 6; ctx.strokeRect(0, 0, ARENA_SIZE, ARENA_SIZE);
+      for (const p of Object.values(pellets)) { ctx.fillStyle = p.color || '#f59e0b'; ctx.beginPath(); ctx.arc(p.x, p.y, p.r || 6, 0, Math.PI * 2); ctx.fill(); }
+      ctx.font = '20px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      for (const pu of Object.values(powerups)) { ctx.fillStyle = 'rgba(59, 130, 246, 0.18)'; ctx.beginPath(); ctx.arc(pu.x, pu.y, 17, 0, Math.PI * 2); ctx.fill(); ctx.fillText(pu.type === 'boost' ? '⚡' : (pu.type === 'shield' ? '🛡️' : '🧲'), pu.x, pu.y + 1); }
       for (const rs of Object.values(remoteSnakes)) drawSnake(ctx, rs, false);
       if (mySnake) drawSnake(ctx, mySnake, true);
-
       ctx.restore();
-
-      ctx.save();
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      drawPlayerDirectionArrows(ctx, vw, vh, head);
-      drawFloatingJoystick(ctx);
+      ctx.save(); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); drawPlayerDirectionArrows(ctx, vw, vh, head);
+      if (joystick.active) {
+        ctx.strokeStyle = dark ? 'rgba(255,255,255,0.25)' : 'rgba(24,24,27,0.22)'; ctx.fillStyle = dark ? 'rgba(255,255,255,0.06)' : 'rgba(24,24,27,0.05)'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(joystick.originX, joystick.originY, joystick.radius, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = 'rgba(59, 130, 246, 0.78)'; ctx.beginPath(); ctx.arc(joystick.knobX, joystick.knobY, 20, 0, Math.PI * 2); ctx.fill();
+      }
       ctx.restore();
-
       slitherPlayersEl.textContent = String(1 + Object.keys(remoteSnakes).length);
     }
 
     function slitherLoop(now) {
       if (!slitherActive) return;
-      const dt = Math.min(0.05, Math.max(0.001, (now - slitherLastTime) / 1000));
-      slitherLastTime = now;
-      stepSlither(dt, now);
-      renderSlither();
-      if (now - slitherLastSync > 70) {
-        slitherLastSync = now;
-        window.syncSlitherPlayer?.(mySnake);
-      }
+      const dt = Math.min(0.05, Math.max(0.001, (now - slitherLastTime) / 1000)); slitherLastTime = now;
+      stepSlither(dt, now); renderSlither();
+      if (now - slitherLastSync > 70) { slitherLastSync = now; window.syncSlitherPlayer?.(mySnake); }
       slitherRAF = requestAnimationFrame(slitherLoop);
     }
 
+    // ==================== INFINITE CANVAS ====================
     function spawnPingDOM(p) {
       if (p.el) return;
-      const el = document.createElement('div');
-      el.className = 'ping-pop';
-      el.textContent = p.emoji || '📍';
-      document.body.appendChild(el);
-      p.el = el;
-      const s = worldToScreen(p.x, p.y);
-      el.style.left = `${s.x}px`;
-      el.style.top = `${s.y}px`;
-      setTimeout(() => {
-        el.remove();
-        pings = pings.filter(x => x !== p);
-      }, PING_LIFE_MS);
+      const el = document.createElement('div'); el.className = 'ping-pop'; el.textContent = p.emoji || '📍'; document.body.appendChild(el); p.el = el;
+      const s = worldToScreen(p.x, p.y); el.style.left = `${s.x}px`; el.style.top = `${s.y}px`;
+      setTimeout(() => { el.remove(); pings = pings.filter(x => x !== p); }, PING_LIFE_MS);
     }
-
-    function updatePingPositions() {
-      for (const p of pings) {
-        if (!p.el) spawnPingDOM(p);
-        const s = worldToScreen(p.x, p.y);
-        p.el.style.left = `${s.x}px`;
-        p.el.style.top = `${s.y}px`;
-      }
-    }
-
-    function emitPing(emoji, wx, wy) {
-      const ping = { id: uid('p'), x: wx, y: wy, emoji, born: performance.now() };
-      pings.push(ping);
-      spawnPingDOM(ping);
-      window.syncPing?.(ping);
-      ensureTransientLoop();
-      scheduleRender();
-    }
+    function updatePingPositions() { for (const p of pings) { if (!p.el) spawnPingDOM(p); const s = worldToScreen(p.x, p.y); p.el.style.left = `${s.x}px`; p.el.style.top = `${s.y}px`; } }
+    function emitPing(emoji, wx, wy) { const ping = { id: uid('p'), x: wx, y: wy, emoji, born: performance.now() }; pings.push(ping); spawnPingDOM(ping); window.syncPing?.(ping); ensureTransientLoop(); scheduleRender(); }
 
     (function buildEmojiWheel() {
       const r = 58;
       WHEEL_EMOJIS.forEach((em, idx) => {
         const angle = (-90 + idx * (360 / WHEEL_EMOJIS.length)) * (Math.PI / 180);
-        const btn = document.createElement('button');
-        btn.className = 'wheel-item';
-        btn.textContent = em;
-        btn.style.left = `${Math.round(Math.cos(angle) * r)}px`;
-        btn.style.top = `${Math.round(Math.sin(angle) * r)}px`;
-        btn.addEventListener('pointerdown', e => {
-          e.stopPropagation();
-          if (wheelWorldPos) emitPing(em, wheelWorldPos.x, wheelWorldPos.y);
-          closeEmojiWheel();
-        });
+        const btn = document.createElement('button'); btn.className = 'wheel-item'; btn.textContent = em;
+        btn.style.left = `${Math.round(Math.cos(angle) * r)}px`; btn.style.top = `${Math.round(Math.sin(angle) * r)}px`;
+        btn.addEventListener('pointerdown', e => { e.stopPropagation(); if (wheelWorldPos) emitPing(em, wheelWorldPos.x, wheelWorldPos.y); closeEmojiWheel(); });
         emojiWheel.appendChild(btn);
       });
     })();
 
-    function openEmojiWheel(sx, sy, wx, wy) {
-      const pad = 92;
-      const cx = Math.max(pad, Math.min(window.innerWidth - pad, sx));
-      const cy = Math.max(pad, Math.min(window.innerHeight - pad, sy));
-      wheelWorldPos = { x: wx, y: wy };
-      emojiWheel.style.left = `${cx}px`;
-      emojiWheel.style.top = `${cy}px`;
-      emojiWheel.classList.add('open');
-    }
-
-    function closeEmojiWheel() {
-      emojiWheel.classList.remove('open');
-      wheelWorldPos = null;
-    }
-
-    function showToast(msg, duration = 1200) {
-      zoomToast.textContent = msg;
-      zoomToast.classList.add('show');
-      clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => zoomToast.classList.remove('show'), duration);
-    }
+    function openEmojiWheel(sx, sy, wx, wy) { const pad = 92; wheelWorldPos = { x: wx, y: wy }; emojiWheel.style.left = `${Math.max(pad, Math.min(window.innerWidth - pad, sx))}px`; emojiWheel.style.top = `${Math.max(pad, Math.min(window.innerHeight - pad, sy))}px`; emojiWheel.classList.add('open'); }
+    function closeEmojiWheel() { emojiWheel.classList.remove('open'); wheelWorldPos = null; }
+    function showToast(msg, duration = 1200) { zoomToast.textContent = msg; zoomToast.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => zoomToast.classList.remove('show'), duration); }
 
     function ensureTransientLoop() {
       if (animLoopId) return;
       const tick = () => {
         const now = performance.now();
         laserTrails = laserTrails.filter(tr => now - tr.born < LASER_LIFE_MS);
-        for (const [cid, tr] of Object.entries(remoteLasers)) {
-          if (now - tr.born >= LASER_LIFE_MS) delete remoteLasers[cid];
-        }
+        for (const [cid, tr] of Object.entries(remoteLasers)) { if (now - tr.born >= LASER_LIFE_MS) delete remoteLasers[cid]; }
         pings = pings.filter(p => now - p.born < PING_LIFE_MS);
-        if (!slitherActive) render();
-        if (laserTrails.length || Object.keys(remoteLasers).length || pings.length || activeLaser) {
-          animLoopId = requestAnimationFrame(tick);
-        } else {
-          animLoopId = null;
-        }
+        if (!slitherActive && !farmActive) render();
+        if (laserTrails.length || Object.keys(remoteLasers).length || pings.length || activeLaser) animLoopId = requestAnimationFrame(tick);
+        else animLoopId = null;
       };
       animLoopId = requestAnimationFrame(tick);
     }
 
-    function scheduleRender() {
-      if (slitherActive || rafId) return;
-      rafId = requestAnimationFrame(() => {
-        rafId = null;
-        render();
-      });
-    }
-
-    function resetRoomCapWarnings() {
-      warnedStrokeCap = false;
-      warnedItemCap = false;
-    }
-
+    function scheduleRender() { if (slitherActive || farmActive || rafId) return; rafId = requestAnimationFrame(() => { rafId = null; render(); }); }
+    function resetRoomCapWarnings() { warnedStrokeCap = false; warnedItemCap = false; }
     function checkRoomCaps() {
       if (!roomActive) return;
-      if (strokes.length >= MAX_ROOM_STROKES && !warnedStrokeCap) {
-        warnedStrokeCap = true;
-        showToast(`Room has ${strokes.length} strokes — export soon`, 2400);
-      }
-      if (items.length >= MAX_ROOM_ITEMS && !warnedItemCap) {
-        warnedItemCap = true;
-        showToast(`Room has ${items.length} items — sync may slow down`, 2400);
-      }
+      if (strokes.length >= MAX_ROOM_STROKES && !warnedStrokeCap) { warnedStrokeCap = true; showToast(`Room has ${strokes.length} strokes — export soon`, 2400); }
+      if (items.length >= MAX_ROOM_ITEMS && !warnedItemCap) { warnedItemCap = true; showToast(`Room has ${items.length} items — sync may slow down`, 2400); }
     }
-
     function updateHistoryButtons() {
       const disabled = roomActive || roomLocked;
-      btnUndo.classList.toggle('disabled', disabled);
-      btnRedo.classList.toggle('disabled', disabled);
+      btnUndo.classList.toggle('disabled', disabled); btnRedo.classList.toggle('disabled', disabled);
       btnUndo.title = roomLocked ? 'Canvas locked' : (roomActive ? 'Undo disabled in live room' : 'Undo');
       btnRedo.title = roomLocked ? 'Canvas locked' : (roomActive ? 'Redo disabled in live room' : 'Redo');
     }
 
-    window.setRoomModeUI = (active) => {
-      roomActive = !!active;
-      if (roomActive) { undoStack = []; redoStack = []; }
-      updateHistoryButtons();
-    };
-
-    window.setRoomLockUI = (locked) => {
-      roomLocked = !!locked;
-      btnLockToggle.textContent = `Lock Room: ${roomLocked ? 'On' : 'Off'}`;
-      btnLockToggle.classList.toggle('active-toggle', roomLocked);
-      updateHistoryButtons();
-    };
-
+    window.setRoomModeUI = active => { roomActive = !!active; if (roomActive) { undoStack = []; redoStack = []; } updateHistoryButtons(); };
+    window.setRoomLockUI = locked => { roomLocked = !!locked; btnLockToggle.textContent = `Lock Room: ${roomLocked ? 'On' : 'Off'}`; btnLockToggle.classList.toggle('active-toggle', roomLocked); updateHistoryButtons(); };
     function scheduleVanishStroke(strokeId) {
-      if (!vanishInk || !strokeId) return;
-      if (vanishTimers.has(strokeId)) clearTimeout(vanishTimers.get(strokeId));
-      const timer = setTimeout(() => {
-        vanishTimers.delete(strokeId);
-        strokes = strokes.filter(s => s.id !== strokeId);
-        window.deleteStrokeRemote?.(strokeId);
-        scheduleRender();
-      }, VANISH_MS);
-      vanishTimers.set(strokeId, timer);
+      if (!vanishInk || !strokeId) return; if (vanishTimers.has(strokeId)) clearTimeout(vanishTimers.get(strokeId));
+      vanishTimers.set(strokeId, setTimeout(() => { vanishTimers.delete(strokeId); strokes = strokes.filter(s => s.id !== strokeId); window.deleteStrokeRemote?.(strokeId); scheduleRender(); }, VANISH_MS));
     }
-
-    function clearAllVanishTimers() {
-      for (const t of vanishTimers.values()) clearTimeout(t);
-      vanishTimers.clear();
-    }
+    function clearAllVanishTimers() { for (const t of vanishTimers.values()) clearTimeout(t); vanishTimers.clear(); }
 
     function fontStr(sz) { return FONT_STACK.replace('{sz}', sz); }
     function isBlackInk(col) { const c = (col || '').toLowerCase(); return c === BLACK_INK || c === '#000000' || c === '#000' || c === 'black'; }
@@ -1226,123 +1137,60 @@
 
     function getCachedImage(src) {
       if (!src) return null;
-      if (imageCache.has(src)) {
-        const existing = imageCache.get(src);
-        imageCache.delete(src);
-        imageCache.set(src, existing);
-        return existing;
-      }
-      const img = new Image();
-      img.onload = () => scheduleRender();
-      img.src = src;
-      imageCache.set(src, img);
-      if (imageCache.size > IMAGE_CACHE_LIMIT) {
-        const oldestKey = imageCache.keys().next().value;
-        imageCache.delete(oldestKey);
-      }
+      if (imageCache.has(src)) { const existing = imageCache.get(src); imageCache.delete(src); imageCache.set(src, existing); return existing; }
+      const img = new Image(); img.onload = () => scheduleRender(); img.src = src; imageCache.set(src, img);
+      if (imageCache.size > IMAGE_CACHE_LIMIT) imageCache.delete(imageCache.keys().next().value);
       return img;
     }
 
-    function flipSnapshotBW(snap) {
-      const d = JSON.parse(snap);
-      for (const s of d.strokes || []) s.color = flipBWColor(s.color);
-      for (const it of d.items || []) if (it.type === 'text') it.color = flipBWColor(it.color);
-      return JSON.stringify(d);
-    }
-
-    function interconvertBWInScene() {
-      penColor = flipBWColor(penColor);
-      for (const s of strokes) s.color = flipBWColor(s.color);
-      for (const it of items) { if (it.type === 'text') it.color = flipBWColor(it.color); }
-      undoStack = undoStack.map(flipSnapshotBW);
-      redoStack = redoStack.map(flipSnapshotBW);
-    }
-
+    function flipSnapshotBW(snap) { const d = JSON.parse(snap); for (const s of d.strokes || []) s.color = flipBWColor(s.color); for (const it of d.items || []) if (it.type === 'text') it.color = flipBWColor(it.color); return JSON.stringify(d); }
+    function interconvertBWInScene() { penColor = flipBWColor(penColor); for (const s of strokes) s.color = flipBWColor(s.color); for (const it of items) { if (it.type === 'text') it.color = flipBWColor(it.color); } undoStack = undoStack.map(flipSnapshotBW); redoStack = redoStack.map(flipSnapshotBW); }
     function clearHoldTimer() { if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; } holdStart = null; }
     function clearEmojiHoldTimer() { if (emojiHoldTimer) { clearTimeout(emojiHoldTimer); emojiHoldTimer = null; } emojiHoldStart = null; }
 
     function resizeCanvas() {
-      const dpr = window.devicePixelRatio || 1;
-      const w = window.innerWidth;
-      const h = window.innerHeight;
-      canvas.width = Math.round(w * dpr);
-      canvas.height = Math.round(h * dpr);
-      canvas.style.width = w + 'px';
-      canvas.style.height = h + 'px';
-      if (slitherActive) renderSlither();
-      else render();
+      const dpr = window.devicePixelRatio || 1, w = window.innerWidth, h = window.innerHeight;
+      canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); canvas.style.width = w + 'px'; canvas.style.height = h + 'px';
+      if (farmActive) renderFarm(); else if (slitherActive) renderSlither(); else render();
     }
     window.addEventListener('resize', resizeCanvas);
 
-    function screenToWorld(sx, sy) {
-      return { x: (sx - window.innerWidth / 2) / cam.zoom + cam.x, y: (sy - window.innerHeight / 2) / cam.zoom + cam.y };
-    }
-    function worldToScreen(wx, wy) {
-      return { x: (wx - cam.x) * cam.zoom + window.innerWidth / 2, y: (wy - cam.y) * cam.zoom + window.innerHeight / 2 };
-    }
-    function getViewBounds(vw = window.innerWidth, vh = window.innerHeight) {
-      const hw = vw / (2 * cam.zoom), hh = vh / (2 * cam.zoom);
-      return { left: cam.x - hw, top: cam.y - hh, right: cam.x + hw, bottom: cam.y + hh };
-    }
-    function markActive(wx, wy) {
-      if (!Number.isFinite(wx) || !Number.isFinite(wy)) return;
-      lastActivePos = { x: wx, y: wy };
-      try { localStorage.setItem('infinite_canvas_active_v2', JSON.stringify(lastActivePos)); } catch (e) {}
-    }
-    function snapToZoomStep(z) {
-      let best = ZOOM_STEPS[0], minDiff = Math.abs(z - best);
-      for (let i = 1; i < ZOOM_STEPS.length; i++) { const d = Math.abs(z - ZOOM_STEPS[i]); if (d < minDiff) { minDiff = d; best = ZOOM_STEPS[i]; } }
-      return best;
-    }
+    function screenToWorld(sx, sy) { return { x: (sx - window.innerWidth / 2) / cam.zoom + cam.x, y: (sy - window.innerHeight / 2) / cam.zoom + cam.y }; }
+    function worldToScreen(wx, wy) { return { x: (wx - cam.x) * cam.zoom + window.innerWidth / 2, y: (wy - cam.y) * cam.zoom + window.innerHeight / 2 }; }
+    function getViewBounds(vw = window.innerWidth, vh = window.innerHeight) { const hw = vw / (2 * cam.zoom), hh = vh / (2 * cam.zoom); return { left: cam.x - hw, top: cam.y - hh, right: cam.x + hw, bottom: cam.y + hh }; }
+    function markActive(wx, wy) { if (!Number.isFinite(wx) || !Number.isFinite(wy)) return; lastActivePos = { x: wx, y: wy }; try { localStorage.setItem('infinite_canvas_active_v2', JSON.stringify(lastActivePos)); } catch (e) {} }
+    function snapToZoomStep(z) { let best = ZOOM_STEPS[0], minDiff = Math.abs(z - best); for (let i = 1; i < ZOOM_STEPS.length; i++) { const d = Math.abs(z - ZOOM_STEPS[i]); if (d < minDiff) { minDiff = d; best = ZOOM_STEPS[i]; } } return best; }
+
     function serializeState() {
-      return JSON.stringify({
-        strokes,
-        items: items.map(it => ({
-          id: it.id, type: it.type, x: it.x, y: it.y, w: it.w, h: it.h,
-          anchored: !!it.anchored, rev: it.rev || 1,
-          text: it.text, color: it.color, fontSize: it.fontSize, src: it.src, syncSrc: it.syncSrc
-        }))
-      });
+      return JSON.stringify({ strokes, items: items.map(it => ({ id: it.id, type: it.type, x: it.x, y: it.y, w: it.w, h: it.h, anchored: !!it.anchored, rev: it.rev || 1, text: it.text, color: it.color, fontSize: it.fontSize, src: it.src, syncSrc: it.syncSrc })) });
     }
     function pushHistory() {
-      if (roomActive) return;
-      const snap = serializeState();
-      undoStack.push(snap); if (undoStack.length > 40) undoStack.shift(); redoStack = [];
+      if (roomActive) return; const snap = serializeState(); undoStack.push(snap); if (undoStack.length > 40) undoStack.shift(); redoStack = [];
       try { localStorage.setItem('infinite_canvas_data_v2', snap); localStorage.setItem('infinite_canvas_cam_v2', JSON.stringify(cam)); } catch (e) {}
     }
     function restoreState(json) {
-      const data = JSON.parse(json);
-      strokes = (data.strokes || []).filter(s => Array.isArray(s.points) && s.points.length);
+      const data = JSON.parse(json); strokes = (data.strokes || []).filter(s => Array.isArray(s.points) && s.points.length);
       items = (data.items || []).map(it => { if (it.type === 'image' && it.src) it.imgEl = getCachedImage(it.src); return it; });
       selectedId = null; cropMode = false; updateRightRail(); render();
     }
-    function saveToLocal() {
-      try { localStorage.setItem('infinite_canvas_data_v2', serializeState()); localStorage.setItem('infinite_canvas_cam_v2', JSON.stringify(cam)); }
-      catch (e) { showToast('Local storage full — export to save', 1800); }
-    }
+    function saveToLocal() { try { localStorage.setItem('infinite_canvas_data_v2', serializeState()); localStorage.setItem('infinite_canvas_cam_v2', JSON.stringify(cam)); } catch (e) { showToast('Local storage full — export to save', 1800); } }
     function loadFromLocal() {
       try {
         const raw = localStorage.getItem('infinite_canvas_data_v2'); if (raw) restoreState(raw);
-        const c = localStorage.getItem('infinite_canvas_cam_v2');
-        if (c) { const parsed = JSON.parse(c); cam = { x: Number.isFinite(parsed.x) ? parsed.x : 0, y: Number.isFinite(parsed.y) ? parsed.y : 0, zoom: snapToZoomStep(parsed.zoom || 1) }; }
-        const a = localStorage.getItem('infinite_canvas_active_v2');
-        if (a) { const pos = JSON.parse(a); if (Number.isFinite(pos?.x) && Number.isFinite(pos?.y)) lastActivePos = pos; }
+        const c = localStorage.getItem('infinite_canvas_cam_v2'); if (c) { const parsed = JSON.parse(c); cam = { x: Number.isFinite(parsed.x) ? parsed.x : 0, y: Number.isFinite(parsed.y) ? parsed.y : 0, zoom: snapToZoomStep(parsed.zoom || 1) }; }
+        const a = localStorage.getItem('infinite_canvas_active_v2'); if (a) { const pos = JSON.parse(a); if (Number.isFinite(pos?.x) && Number.isFinite(pos?.y)) lastActivePos = pos; }
       } catch (e) {}
     }
 
     function wrapText(c, text, maxWidth, fSize) {
-      c.font = fontStr(fSize);
-      const paragraphs = (text || '').split('\n'), lines = [], avail = Math.max(24, maxWidth - 12);
+      c.font = fontStr(fSize); const paragraphs = (text || '').split('\n'), lines = [], avail = Math.max(24, maxWidth - 12);
       for (const para of paragraphs) {
         if (!para) { lines.push(''); continue; }
         const words = para.split(' '); let line = '';
         for (const word of words) {
           const test = line ? line + ' ' + word : word;
-          if (c.measureText(test).width > avail && line) { lines.push(line); line = word; } else { line = test; }
-          while (c.measureText(line).width > avail && line.length > 1) {
-            let cut = line.length - 1; while (cut > 1 && c.measureText(line.slice(0, cut)).width > avail) cut--;
-            lines.push(line.slice(0, cut)); line = line.slice(cut);
-          }
+          if (c.measureText(test).width > avail && line) { lines.push(line); line = word; } else line = test;
+          while (c.measureText(line).width > avail && line.length > 1) { let cut = line.length - 1; while (cut > 1 && c.measureText(line.slice(0, cut)).width > avail) cut--; lines.push(line.slice(0, cut)); line = line.slice(cut); }
         }
         if (line) lines.push(line);
       }
@@ -1350,40 +1198,17 @@
     }
 
     function fitTextToBox(it, scaleHint = 1) {
-      if (!it || it.type !== 'text') return;
-      it.fontSize = Math.max(9, Math.min(96, Math.round((it.fontSize || 20) * scaleHint)));
+      if (!it || it.type !== 'text') return; it.fontSize = Math.max(9, Math.min(96, Math.round((it.fontSize || 20) * scaleHint)));
       if (!it.text) { it.h = Math.max(36, it.fontSize * 1.35 + 14); return; }
       const availH = Math.max(24, it.h - 14);
       while (it.fontSize > 9) { const lines = wrapText(ctx, it.text, it.w, it.fontSize); if (lines.length * it.fontSize * 1.35 <= availH) break; it.fontSize -= 1; }
       fontSize = it.fontSize;
     }
 
-    function getHandles(it) {
-      const mx = it.x + it.w / 2, my = it.y + it.h / 2;
-      return [
-        { name: 'nw', x: it.x, y: it.y }, { name: 'n', x: mx, y: it.y }, { name: 'ne', x: it.x + it.w, y: it.y },
-        { name: 'e', x: it.x + it.w, y: my }, { name: 'se', x: it.x + it.w, y: it.y + it.h }, { name: 's', x: mx, y: it.y + it.h },
-        { name: 'sw', x: it.x, y: it.y + it.h }, { name: 'w', x: it.x, y: my }
-      ];
-    }
-
-    function hitHandle(sx, sy, it) {
-      for (const h of getHandles(it)) { const p = worldToScreen(h.x, h.y); if (Math.hypot(sx - p.x, sy - p.y) <= HANDLE_HIT) return h.name; }
-      return null;
-    }
-
-    function hitItem(wx, wy) {
-      for (let i = items.length - 1; i >= 0; i--) { const it = items[i]; if (wx >= it.x && wx <= it.x + it.w && wy >= it.y && wy <= it.y + it.h) return it; }
-      return null;
-    }
-
-    function strokeIntersectsBounds(s, b) {
-      if (!s || !Array.isArray(s.points) || !s.points.length) return false;
-      if (!b) return true;
-      const pad = (s.size || 2) * 2;
-      for (const p of s.points) { if (p.x + pad >= b.left && p.x - pad <= b.right && p.y + pad >= b.top && p.y - pad <= b.bottom) return true; }
-      return false;
-    }
+    function getHandles(it) { const mx = it.x + it.w / 2, my = it.y + it.h / 2; return [{ name: 'nw', x: it.x, y: it.y }, { name: 'n', x: mx, y: it.y }, { name: 'ne', x: it.x + it.w, y: it.y }, { name: 'e', x: it.x + it.w, y: my }, { name: 'se', x: it.x + it.w, y: it.y + it.h }, { name: 's', x: mx, y: it.y + it.h }, { name: 'sw', x: it.x, y: it.y + it.h }, { name: 'w', x: it.x, y: my }]; }
+    function hitHandle(sx, sy, it) { for (const h of getHandles(it)) { const p = worldToScreen(h.x, h.y); if (Math.hypot(sx - p.x, sy - p.y) <= HANDLE_HIT) return h.name; } return null; }
+    function hitItem(wx, wy) { for (let i = items.length - 1; i >= 0; i--) { const it = items[i]; if (wx >= it.x && wx <= it.x + it.w && wy >= it.y && wy <= it.y + it.h) return it; } return null; }
+    function strokeIntersectsBounds(s, b) { if (!s || !Array.isArray(s.points) || !s.points.length) return false; if (!b) return true; const pad = (s.size || 2) * 2; for (const p of s.points) { if (p.x + pad >= b.left && p.x - pad <= b.right && p.y + pad >= b.top && p.y - pad <= b.bottom) return true; } return false; }
 
     function drawStroke(c, s) {
       const pts = s.points; if (!Array.isArray(pts) || !pts.length) return;
@@ -1391,13 +1216,9 @@
       c.save(); c.lineCap = 'round'; c.lineJoin = 'round'; c.strokeStyle = ink; c.fillStyle = ink;
       if (pts.length === 1) { c.beginPath(); c.arc(pts[0].x, pts[0].y, (baseSize * (pts[0].wScale || 1)) / 2, 0, Math.PI * 2); c.fill(); c.restore(); return; }
       if (mode === 'line') { c.lineWidth = baseSize; c.beginPath(); c.moveTo(pts[0].x, pts[0].y); c.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y); c.stroke(); c.restore(); return; }
-      if (mode === 'dash') {
-        c.setLineDash([Math.max(baseSize * 4.5, 10), Math.max(baseSize * 3.2, 7)]); c.lineWidth = baseSize;
-        c.beginPath(); c.moveTo(pts[0].x, pts[0].y); for (let i = 1; i < pts.length; i++) c.lineTo(pts[i].x, pts[i].y); c.stroke(); c.restore(); return;
-      }
+      if (mode === 'dash') { c.setLineDash([Math.max(baseSize * 4.5, 10), Math.max(baseSize * 3.2, 7)]); c.lineWidth = baseSize; c.beginPath(); c.moveTo(pts[0].x, pts[0].y); for (let i = 1; i < pts.length; i++) c.lineTo(pts[i].x, pts[i].y); c.stroke(); c.restore(); return; }
       if (mode === 'dots') {
-        const spacing = Math.max(baseSize * 3.2, 8), dotR = Math.max(baseSize * 0.75, 1.4); let acc = 0;
-        c.beginPath(); c.arc(pts[0].x, pts[0].y, dotR, 0, Math.PI * 2);
+        const spacing = Math.max(baseSize * 3.2, 8), dotR = Math.max(baseSize * 0.75, 1.4); let acc = 0; c.beginPath(); c.arc(pts[0].x, pts[0].y, dotR, 0, Math.PI * 2);
         for (let i = 1; i < pts.length; i++) {
           const p0 = pts[i - 1], p1 = pts[i], seg = Math.hypot(p1.x - p0.x, p1.y - p0.y); let d = spacing - acc;
           while (d <= seg && seg > 0) { const t = d / seg; c.moveTo(p0.x + (p1.x - p0.x) * t + dotR, p0.y + (p1.y - p0.y) * t); c.arc(p0.x + (p1.x - p0.x) * t, p0.y + (p1.y - p0.y) * t, dotR, 0, Math.PI * 2); d += spacing; }
@@ -1411,8 +1232,7 @@
         if (q !== segScale || i === pts.length - 1) {
           const endIdx = q !== segScale ? i : pts.length - 1;
           c.lineWidth = Math.max(0.5, baseSize * segScale); c.beginPath(); c.moveTo(pts[segStart].x, pts[segStart].y);
-          for (let j = segStart + 1; j <= endIdx; j++) c.lineTo(pts[j].x, pts[j].y); c.stroke();
-          segStart = endIdx; segScale = q;
+          for (let j = segStart + 1; j <= endIdx; j++) c.lineTo(pts[j].x, pts[j].y); c.stroke(); segStart = endIdx; segScale = q;
         }
       }
       c.restore();
@@ -1422,8 +1242,7 @@
       const pts = tr.points; if (!pts || pts.length < 2) return;
       const age = now - tr.born, alpha = Math.max(0, 1 - age / LASER_LIFE_MS); if (alpha <= 0.02) return;
       const baseW = (tr.size || 5) * alpha;
-      c.save(); c.lineCap = 'round'; c.lineJoin = 'round'; c.beginPath(); c.moveTo(pts[0].x, pts[0].y);
-      for (let i = 1; i < pts.length; i++) c.lineTo(pts[i].x, pts[i].y);
+      c.save(); c.lineCap = 'round'; c.lineJoin = 'round'; c.beginPath(); c.moveTo(pts[0].x, pts[0].y); for (let i = 1; i < pts.length; i++) c.lineTo(pts[i].x, pts[i].y);
       c.strokeStyle = `rgba(239, 68, 68, ${alpha * 0.28})`; c.lineWidth = Math.max(4, baseW * 2.8); c.stroke();
       c.strokeStyle = `rgba(255, 92, 92, ${alpha * 0.95})`; c.lineWidth = Math.max(1.8, baseW); c.stroke(); c.restore();
     }
@@ -1435,18 +1254,14 @@
         if (it.type === 'image' && it.src) { const img = it.imgEl || getCachedImage(it.src); if (img && img.complete && img.naturalWidth > 0) c.drawImage(img, it.x, it.y, it.w, it.h); }
         else if (it.type === 'text') {
           const lines = wrapText(c, it.text, it.w, it.fontSize); c.fillStyle = displayInkColor(it.color); c.font = fontStr(it.fontSize); c.textBaseline = 'top';
-          const lineH = it.fontSize * 1.35;
-          for (let i = 0; i < lines.length; i++) { const ly = it.y + 6 + i * lineH; if (ly + lineH > it.y + it.h + 4 && cropMode && !isExport) break; c.fillText(lines[i], it.x + 6, ly); }
+          const lineH = it.fontSize * 1.35; for (let i = 0; i < lines.length; i++) { const ly = it.y + 6 + i * lineH; if (ly + lineH > it.y + it.h + 4 && cropMode && !isExport) break; c.fillText(lines[i], it.x + 6, ly); }
         }
         if (!isExport && it.id === selectedId) {
-          c.save(); const inv = 1 / cam.zoom;
-          c.strokeStyle = it.anchored ? (dark ? '#10b981' : '#059669') : (dark ? '#3b82f6' : '#2563eb');
-          c.lineWidth = (cropMode ? 2.5 : 1.5) * inv; if (!cropMode) c.setLineDash([6 * inv, 4 * inv]);
-          c.strokeRect(it.x, it.y, it.w, it.h); c.setLineDash([]);
+          c.save(); const inv = 1 / cam.zoom; c.strokeStyle = it.anchored ? (dark ? '#10b981' : '#059669') : (dark ? '#3b82f6' : '#2563eb');
+          c.lineWidth = (cropMode ? 2.5 : 1.5) * inv; if (!cropMode) c.setLineDash([6 * inv, 4 * inv]); c.strokeRect(it.x, it.y, it.w, it.h); c.setLineDash([]);
           if (cropMode && !it.anchored) {
             for (const h of getHandles(it)) {
-              const isCorner = h.name.length === 2;
-              if (isCorner) { const sz = 11 * inv; c.fillStyle = '#ffffff'; c.strokeStyle = dark ? '#3b82f6' : '#2563eb'; c.lineWidth = 2.5 * inv; c.fillRect(h.x - sz / 2, h.y - sz / 2, sz, sz); c.strokeRect(h.x - sz / 2, h.y - sz / 2, sz, sz); }
+              if (h.name.length === 2) { const sz = 11 * inv; c.fillStyle = '#ffffff'; c.strokeStyle = dark ? '#3b82f6' : '#2563eb'; c.lineWidth = 2.5 * inv; c.fillRect(h.x - sz / 2, h.y - sz / 2, sz, sz); c.strokeRect(h.x - sz / 2, h.y - sz / 2, sz, sz); }
               else { const horiz = h.name === 'n' || h.name === 's', bw = (horiz ? 22 : 6) * inv, bh = (horiz ? 6 : 22) * inv; c.fillStyle = dark ? '#3b82f6' : '#2563eb'; c.fillRect(h.x - bw / 2, h.y - bh / 2, bw, bh); }
             }
           }
@@ -1463,28 +1278,19 @@
       }
     }
 
-    function hasContentInBounds(b) {
-      for (const it of items) { if (it.x + it.w >= b.left && it.x <= b.right && it.y + it.h >= b.top && it.y <= b.bottom) return true; }
-      for (const s of strokes) { if (strokeIntersectsBounds(s, b)) return true; }
-      return false;
-    }
+    function hasContentInBounds(b) { for (const it of items) { if (it.x + it.w >= b.left && it.x <= b.right && it.y + it.h >= b.top && it.y <= b.bottom) return true; } for (const s of strokes) { if (strokeIntersectsBounds(s, b)) return true; } return false; }
 
     function drawLastActiveArrow(vw, vh, viewBounds) {
-      arrowHitBox = null;
-      if ((strokes.length === 0 && items.length === 0) || !lastActivePos || hasContentInBounds(viewBounds)) return;
-      const p = worldToScreen(lastActivePos.x, lastActivePos.y), dx = p.x - vw / 2, dy = p.y - vh / 2;
-      if (dx === 0 && dy === 0) return;
-      const pad = 68, maxX = vw / 2 - pad, maxY = vh / 2 - pad;
-      const t = Math.min(Math.abs(dx) > 0.001 ? maxX / Math.abs(dx) : Infinity, Math.abs(dy) > 0.001 ? maxY / Math.abs(dy) : Infinity);
-      const cx = vw / 2 + dx * t, cy = vh / 2 + dy * t, angle = Math.atan2(dy, dx);
-      arrowHitBox = { x: cx, y: cy, r: 24 };
-      ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.translate(cx, cy); ctx.rotate(angle);
-      ctx.fillStyle = dark ? 'rgba(96, 165, 250, 0.9)' : 'rgba(37, 99, 235, 0.85)';
-      ctx.beginPath(); ctx.moveTo(13, 0); ctx.lineTo(-9, -8); ctx.lineTo(-5, 0); ctx.lineTo(-9, 8); ctx.closePath(); ctx.fill(); ctx.restore();
+      arrowHitBox = null; if ((strokes.length === 0 && items.length === 0) || !lastActivePos || hasContentInBounds(viewBounds)) return;
+      const p = worldToScreen(lastActivePos.x, lastActivePos.y), dx = p.x - vw / 2, dy = p.y - vh / 2; if (dx === 0 && dy === 0) return;
+      const pad = 68, t = Math.min(Math.abs(dx) > 0.001 ? (vw / 2 - pad) / Math.abs(dx) : Infinity, Math.abs(dy) > 0.001 ? (vh / 2 - pad) / Math.abs(dy) : Infinity);
+      const cx = vw / 2 + dx * t, cy = vh / 2 + dy * t; arrowHitBox = { x: cx, y: cy, r: 24 };
+      ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.translate(cx, cy); ctx.rotate(Math.atan2(dy, dx));
+      ctx.fillStyle = dark ? 'rgba(96, 165, 250, 0.9)' : 'rgba(37, 99, 235, 0.85)'; ctx.beginPath(); ctx.moveTo(13, 0); ctx.lineTo(-9, -8); ctx.lineTo(-5, 0); ctx.lineTo(-9, 8); ctx.closePath(); ctx.fill(); ctx.restore();
     }
 
     function render() {
-      if (slitherActive) return;
+      if (slitherActive || farmActive) return;
       const dpr = window.devicePixelRatio || 1, vw = window.innerWidth, vh = window.innerHeight, b = getViewBounds(vw, vh);
       ctx.save(); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = dark ? '#111318' : '#f6f7f9'; ctx.fillRect(0, 0, vw, vh);
       ctx.translate(vw / 2, vh / 2); ctx.scale(cam.zoom, cam.zoom); ctx.translate(-cam.x, -cam.y);
@@ -1501,19 +1307,13 @@
       const target = snap ? snapToZoomStep(newZoom) : Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, newZoom));
       if (centerScreen) { const before = screenToWorld(centerScreen.x, centerScreen.y); cam.zoom = target; const after = screenToWorld(centerScreen.x, centerScreen.y); cam.x += before.x - after.x; cam.y += before.y - after.y; }
       else cam.zoom = target;
-      const pct = Math.round(cam.zoom * 100);
-      showToast(cam.zoom <= MIN_ZOOM ? `${pct}% (Min)` : (cam.zoom >= MAX_ZOOM ? `${pct}% (Max)` : `${pct}%`), 1100);
-      scheduleRender();
+      const pct = Math.round(cam.zoom * 100); showToast(cam.zoom <= MIN_ZOOM ? `${pct}% (Min)` : (cam.zoom >= MAX_ZOOM ? `${pct}% (Max)` : `${pct}%`), 1100); scheduleRender();
     }
 
-    function makeBtn(label, title, onClick, active = false, small = false) {
-      const b = document.createElement('button'); b.className = 'btn' + (active ? ' active' : '') + (small ? ' small' : ''); b.textContent = label; b.title = title; b.onclick = onClick; return b;
-    }
+    function makeBtn(label, title, onClick, active = false, small = false) { const b = document.createElement('button'); b.className = 'btn' + (active ? ' active' : '') + (small ? ' small' : ''); b.textContent = label; b.title = title; b.onclick = onClick; return b; }
     function makeDivider() { const d = document.createElement('div'); d.className = 'divider'; return d; }
     function makeBadge(val) { const d = document.createElement('div'); d.className = 'badge'; d.textContent = val; return d; }
-    function appendSwatches(frag, currentColor, onSelect) {
-      for (const col of COLORS) { const sw = document.createElement('div'); sw.className = 'swatch' + (currentColor === col ? ' active' : ''); sw.style.background = col; sw.onclick = () => onSelect(col); frag.appendChild(sw); }
-    }
+    function appendSwatches(frag, currentColor, onSelect) { for (const col of COLORS) { const sw = document.createElement('div'); sw.className = 'swatch' + (currentColor === col ? ' active' : ''); sw.style.background = col; sw.onclick = () => onSelect(col); frag.appendChild(sw); } }
     function bumpItemRev(it) { it.rev = (it.rev || 1) + 1; }
 
     function updateRightRail() {
@@ -1528,37 +1328,21 @@
           frag.appendChild(makeBtn('A-', 'Smaller Font', () => { pushHistory(); sel.fontSize = Math.max(9, sel.fontSize - 2); fontSize = sel.fontSize; autoFitTextHeight(sel); bumpItemRev(sel); window.syncItem?.(sel); scheduleRender(); }, false, true));
           frag.appendChild(makeDivider()); appendSwatches(frag, sel.color, col => { pushHistory(); sel.color = col; bumpItemRev(sel); window.syncItem?.(sel); scheduleRender(); updateRightRail(); });
         }
-        if (!roomLocked) {
-          frag.appendChild(makeDivider());
-          const delBtn = makeBtn('🗑', 'Delete', () => { pushHistory(); items = items.filter(i => i.id !== sel.id); window.deleteItemRemote?.(sel.id); selectedId = null; cropMode = false; updateRightRail(); scheduleRender(); });
-          delBtn.classList.add('danger'); frag.appendChild(delBtn);
-        }
+        if (!roomLocked) { frag.appendChild(makeDivider()); const delBtn = makeBtn('🗑', 'Delete', () => { pushHistory(); items = items.filter(i => i.id !== sel.id); window.deleteItemRemote?.(sel.id); selectedId = null; cropMode = false; updateRightRail(); scheduleRender(); }); delBtn.classList.add('danger'); frag.appendChild(delBtn); }
       } else if (tool === 'pen') {
         appendSwatches(frag, penColor, col => { penColor = col; updateRightRail(); }); frag.appendChild(makeDivider());
-        frag.appendChild(makeBtn('+', 'Thicker', () => { penSize = Math.min(24, penSize + 1); updateRightRail(); }, false, true));
-        frag.appendChild(makeBadge(penSize));
-        frag.appendChild(makeBtn('−', 'Thinner', () => { penSize = Math.max(1, penSize - 1); updateRightRail(); }, false, true));
-        frag.appendChild(makeDivider());
+        frag.appendChild(makeBtn('+', 'Thicker', () => { penSize = Math.min(24, penSize + 1); updateRightRail(); }, false, true)); frag.appendChild(makeBadge(penSize)); frag.appendChild(makeBtn('−', 'Thinner', () => { penSize = Math.max(1, penSize - 1); updateRightRail(); }, false, true)); frag.appendChild(makeDivider());
         for (const [label, mode] of [['Free', 'free'], ['Line', 'line'], ['Dash', 'dash'], ['Dots', 'dots']]) frag.appendChild(makeBtn(label, `${label} line`, () => { lineMode = mode; updateRightRail(); }, lineMode === mode, true));
       } else if (tool === 'laser') {
-        frag.appendChild(makeBadge('LASER'));
-        frag.appendChild(makeBtn('+', 'Wider Beam', () => { penSize = Math.min(18, penSize + 2); updateRightRail(); }, false, true));
-        frag.appendChild(makeBadge(penSize));
-        frag.appendChild(makeBtn('−', 'Narrower Beam', () => { penSize = Math.max(2, penSize - 2); updateRightRail(); }, false, true));
+        frag.appendChild(makeBadge('LASER')); frag.appendChild(makeBtn('+', 'Wider Beam', () => { penSize = Math.min(18, penSize + 2); updateRightRail(); }, false, true)); frag.appendChild(makeBadge(penSize)); frag.appendChild(makeBtn('−', 'Narrower Beam', () => { penSize = Math.max(2, penSize - 2); updateRightRail(); }, false, true));
       } else if (tool === 'eraser') {
-        frag.appendChild(makeBtn('Stroke', 'Remove whole stroke', () => { eraserMode = 'stroke'; updateRightRail(); }, eraserMode === 'stroke', true));
-        frag.appendChild(makeBtn('Area', 'Erase part of stroke', () => { eraserMode = 'area'; updateRightRail(); }, eraserMode === 'area', true));
-        frag.appendChild(makeDivider());
-        frag.appendChild(makeBtn('+', 'Larger Eraser', () => { eraserSize = Math.min(80, eraserSize + 6); updateRightRail(); }, false, true));
-        frag.appendChild(makeBadge(eraserSize));
-        frag.appendChild(makeBtn('−', 'Smaller Eraser', () => { eraserSize = Math.max(6, eraserSize - 6); updateRightRail(); }, false, true));
-      } else {
-        for (const z of ZOOM_STEPS) frag.appendChild(makeBtn(`${Math.round(z * 100)}%`, `Zoom ${Math.round(z * 100)}%`, () => { setZoom(z, null, true); saveToLocal(); updateRightRail(); }, Math.abs(cam.zoom - z) < 0.05, true));
-      }
+        frag.appendChild(makeBtn('Stroke', 'Remove whole stroke', () => { eraserMode = 'stroke'; updateRightRail(); }, eraserMode === 'stroke', true)); frag.appendChild(makeBtn('Area', 'Erase part of stroke', () => { eraserMode = 'area'; updateRightRail(); }, eraserMode === 'area', true)); frag.appendChild(makeDivider());
+        frag.appendChild(makeBtn('+', 'Larger Eraser', () => { eraserSize = Math.min(80, eraserSize + 6); updateRightRail(); }, false, true)); frag.appendChild(makeBadge(eraserSize)); frag.appendChild(makeBtn('−', 'Smaller Eraser', () => { eraserSize = Math.max(6, eraserSize - 6); updateRightRail(); }, false, true));
+      } else { for (const z of ZOOM_STEPS) frag.appendChild(makeBtn(`${Math.round(z * 100)}%`, `Zoom ${Math.round(z * 100)}%`, () => { setZoom(z, null, true); saveToLocal(); updateRightRail(); }, Math.abs(cam.zoom - z) < 0.05, true)); }
       rightRail.replaceChildren(frag);
     }
 
-    function autoFitTextHeight(it) { const lines = wrapText(ctx, it.text, it.w, it.fontSize); it.h = Math.max(40, lines.length * it.fontSize * 1.35 + 14); }
+    function autoFitTextHeight(it) { it.h = Math.max(40, wrapText(ctx, it.text, it.w, it.fontSize).length * it.fontSize * 1.35 + 14); }
     function startEditingText(it) {
       if (roomLocked) return; editingId = it.id; const p = worldToScreen(it.x, it.y);
       textEditor.style.display = 'block'; textEditor.style.left = p.x + 'px'; textEditor.style.top = p.y + 'px';
@@ -1568,8 +1352,7 @@
     function commitTextEdit() {
       if (!editingId) return; const it = items.find(i => i.id === editingId);
       if (it) {
-        const val = textEditor.value.trim();
-        if (!val) { items = items.filter(i => i.id !== editingId); window.deleteItemRemote?.(editingId); selectedId = null; cropMode = false; }
+        if (!textEditor.value.trim()) { items = items.filter(i => i.id !== editingId); window.deleteItemRemote?.(editingId); selectedId = null; cropMode = false; }
         else { pushHistory(); it.text = textEditor.value; autoFitTextHeight(it); bumpItemRev(it); markActive(it.x + it.w / 2, it.y + it.h / 2); window.syncItem?.(it); }
       }
       editingId = null; textEditor.style.display = 'none'; updateRightRail(); scheduleRender();
@@ -1604,8 +1387,15 @@
       if (dist > 6) { steerAngle = Math.atan2(dy, dx); const clamped = Math.min(dist, joystick.radius); joystick.knobX = joystick.originX + (dx / dist) * clamped; joystick.knobY = joystick.originY + (dy / dist) * clamped; }
       else { joystick.knobX = joystick.originX; joystick.knobY = joystick.originY; }
     }
+    function updateFarmJoystick(sx, sy) {
+      const dx = sx - farmJoystick.originX, dy = sy - farmJoystick.originY, dist = Math.hypot(dx, dy);
+      farmJoystick.dx = dx; farmJoystick.dy = dy;
+      if (dist > 4) { const clamped = Math.min(dist, farmJoystick.radius); farmJoystick.knobX = farmJoystick.originX + (dx / dist) * clamped; farmJoystick.knobY = farmJoystick.originY + (dy / dist) * clamped; }
+      else { farmJoystick.knobX = farmJoystick.originX; farmJoystick.knobY = farmJoystick.originY; }
+    }
 
     canvas.addEventListener('pointerdown', e => {
+      if (farmActive) { canvas.setPointerCapture(e.pointerId); farmJoystick = { active: true, pointerId: e.pointerId, originX: e.clientX, originY: e.clientY, knobX: e.clientX, knobY: e.clientY, radius: 52, dx: 0, dy: 0 }; return; }
       if (slitherActive) { canvas.setPointerCapture(e.pointerId); joystick = { active: true, pointerId: e.pointerId, originX: e.clientX, originY: e.clientY, knobX: e.clientX, knobY: e.clientY, radius: 52 }; return; }
       insertSubmenu.classList.remove('open'); closeEmojiWheel(); clearHoldTimer(); clearEmojiHoldTimer(); if (editingId) commitTextEdit();
       if (arrowHitBox && Math.hypot(e.clientX - arrowHitBox.x, e.clientY - arrowHitBox.y) <= arrowHitBox.r && lastActivePos) { cam.x = lastActivePos.x; cam.y = lastActivePos.y; saveToLocal(); scheduleRender(); return; }
@@ -1650,6 +1440,7 @@
     });
 
     canvas.addEventListener('pointermove', e => {
+      if (farmActive) { if (farmJoystick.active && farmJoystick.pointerId === e.pointerId) updateFarmJoystick(e.clientX, e.clientY); return; }
       if (slitherActive) { if (joystick.active && joystick.pointerId === e.pointerId) updateJoystick(e.clientX, e.clientY); return; }
       if (!pointers.has(e.pointerId)) return; pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (holdStart && holdStart.pointerId === e.pointerId && Math.hypot(e.clientX - holdStart.x, e.clientY - holdStart.y) > 10) clearHoldTimer();
@@ -1657,8 +1448,7 @@
       if (pointers.size === 2) {
         clearHoldTimer(); clearEmojiHoldTimer(); const pts = [...pointers.values()], dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y), center = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
         if (lastPanCenter) { cam.x -= (center.x - lastPanCenter.x) / cam.zoom; cam.y -= (center.y - lastPanCenter.y) / cam.zoom; }
-        if (lastPinchDist > 0) setZoom(cam.zoom * (dist / lastPinchDist), center, false);
-        lastPinchDist = dist; lastPanCenter = center; return;
+        if (lastPinchDist > 0) setZoom(cam.zoom * (dist / lastPinchDist), center, false); lastPinchDist = dist; lastPanCenter = center; return;
       }
       const w = screenToWorld(e.clientX, e.clientY);
       if (activeLaser) { const now = performance.now(); activeLaser.points.push({ x: w.x, y: w.y }); if (activeLaser.points.length > LASER_MAX_PTS) activeLaser.points.shift(); activeLaser.born = now; if (!activeLaser._lastSync || now - activeLaser._lastSync > 60) { activeLaser._lastSync = now; window.syncLaserRemote?.(activeLaser); } ensureTransientLoop(); return; }
@@ -1670,8 +1460,7 @@
           const h = draggingItem.handle; let nx = o.x, ny = o.y, nw = o.w, nh = o.h; const minSize = 36;
           if (h.includes('e')) nw = Math.max(minSize, o.w + dx); if (h.includes('s')) nh = Math.max(minSize, o.h + dy);
           if (h.includes('w') && o.w - dx >= minSize) { nx = o.x + dx; nw = o.w - dx; } if (h.includes('n') && o.h - dy >= minSize) { ny = o.y + dy; nh = o.h - dy; }
-          it.x = nx; it.y = ny; it.w = nw; it.h = nh;
-          if (it.type === 'text') { it.fontSize = o.fontSize || 20; fitTextToBox(it, Math.sqrt((nw * nh) / Math.max(1, o.w * o.h))); updateRightRail(); }
+          it.x = nx; it.y = ny; it.w = nw; it.h = nh; if (it.type === 'text') { it.fontSize = o.fontSize || 20; fitTextToBox(it, Math.sqrt((nw * nh) / Math.max(1, o.w * o.h))); updateRightRail(); }
         }
         markActive(it.x + it.w / 2, it.y + it.h / 2); scheduleRender(); return;
       }
@@ -1686,6 +1475,7 @@
     });
 
     function endPointer(e) {
+      if (farmActive) { if (farmJoystick.pointerId === e.pointerId) { farmJoystick.active = false; farmJoystick.pointerId = null; farmJoystick.dx = farmJoystick.dy = 0; } return; }
       if (slitherActive) { if (joystick.pointerId === e.pointerId) { joystick.active = false; joystick.pointerId = null; } return; }
       if (holdStart && holdStart.pointerId === e.pointerId) clearHoldTimer();
       if (emojiHoldStart && emojiHoldStart.pointerId === e.pointerId) clearEmojiHoldTimer();
@@ -1724,8 +1514,7 @@
           if (syncSrc.length > MAX_SYNC_IMAGE_CHARS) { syncSrc = compressDataUrl(img, 540, 0.55); if (roomActive) showToast('Image compressed for live sync', 1400); }
           const cachedImg = getCachedImage(localSrc), maxDim = 260; let w = img.width, h = img.height;
           if (w > h && w > maxDim) { h = (h / w) * maxDim; w = maxDim; } else if (h > maxDim) { w = (w / h) * maxDim; h = maxDim; }
-          pushHistory();
-          const it = { id: uid('i'), type: 'image', x: cam.x - w / 2, y: cam.y - h / 2, w, h, anchored: false, rev: 1, src: localSrc, syncSrc, imgEl: cachedImg };
+          pushHistory(); const it = { id: uid('i'), type: 'image', x: cam.x - w / 2, y: cam.y - h / 2, w, h, anchored: false, rev: 1, src: localSrc, syncSrc, imgEl: cachedImg };
           items.push(it); selectedId = it.id; cropMode = true; markActive(cam.x, cam.y); setTool('pan'); window.syncItem?.(it); saveToLocal(); scheduleRender();
         };
         img.src = ev.target.result;
@@ -1746,6 +1535,8 @@
     document.getElementById('btnDiceRoll').onclick = () => { const faces = ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣']; const n = Math.floor(Math.random() * 6); emitPing(faces[n], cam.x, cam.y); showToast(`Rolled ${n + 1}`, 1100); modalOverlay.classList.remove('open'); };
     document.getElementById('btnPlaySlither').onclick = () => { modalOverlay.classList.remove('open'); startSlither(); };
     document.getElementById('btnExitSlither').onclick = stopSlither;
+    document.getElementById('btnPlayFarm').onclick = () => { modalOverlay.classList.remove('open'); startFarm(); };
+    document.getElementById('btnExitFarm').onclick = stopFarm;
     document.getElementById('btnJumpFriend').onclick = () => {
       const drafts = Object.values(remoteDrafts), lasers = Object.values(remoteLasers);
       if (drafts.length && drafts[drafts.length - 1].points?.length) { const last = drafts[drafts.length - 1].points[drafts[drafts.length - 1].points.length - 1]; cam.x = last.x; cam.y = last.y; showToast('Jumped to friend', 1100); }
@@ -1771,7 +1562,6 @@
       if (!isFinite(minX)) return { x: cam.x - 400, y: cam.y - 300, w: 800, h: 600 };
       const pad = 24; return { x: minX - pad, y: minY - pad, w: Math.max(100, maxX - minX + pad * 2), h: Math.max(100, maxY - minY + pad * 2) };
     }
-
     document.getElementById('btnExportPNG').onclick = () => {
       if (editingId) commitTextEdit();
       const b = getExportBounds(), maxSide = Math.max(b.w, b.h, 1), zoomBoost = Math.max(1, cam.zoom), scale = Math.min(4 * zoomBoost, 8192 / maxSide);
@@ -1809,7 +1599,7 @@
     const roomInput = document.getElementById('roomInput');
     let currentRoom = '', preRoomBackup = null, joinToken = 0, unsubs = [];
     const deletedStrokeIds = new Set();
-    let activeDisconnect = null, laserDisconnect = null, slitherDisconnect = null;
+    let activeDisconnect = null, laserDisconnect = null, slitherDisconnect = null, farmDisconnect = null;
     const pendingQueue = [];
     let flushingQueue = false;
 
@@ -1829,20 +1619,25 @@
 
     function cleanupTransientBeacons() {
       if (!currentRoom) return;
-      const paths = [`canvas_rooms/${currentRoom}/drafts/${CLIENT_ID}`, `canvas_rooms/${currentRoom}/lasers/${CLIENT_ID}`, `canvas_rooms/${currentRoom}/slither/players/${CLIENT_ID}`];
+      const paths = [
+        `canvas_rooms/${currentRoom}/drafts/${CLIENT_ID}`,
+        `canvas_rooms/${currentRoom}/lasers/${CLIENT_ID}`,
+        `canvas_rooms/${currentRoom}/slither/players/${CLIENT_ID}`,
+        `canvas_rooms/${currentRoom}/farm/players/${CLIENT_ID}`
+      ];
       for (const p of paths) { remove(ref(db, p)).catch(() => {}); if (navigator.sendBeacon) { try { navigator.sendBeacon(`${firebaseConfig.databaseURL}/${p}.json`, 'null'); } catch (e) {} } }
     }
     window.addEventListener('pagehide', cleanupTransientBeacons);
 
     function detachListeners() {
       for (const off of unsubs) off(); unsubs = [];
-      for (const d of [activeDisconnect, laserDisconnect, slitherDisconnect]) { if (d) d.cancel().catch(() => {}); }
-      activeDisconnect = laserDisconnect = slitherDisconnect = null;
+      for (const d of [activeDisconnect, laserDisconnect, slitherDisconnect, farmDisconnect]) { if (d) d.cancel().catch(() => {}); }
+      activeDisconnect = laserDisconnect = slitherDisconnect = farmDisconnect = null;
     }
 
     function leaveRoom() {
-      stopSlither(); cleanupTransientBeacons(); detachListeners(); clearAllVanishTimers(); deletedStrokeIds.clear();
-      currentRoom = ''; remoteDrafts = {}; remoteLasers = {}; remoteSnakes = {}; pellets = {}; powerups = {};
+      stopSlither(); stopFarm(); cleanupTransientBeacons(); detachListeners(); clearAllVanishTimers(); deletedStrokeIds.clear();
+      currentRoom = ''; remoteDrafts = {}; remoteLasers = {}; remoteSnakes = {}; pellets = {}; powerups = {}; remoteFarmPlayers = {};
       pendingQueue.length = 0; resetRoomCapWarnings(); window.setRoomModeUI?.(false); window.setRoomLockUI?.(false);
       if (preRoomBackup) { restoreState(preRoomBackup.state); cam = { ...preRoomBackup.cam }; lastActivePos = preRoomBackup.lastActivePos ? { ...preRoomBackup.lastActivePos } : null; preRoomBackup = null; }
       else { strokes = []; items = []; selectedId = null; cropMode = false; lastActivePos = null; updateRightRail(); }
@@ -1860,7 +1655,7 @@
       const url = new URL(location.href); url.searchParams.set('room', roomId); history.replaceState(null, '', url);
       statusEl.textContent = `Connecting: canvas_rooms/${roomId}...`; resetRoomCapWarnings(); window.setRoomModeUI?.(true);
       const localBackupStrokes = [...strokes], localBackupItems = [...items];
-      strokes = []; remoteDrafts = {}; remoteLasers = {}; remoteSnakes = {}; pellets = {}; powerups = {}; items = []; selectedId = null; cropMode = false; updateRightRail(); scheduleRender();
+      strokes = []; remoteDrafts = {}; remoteLasers = {}; remoteSnakes = {}; pellets = {}; powerups = {}; remoteFarmPlayers = {}; farmTiles = {}; items = []; selectedId = null; cropMode = false; updateRightRail(); scheduleRender();
 
       let existedInitially = false;
       try { const snap = await get(ref(db, `canvas_rooms/${roomId}`)); if (token !== joinToken) return; existedInitially = snap.exists(); }
@@ -1870,8 +1665,31 @@
       activeDisconnect = onDisconnect(ref(db, `canvas_rooms/${roomId}/drafts/${CLIENT_ID}`)); activeDisconnect.remove().catch(() => {});
       laserDisconnect = onDisconnect(ref(db, `canvas_rooms/${roomId}/lasers/${CLIENT_ID}`)); laserDisconnect.remove().catch(() => {});
       slitherDisconnect = onDisconnect(ref(db, `canvas_rooms/${roomId}/slither/players/${CLIENT_ID}`)); slitherDisconnect.remove().catch(() => {});
+      farmDisconnect = onDisconnect(ref(db, `canvas_rooms/${roomId}/farm/players/${CLIENT_ID}`)); farmDisconnect.remove().catch(() => {});
 
       unsubs.push(
+        // Farm listeners
+        onValue(ref(db, `canvas_rooms/${roomId}/farm/gold`), snap => {
+          if (token !== joinToken) return;
+          const g = snap.val();
+          if (Number.isFinite(g)) { farmGold = g; farmGoldEl.textContent = String(g); }
+        }),
+        onValue(ref(db, `canvas_rooms/${roomId}/farm/tiles`), snap => {
+          if (token !== joinToken) return;
+          farmTiles = snap.val() || {};
+        }),
+        onValue(ref(db, `canvas_rooms/${roomId}/farm/players`), snap => {
+          if (token !== joinToken) return;
+          const val = snap.val() || {}, next = {};
+          for (const [cid, p] of Object.entries(val)) {
+            if (cid !== CLIENT_ID && p && Number.isFinite(p.x) && Number.isFinite(p.y)) {
+              const prev = remoteFarmPlayers[cid];
+              next[cid] = { x: prev ? prev.x : p.x, y: prev ? prev.y : p.y, tx: p.x, ty: p.y, angle: p.angle || 0, color: p.color || '#ec4899', tool: p.tool || 'hoe' };
+            }
+          }
+          remoteFarmPlayers = next;
+        }),
+        // Slither listeners
         onValue(ref(db, `canvas_rooms/${roomId}/slither/players`), snap => {
           if (token !== joinToken) return;
           const val = snap.val() || {}, next = {};
@@ -1885,6 +1703,7 @@
         }),
         onValue(ref(db, `canvas_rooms/${roomId}/slither/pellets`), snap => { if (token === joinToken) pellets = snap.val() || {}; }),
         onValue(ref(db, `canvas_rooms/${roomId}/slither/powerups`), snap => { if (token === joinToken) powerups = snap.val() || {}; }),
+        // Canvas listeners
         onValue(ref(db, `canvas_rooms/${roomId}/locked`), snap => { if (token === joinToken) { window.setRoomLockUI?.(!!snap.val()); updateRightRail(); } }),
         onChildAdded(ref(db, `canvas_rooms/${roomId}/strokes`), snap => {
           if (token !== joinToken) return; const s = snap.val(); if (!s || !Array.isArray(s.points) || !s.points.length) return;
@@ -1896,7 +1715,7 @@
           if (token !== joinToken) return; const val = snap.val() || {}, next = {};
           for (const [cid, draft] of Object.entries(val)) {
             if (cid !== CLIENT_ID && draft && Array.isArray(draft.points) && draft.points.length) {
-              next[cid] = draft; if (followMode && !slitherActive) { const last = draft.points[draft.points.length - 1]; cam.x += (last.x - cam.x) * 0.25; cam.y += (last.y - cam.y) * 0.25; }
+              next[cid] = draft; if (followMode && !slitherActive && !farmActive) { const last = draft.points[draft.points.length - 1]; cam.x += (last.x - cam.x) * 0.25; cam.y += (last.y - cam.y) * 0.25; }
             }
           }
           remoteDrafts = next; scheduleRender();
@@ -1906,7 +1725,7 @@
           for (const [cid, l] of Object.entries(val)) {
             if (cid !== CLIENT_ID && l && Array.isArray(l.points) && l.points.length) {
               next[cid] = { points: l.points, size: l.size || 5, born: now };
-              if (followMode && !slitherActive) { const last = l.points[l.points.length - 1]; cam.x += (last.x - cam.x) * 0.25; cam.y += (last.y - cam.y) * 0.25; }
+              if (followMode && !slitherActive && !farmActive) { const last = l.points[l.points.length - 1]; cam.x += (last.x - cam.x) * 0.25; cam.y += (last.y - cam.y) * 0.25; }
             }
           }
           remoteLasers = next; if (Object.keys(next).length) ensureTransientLoop(); scheduleRender();
@@ -1939,13 +1758,20 @@
       flushQueue();
     }
 
+    // Farm sync API
+    window.syncFarmPlayer = (p, currentTool) => {
+      if (!currentRoom || !p) return;
+      set(ref(db, `canvas_rooms/${currentRoom}/farm/players/${CLIENT_ID}`), { x: Math.round(p.x), y: Math.round(p.y), angle: Number((p.angle || 0).toFixed(2)), color: p.color, tool: currentTool }).catch(() => {});
+    };
+    window.removeFarmPlayer = () => { if (currentRoom) remove(ref(db, `canvas_rooms/${currentRoom}/farm/players/${CLIENT_ID}`)).catch(() => {}); };
+    window.syncFarmTile = (key, tile) => { if (currentRoom && key) set(ref(db, `canvas_rooms/${currentRoom}/farm/tiles/${key}`), tile).catch(() => {}); };
+    window.syncFarmGold = g => { if (currentRoom && Number.isFinite(g)) set(ref(db, `canvas_rooms/${currentRoom}/farm/gold`), g).catch(() => {}); };
+
+    // Slither sync API
     window.syncSlitherPlayer = snake => {
       if (!currentRoom || !snake) return;
       const keep = desiredSegmentCount(snake.score);
-      set(ref(db, `canvas_rooms/${currentRoom}/slither/players/${CLIENT_ID}`), {
-        color: snake.color, angle: Number(snake.angle.toFixed(2)), score: snake.score, shield: !!snake.shield,
-        segs: snake.segs.slice(0, keep).map(s => ({ x: Math.round(s.x), y: Math.round(s.y) }))
-      }).catch(() => {});
+      set(ref(db, `canvas_rooms/${currentRoom}/slither/players/${CLIENT_ID}`), { color: snake.color, angle: Number(snake.angle.toFixed(2)), score: snake.score, shield: !!snake.shield, segs: snake.segs.slice(0, keep).map(s => ({ x: Math.round(s.x), y: Math.round(s.y) })) }).catch(() => {});
     };
     window.removeSlitherPlayer = () => { if (currentRoom) remove(ref(db, `canvas_rooms/${currentRoom}/slither/players/${CLIENT_ID}`)).catch(() => {}); };
     window.syncSlitherPellet = p => { if (currentRoom && p) set(ref(db, `canvas_rooms/${currentRoom}/slither/pellets/${p.id}`), p).catch(() => {}); };
@@ -1953,6 +1779,7 @@
     window.syncSlitherPowerup = pu => { if (currentRoom && pu) set(ref(db, `canvas_rooms/${currentRoom}/slither/powerups/${pu.id}`), pu).catch(() => {}); };
     window.removeSlitherPowerup = uidKey => { if (currentRoom && uidKey) remove(ref(db, `canvas_rooms/${currentRoom}/slither/powerups/${uidKey}`)).catch(() => {}); };
 
+    // Canvas sync API
     window.syncLockRemote = locked => { if (currentRoom) set(ref(db, `canvas_rooms/${currentRoom}/locked`), !!locked).catch(() => {}); };
     window.syncLaserRemote = l => { if (currentRoom && l?.points?.length) set(ref(db, `canvas_rooms/${currentRoom}/lasers/${CLIENT_ID}`), { points: l.points, size: l.size || 5 }).catch(() => {}); };
     window.clearLaserRemote = () => { if (currentRoom) remove(ref(db, `canvas_rooms/${currentRoom}/lasers/${CLIENT_ID}`)).catch(() => {}); };
