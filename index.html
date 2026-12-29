@@ -544,11 +544,17 @@
       sunflower:  { name: 'Flower', cost: 12, sell: 45, growMs: 60000, icon: '🌻' }
     };
     const FARM_TOOL_ICONS = { hoe: '⛏️', turnip: '🌱', strawberry: '🍓', sunflower: '🌻', water: '💧', harvest: '🧺', lantern: '🏮' };
+    const OUTFIT_PALETTES = [
+      { shirt: '#2563eb', overalls: '#1e3a8a', hat: '#eab308', hair: '#451a03' },
+      { shirt: '#dc2626', overalls: '#7f1d1d', hat: '#f59e0b', hair: '#1c1917' },
+      { shirt: '#16a34a', overalls: '#14532d', hat: '#fde047', hair: '#78350f' },
+      { shirt: '#9333ea', overalls: '#581c87', hat: '#fcd34d', hair: '#292524' }
+    ];
     let farmActive = false, farmRAF = null, farmLastTime = 0, farmLastSync = 0;
     let farmTool = 'hoe';
     let farmGold = 20;
-    let farmTiles = {}; // "x_y" -> { tilled, watered, crop, plantedAt, lantern }
-    let farmPlayer = { x: FARM_SIZE / 2, y: FARM_SIZE / 2 + 40, angle: -Math.PI / 2, color: '#3b82f6' };
+    let farmTiles = {};
+    let farmPlayer = { x: FARM_SIZE / 2, y: FARM_SIZE / 2 + 40, angle: -Math.PI / 2, paletteIdx: 0, walkPhase: 0, moving: false };
     let remoteFarmPlayers = {};
     let farmFloatTexts = [];
     let farmJoystick = { active: false, pointerId: null, originX: 0, originY: 0, knobX: 0, knobY: 0, radius: 52, dx: 0, dy: 0 };
@@ -592,7 +598,7 @@
       closeEmojiWheel();
       if (editingId) commitTextEdit();
       if (!roomActive) loadFarmLocal();
-      farmPlayer.color = SLITHER_COLORS[Math.floor(Math.random() * SLITHER_COLORS.length)];
+      farmPlayer.paletteIdx = Math.floor(Math.random() * OUTFIT_PALETTES.length);
       farmLastTime = performance.now();
       farmLastSync = 0;
       farmGoldEl.textContent = String(farmGold);
@@ -713,43 +719,116 @@
     });
 
     function stepFarm(dt) {
-      // Smoothly interpolate remote players
       for (const rp of Object.values(remoteFarmPlayers)) {
         if (!rp) continue;
         const a = Math.min(1, dt * 14);
-        rp.x += ((rp.tx ?? rp.x) - rp.x) * a;
-        rp.y += ((rp.ty ?? rp.y) - rp.y) * a;
+        const dx = (rp.tx ?? rp.x) - rp.x;
+        const dy = (rp.ty ?? rp.y) - rp.y;
+        const dist = Math.hypot(dx, dy);
+        rp.x += dx * a;
+        rp.y += dy * a;
+        rp.moving = dist > 1.5;
+        if (rp.moving) rp.walkPhase = (rp.walkPhase || 0) + dt * 11;
       }
 
       if (farmJoystick.active && (farmJoystick.dx !== 0 || farmJoystick.dy !== 0)) {
         const mag = Math.min(1, Math.hypot(farmJoystick.dx, farmJoystick.dy) / farmJoystick.radius);
         const ang = Math.atan2(farmJoystick.dy, farmJoystick.dx);
         farmPlayer.angle = ang;
+        farmPlayer.moving = mag > 0.12;
+        if (farmPlayer.moving) farmPlayer.walkPhase += dt * 11 * mag;
         const speed = 155 * mag;
         farmPlayer.x = Math.max(18, Math.min(FARM_SIZE - 18, farmPlayer.x + Math.cos(ang) * speed * dt));
         farmPlayer.y = Math.max(18, Math.min(FARM_SIZE - 18, farmPlayer.y + Math.sin(ang) * speed * dt));
+      } else {
+        farmPlayer.moving = false;
       }
 
       const now = performance.now();
       farmFloatTexts = farmFloatTexts.filter(ft => now - ft.born < 1100);
     }
 
-    function drawFarmPlayer(c, p, isMe) {
+    function drawFarmerCharacter(c, p, activeTool, isMe) {
+      const pal = OUTFIT_PALETTES[(p.paletteIdx || 0) % OUTFIT_PALETTES.length];
+      const swing = p.moving ? Math.sin(p.walkPhase || 0) * 5.5 : 0;
+
       c.save();
       c.translate(p.x, p.y);
-      c.fillStyle = 'rgba(0,0,0,0.22)';
-      c.beginPath(); c.ellipse(0, 11, 11, 5, 0, 0, Math.PI * 2); c.fill();
-      c.fillStyle = p.color || '#3b82f6';
-      c.beginPath(); c.arc(0, 0, 12, 0, Math.PI * 2); c.fill();
-      c.strokeStyle = isMe ? '#ffffff' : 'rgba(255,255,255,0.7)';
-      c.lineWidth = 2; c.stroke();
-      const ex = Math.cos(p.angle || 0), ey = Math.sin(p.angle || 0);
-      const px = -ey, py = ex;
-      c.fillStyle = '#18181b';
+
+      // Ground shadow
+      c.fillStyle = 'rgba(0,0,0,0.25)';
       c.beginPath();
-      c.arc(ex * 5 + px * 3.5, ey * 5 + py * 3.5, 1.8, 0, Math.PI * 2);
-      c.arc(ex * 5 - px * 3.5, ey * 5 - py * 3.5, 1.8, 0, Math.PI * 2);
+      c.ellipse(0, 12, 13, 6, 0, 0, Math.PI * 2);
       c.fill();
+
+      c.rotate((p.angle || 0) + Math.PI / 2);
+
+      // Boots / legs (swinging)
+      c.fillStyle = '#3f2314';
+      c.beginPath();
+      c.ellipse(-5.5, 6 + swing * 0.55, 4, 5.5, 0, 0, Math.PI * 2);
+      c.ellipse(5.5, 6 - swing * 0.55, 4, 5.5, 0, 0, Math.PI * 2);
+      c.fill();
+
+      // Shoulders & torso (overalls over shirt)
+      c.fillStyle = pal.shirt;
+      c.beginPath();
+      c.roundRect(-12, -5, 24, 13, 6);
+      c.fill();
+
+      c.fillStyle = pal.overalls;
+      c.beginPath();
+      c.roundRect(-8.5, -2, 17, 10, 4);
+      c.fill();
+
+      // Arms (opposite swing)
+      c.fillStyle = '#f1c29b';
+      c.beginPath();
+      c.arc(-13, -1 - swing * 0.65, 4.2, 0, Math.PI * 2);
+      c.arc(13, -1 + swing * 0.65, 4.2, 0, Math.PI * 2);
+      c.fill();
+
+      // Held tool in right hand
+      c.save();
+      c.translate(14, -9 + swing * 0.4);
+      c.font = '15px sans-serif';
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillText(FARM_TOOL_ICONS[activeTool] || '⛏️', 0, 0);
+      c.restore();
+
+      // Head (skin)
+      c.fillStyle = '#f1c29b';
+      c.beginPath();
+      c.arc(0, -5, 8.2, 0, Math.PI * 2);
+      c.fill();
+
+      // Hair back edge
+      c.fillStyle = pal.hair;
+      c.beginPath();
+      c.arc(0, -3.5, 7.6, 0, Math.PI);
+      c.fill();
+
+      // Straw farmer hat with brim
+      c.fillStyle = pal.hat;
+      c.strokeStyle = '#92400e';
+      c.lineWidth = 1.4;
+      c.beginPath();
+      c.ellipse(0, -6.5, 13.5, 10.5, 0, 0, Math.PI * 2);
+      c.fill();
+      c.stroke();
+
+      // Hat crown & ribbon
+      c.fillStyle = '#ca8a04';
+      c.beginPath();
+      c.arc(0, -7, 6.8, 0, Math.PI * 2);
+      c.fill();
+      c.strokeStyle = isMe ? '#ffffff' : 'rgba(255,255,255,0.65)';
+      c.lineWidth = 1.6;
+      c.beginPath();
+      c.arc(0, -6.5, 7.4, 0, Math.PI * 2);
+      c.stroke();
+
       c.restore();
     }
 
@@ -757,7 +836,6 @@
       const dpr = window.devicePixelRatio || 1;
       const vw = window.innerWidth, vh = window.innerHeight;
       const nowMs = Date.now();
-      // 2-minute cozy day/night cycle
       const cycle = (nowMs % 120000) / 120000;
       const nightAmt = Math.max(0, Math.sin((cycle - 0.5) * Math.PI * 2));
       farmPhaseEl.textContent = nightAmt > 0.45 ? '🌙' : (cycle > 0.4 && cycle < 0.6 ? '🌅' : '☀️');
@@ -769,11 +847,9 @@
 
       ctx.translate(vw / 2 - farmPlayer.x, vh / 2 - farmPlayer.y);
 
-      // Wooden fence border
       ctx.fillStyle = '#7c4a21';
       ctx.fillRect(-10, -10, FARM_SIZE + 20, FARM_SIZE + 20);
 
-      // Grass checkerboard & tiles
       for (let ty = 0; ty < FARM_GRID; ty++) {
         for (let tx = 0; tx < FARM_GRID; tx++) {
           const x = tx * FARM_TILE, y = ty * FARM_TILE;
@@ -808,7 +884,6 @@
         }
       }
 
-      // Highlight target tile
       const tgt = getTargetFarmTile();
       if (tgt) {
         ctx.strokeStyle = '#facc15';
@@ -816,11 +891,13 @@
         ctx.strokeRect(tgt.tx * FARM_TILE + 2, tgt.ty * FARM_TILE + 2, FARM_TILE - 4, FARM_TILE - 4);
       }
 
-      // Players
-      for (const rp of Object.values(remoteFarmPlayers)) drawFarmPlayer(ctx, rp, false);
-      drawFarmPlayer(ctx, farmPlayer, true);
+      // Draw characters sorted by Y for depth
+      const chars = [
+        ...Object.values(remoteFarmPlayers).map(rp => ({ p: rp, tool: rp.tool || 'hoe', isMe: false })),
+        { p: farmPlayer, tool: farmTool, isMe: true }
+      ].sort((a, b) => a.p.y - b.p.y);
+      for (const ch of chars) drawFarmerCharacter(ctx, ch.p, ch.tool, ch.isMe);
 
-      // Night ambient tint + lantern glow
       if (nightAmt > 0.05) {
         ctx.fillStyle = `rgba(12, 18, 42, ${nightAmt * 0.42})`;
         ctx.fillRect(-100, -100, FARM_SIZE + 200, FARM_SIZE + 200);
@@ -836,7 +913,6 @@
         }
       }
 
-      // Floating gold/water feedback
       const pNow = performance.now();
       ctx.font = '700 14px -apple-system, sans-serif';
       ctx.textAlign = 'center';
@@ -849,7 +925,6 @@
       ctx.globalAlpha = 1;
       ctx.restore();
 
-      // Floating joystick overlay
       if (farmJoystick.active) {
         ctx.save();
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -1668,7 +1743,6 @@
       farmDisconnect = onDisconnect(ref(db, `canvas_rooms/${roomId}/farm/players/${CLIENT_ID}`)); farmDisconnect.remove().catch(() => {});
 
       unsubs.push(
-        // Farm listeners
         onValue(ref(db, `canvas_rooms/${roomId}/farm/gold`), snap => {
           if (token !== joinToken) return;
           const g = snap.val();
@@ -1684,12 +1758,15 @@
           for (const [cid, p] of Object.entries(val)) {
             if (cid !== CLIENT_ID && p && Number.isFinite(p.x) && Number.isFinite(p.y)) {
               const prev = remoteFarmPlayers[cid];
-              next[cid] = { x: prev ? prev.x : p.x, y: prev ? prev.y : p.y, tx: p.x, ty: p.y, angle: p.angle || 0, color: p.color || '#ec4899', tool: p.tool || 'hoe' };
+              next[cid] = {
+                x: prev ? prev.x : p.x, y: prev ? prev.y : p.y, tx: p.x, ty: p.y,
+                angle: p.angle || 0, paletteIdx: p.paletteIdx || 0, tool: p.tool || 'hoe',
+                walkPhase: prev?.walkPhase || 0, moving: false
+              };
             }
           }
           remoteFarmPlayers = next;
         }),
-        // Slither listeners
         onValue(ref(db, `canvas_rooms/${roomId}/slither/players`), snap => {
           if (token !== joinToken) return;
           const val = snap.val() || {}, next = {};
@@ -1703,7 +1780,6 @@
         }),
         onValue(ref(db, `canvas_rooms/${roomId}/slither/pellets`), snap => { if (token === joinToken) pellets = snap.val() || {}; }),
         onValue(ref(db, `canvas_rooms/${roomId}/slither/powerups`), snap => { if (token === joinToken) powerups = snap.val() || {}; }),
-        // Canvas listeners
         onValue(ref(db, `canvas_rooms/${roomId}/locked`), snap => { if (token === joinToken) { window.setRoomLockUI?.(!!snap.val()); updateRightRail(); } }),
         onChildAdded(ref(db, `canvas_rooms/${roomId}/strokes`), snap => {
           if (token !== joinToken) return; const s = snap.val(); if (!s || !Array.isArray(s.points) || !s.points.length) return;
@@ -1758,16 +1834,14 @@
       flushQueue();
     }
 
-    // Farm sync API
     window.syncFarmPlayer = (p, currentTool) => {
       if (!currentRoom || !p) return;
-      set(ref(db, `canvas_rooms/${currentRoom}/farm/players/${CLIENT_ID}`), { x: Math.round(p.x), y: Math.round(p.y), angle: Number((p.angle || 0).toFixed(2)), color: p.color, tool: currentTool }).catch(() => {});
+      set(ref(db, `canvas_rooms/${currentRoom}/farm/players/${CLIENT_ID}`), { x: Math.round(p.x), y: Math.round(p.y), angle: Number((p.angle || 0).toFixed(2)), paletteIdx: p.paletteIdx || 0, tool: currentTool }).catch(() => {});
     };
     window.removeFarmPlayer = () => { if (currentRoom) remove(ref(db, `canvas_rooms/${currentRoom}/farm/players/${CLIENT_ID}`)).catch(() => {}); };
     window.syncFarmTile = (key, tile) => { if (currentRoom && key) set(ref(db, `canvas_rooms/${currentRoom}/farm/tiles/${key}`), tile).catch(() => {}); };
     window.syncFarmGold = g => { if (currentRoom && Number.isFinite(g)) set(ref(db, `canvas_rooms/${currentRoom}/farm/gold`), g).catch(() => {}); };
 
-    // Slither sync API
     window.syncSlitherPlayer = snake => {
       if (!currentRoom || !snake) return;
       const keep = desiredSegmentCount(snake.score);
@@ -1779,7 +1853,6 @@
     window.syncSlitherPowerup = pu => { if (currentRoom && pu) set(ref(db, `canvas_rooms/${currentRoom}/slither/powerups/${pu.id}`), pu).catch(() => {}); };
     window.removeSlitherPowerup = uidKey => { if (currentRoom && uidKey) remove(ref(db, `canvas_rooms/${currentRoom}/slither/powerups/${uidKey}`)).catch(() => {}); };
 
-    // Canvas sync API
     window.syncLockRemote = locked => { if (currentRoom) set(ref(db, `canvas_rooms/${currentRoom}/locked`), !!locked).catch(() => {}); };
     window.syncLaserRemote = l => { if (currentRoom && l?.points?.length) set(ref(db, `canvas_rooms/${currentRoom}/lasers/${CLIENT_ID}`), { points: l.points, size: l.size || 5 }).catch(() => {}); };
     window.clearLaserRemote = () => { if (currentRoom) remove(ref(db, `canvas_rooms/${currentRoom}/lasers/${CLIENT_ID}`)).catch(() => {}); };
