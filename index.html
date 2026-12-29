@@ -121,7 +121,7 @@
       cursor: pointer;
     }
 
-    /* Farm HUD */
+    /* Farm / Village HUD */
     #farmHUD {
       position: fixed;
       top: max(12px, env(safe-area-inset-top));
@@ -374,8 +374,9 @@
     <button id="btnExitSlither">Exit</button>
   </div>
 
-  <!-- FARM HUD -->
+  <!-- VILLAGE HUD -->
   <div id="farmHUD">
+    <span id="farmZone">🌾 Farm</span>
     <span>💰 <span id="farmGold">20</span></span>
     <span id="farmPhase">☀️</span>
     <span style="color:var(--muted);">|</span>
@@ -452,7 +453,7 @@
       </div>
       <div class="room-row">
         <button class="modal-btn primary" style="flex:1;" id="btnPlaySlither">🐍 Slither</button>
-        <button class="modal-btn primary" style="flex:1; background:#16a34a; border-color:#16a34a;" id="btnPlayFarm">🌾 Co-op Farm</button>
+        <button class="modal-btn primary" style="flex:1; background:#16a34a; border-color:#16a34a;" id="btnPlayFarm">🏘️ Village</button>
       </div>
       <div class="badge" style="text-align:left;">Tip: Hold empty canvas to drop an emoji reaction</div>
       <div id="syncStatus" class="badge" style="text-align:left;">Offline (Local only)</div>
@@ -484,6 +485,7 @@
     const slitherScoreEl = document.getElementById('slitherScore');
     const slitherBuffsEl = document.getElementById('slitherBuffs');
     const slitherPlayersEl = document.getElementById('slitherPlayers');
+    const farmZoneEl = document.getElementById('farmZone');
     const farmGoldEl = document.getElementById('farmGold');
     const farmPhaseEl = document.getElementById('farmPhase');
     const farmPlayersEl = document.getElementById('farmPlayers');
@@ -535,9 +537,10 @@
     let joystick = { active: false, pointerId: null, originX: 0, originY: 0, knobX: 0, knobY: 0, radius: 52 };
     let buffs = { boostUntil: 0, shield: false, magnetUntil: 0 };
 
-    // Co-op Farm Game State
-    const FARM_GRID = 12, FARM_TILE = 52;
+    // Co-op Village State (24x24 tiles; farm is 6..17, 8..19)
+    const FARM_GRID = 24, FARM_TILE = 52;
     const FARM_SIZE = FARM_GRID * FARM_TILE;
+    const PLOT_MIN_X = 6, PLOT_MAX_X = 17, PLOT_MIN_Y = 8, PLOT_MAX_Y = 19;
     const CROPS = {
       turnip:     { name: 'Turnip', cost: 2, sell: 8,  growMs: 15000, icon: '🥬' },
       strawberry: { name: 'Berry',  cost: 6, sell: 22, growMs: 35000, icon: '🍓' },
@@ -550,13 +553,22 @@
       { shirt: '#16a34a', overalls: '#14532d', hat: '#fde047', hair: '#78350f' },
       { shirt: '#9333ea', overalls: '#581c87', hat: '#fcd34d', hair: '#292524' }
     ];
+    const VILLAGE_HOUSES = [
+      { tx: 2,  ty: 2,  w: 3, h: 2, roof: '#b91c1c', label: '🏠' },
+      { tx: 19, ty: 2,  w: 3, h: 2, roof: '#1d4ed8', label: '🏡' },
+      { tx: 2,  ty: 18, w: 3, h: 2, roof: '#047857', label: '🏠' },
+      { tx: 19, ty: 18, w: 3, h: 2, roof: '#b45309', label: '🏪' }
+    ];
+    const MARKET_STALL = { tx: 11, ty: 4 }; // Shipping bin / market stall
+    const POND_RECT = { tx: 19, ty: 11, w: 3, h: 3 };
+    const VILLAGE_TREES = [
+      [1,1],[6,1],[11,1],[16,1],[22,1],[1,6],[22,6],[1,13],[1,22],[7,22],[12,22],[17,22],[22,22]
+    ];
+
     let farmActive = false, farmRAF = null, farmLastTime = 0, farmLastSync = 0;
-    let farmTool = 'hoe';
-    let farmGold = 20;
-    let farmTiles = {};
-    let farmPlayer = { x: FARM_SIZE / 2, y: FARM_SIZE / 2 + 40, angle: -Math.PI / 2, paletteIdx: 0, walkPhase: 0, moving: false };
-    let remoteFarmPlayers = {};
-    let farmFloatTexts = [];
+    let farmTool = 'hoe', farmGold = 20, farmTiles = {};
+    let farmPlayer = { x: 12 * FARM_TILE + 26, y: 13 * FARM_TILE + 26, angle: -Math.PI / 2, paletteIdx: 0, walkPhase: 0, moving: false };
+    let remoteFarmPlayers = {}, farmFloatTexts = [];
     let farmJoystick = { active: false, pointerId: null, originX: 0, originY: 0, knobX: 0, knobY: 0, radius: 52, dx: 0, dy: 0 };
 
     // Scene Objects
@@ -571,7 +583,7 @@
     let lastTap = { time: 0, id: null }, editingId = null, toastTimer = null, rafId = null, animLoopId = null;
     let holdTimer = null, holdStart = null, emojiHoldTimer = null, emojiHoldStart = null;
 
-    // ==================== CO-OP FARM ====================
+    // ==================== CO-OP VILLAGE ====================
     function saveFarmLocal() {
       try { localStorage.setItem('canvas_farm_local_v1', JSON.stringify({ gold: farmGold, tiles: farmTiles })); } catch (e) {}
     }
@@ -584,44 +596,51 @@
         if (d.tiles && typeof d.tiles === 'object') farmTiles = d.tiles;
       } catch (e) {}
     }
+    function addFarmFloatText(x, y, text, color = '#facc15') { farmFloatTexts.push({ x, y, text, color, born: performance.now() }); }
 
-    function addFarmFloatText(x, y, text, color = '#facc15') {
-      farmFloatTexts.push({ x, y, text, color, born: performance.now() });
+    function isSolidVillageTile(tx, ty) {
+      if (tx < 0 || ty < 0 || tx >= FARM_GRID || ty >= FARM_GRID) return true;
+      for (const h of VILLAGE_HOUSES) {
+        if (tx >= h.tx && tx < h.tx + h.w && ty >= h.ty && ty < h.ty + h.h) return true;
+      }
+      if (tx >= POND_RECT.tx && tx < POND_RECT.tx + POND_RECT.w && ty >= POND_RECT.ty && ty < POND_RECT.ty + POND_RECT.h) return true;
+      if (tx === MARKET_STALL.tx && ty === MARKET_STALL.ty) return true;
+      return false;
+    }
+
+    function isPathTile(tx, ty) {
+      if (ty === 6 || ty === 20) return tx >= 3 && tx <= 20;
+      if (tx === 11 || tx === 12) return ty >= 4 && ty <= 20;
+      return false;
+    }
+
+    function isFarmPlotTile(tx, ty) {
+      return tx >= PLOT_MIN_X && tx <= PLOT_MAX_X && ty >= PLOT_MIN_Y && ty <= PLOT_MAX_Y;
     }
 
     function startFarm() {
       if (slitherActive) stopSlither();
       if (farmActive) return;
-      farmActive = true;
-      document.body.classList.add('farm-active');
-      insertSubmenu.classList.remove('open');
-      closeEmojiWheel();
+      farmActive = true; document.body.classList.add('farm-active'); insertSubmenu.classList.remove('open'); closeEmojiWheel();
       if (editingId) commitTextEdit();
       if (!roomActive) loadFarmLocal();
       farmPlayer.paletteIdx = Math.floor(Math.random() * OUTFIT_PALETTES.length);
-      farmLastTime = performance.now();
-      farmLastSync = 0;
-      farmGoldEl.textContent = String(farmGold);
-      window.syncFarmPlayer?.(farmPlayer, farmTool);
-      farmLoop(performance.now());
-      showToast('Drag to walk • Tap green button to farm!', 1800);
+      farmLastTime = performance.now(); farmLastSync = 0; farmGoldEl.textContent = String(farmGold);
+      window.syncFarmPlayer?.(farmPlayer, farmTool); farmLoop(performance.now());
+      showToast('Explore the village • Walk to 🏪 stall for bonus!', 2000);
     }
 
     function stopFarm() {
       if (!farmActive) return;
-      farmActive = false;
-      farmJoystick.active = false;
-      farmJoystick.pointerId = null;
-      farmJoystick.dx = farmJoystick.dy = 0;
+      farmActive = false; farmJoystick.active = false; farmJoystick.pointerId = null; farmJoystick.dx = farmJoystick.dy = 0;
       document.body.classList.remove('farm-active');
       if (farmRAF) { cancelAnimationFrame(farmRAF); farmRAF = null; }
-      window.removeFarmPlayer?.();
-      render();
+      window.removeFarmPlayer?.(); render();
     }
 
     function getTargetFarmTile() {
-      const tx = Math.floor((farmPlayer.x + Math.cos(farmPlayer.angle) * 28) / FARM_TILE);
-      const ty = Math.floor((farmPlayer.y + Math.sin(farmPlayer.angle) * 28) / FARM_TILE);
+      const tx = Math.floor((farmPlayer.x + Math.cos(farmPlayer.angle) * 30) / FARM_TILE);
+      const ty = Math.floor((farmPlayer.y + Math.sin(farmPlayer.angle) * 30) / FARM_TILE);
       if (tx < 0 || ty < 0 || tx >= FARM_GRID || ty >= FARM_GRID) return null;
       return { tx, ty, key: `${tx}_${ty}` };
     }
@@ -631,118 +650,93 @@
       const target = getTargetFarmTile();
       if (!target) return;
       const { tx, ty, key } = target;
-      const cx = tx * FARM_TILE + FARM_TILE / 2;
-      const cy = ty * FARM_TILE + FARM_TILE / 2;
+      const cx = tx * FARM_TILE + FARM_TILE / 2, cy = ty * FARM_TILE + FARM_TILE / 2;
+
+      // Market stall interaction
+      if (Math.hypot(farmPlayer.x - (MARKET_STALL.tx + 0.5) * FARM_TILE, farmPlayer.y - (MARKET_STALL.ty + 0.5) * FARM_TILE) < 76) {
+        farmGold += 3;
+        farmGoldEl.textContent = String(farmGold);
+        addFarmFloatText((MARKET_STALL.tx + 0.5) * FARM_TILE, MARKET_STALL.ty * FARM_TILE, '+3g Market Tip!', '#4ade80');
+        window.syncFarmGold?.(farmGold);
+        if (!roomActive) saveFarmLocal();
+        return;
+      }
+
+      if (!isFarmPlotTile(tx, ty) && farmTool !== 'lantern') {
+        showToast('Head to the farm plots to till/plant', 1100);
+        return;
+      }
+
       const tile = { ...(farmTiles[key] || {}) };
       const now = Date.now();
 
       if (farmTool === 'hoe') {
         if (tile.lantern) { showToast('Lamp placed here', 1000); return; }
-        if (!tile.tilled) {
-          tile.tilled = true;
-          farmTiles[key] = tile;
-          window.syncFarmTile?.(key, tile);
-          if (!roomActive) saveFarmLocal();
-        }
+        if (!tile.tilled) { tile.tilled = true; farmTiles[key] = tile; window.syncFarmTile?.(key, tile); if (!roomActive) saveFarmLocal(); }
       } else if (farmTool === 'turnip' || farmTool === 'strawberry' || farmTool === 'sunflower') {
         const def = CROPS[farmTool];
         if (!tile.tilled) { showToast('Till soil with Hoe first', 1100); return; }
         if (tile.crop) { showToast('Already planted', 900); return; }
         if (farmGold < def.cost) { showToast(`Need ${def.cost}g`, 1000); return; }
-        farmGold -= def.cost;
-        farmGoldEl.textContent = String(farmGold);
-        tile.crop = farmTool;
-        tile.plantedAt = now;
-        farmTiles[key] = tile;
+        farmGold -= def.cost; farmGoldEl.textContent = String(farmGold);
+        tile.crop = farmTool; tile.plantedAt = now; farmTiles[key] = tile;
         addFarmFloatText(cx, cy - 10, `-${def.cost}g`, '#f87171');
-        window.syncFarmGold?.(farmGold);
-        window.syncFarmTile?.(key, tile);
-        if (!roomActive) saveFarmLocal();
+        window.syncFarmGold?.(farmGold); window.syncFarmTile?.(key, tile); if (!roomActive) saveFarmLocal();
       } else if (farmTool === 'water') {
         if (!tile.tilled) { showToast('Nothing tilled here', 900); return; }
-        tile.watered = true;
-        if (tile.crop && !tile.plantedAt) tile.plantedAt = now;
-        farmTiles[key] = tile;
-        addFarmFloatText(cx, cy - 10, '💧', '#38bdf8');
-        window.syncFarmTile?.(key, tile);
-        if (!roomActive) saveFarmLocal();
+        tile.watered = true; if (tile.crop && !tile.plantedAt) tile.plantedAt = now;
+        farmTiles[key] = tile; addFarmFloatText(cx, cy - 10, '💧', '#38bdf8');
+        window.syncFarmTile?.(key, tile); if (!roomActive) saveFarmLocal();
       } else if (farmTool === 'harvest') {
         if (!tile.crop || !tile.watered) { showToast(tile.crop ? 'Water crop to grow!' : 'Nothing to harvest', 1100); return; }
-        const def = CROPS[tile.crop];
-        const age = now - (tile.plantedAt || now);
-        if (!def || age < def.growMs) {
-          const left = Math.max(1, Math.ceil((def.growMs - age) / 1000));
-          showToast(`Growing... ${left}s left`, 950);
-          return;
-        }
-        farmGold += def.sell;
-        farmGoldEl.textContent = String(farmGold);
+        const def = CROPS[tile.crop], age = now - (tile.plantedAt || now);
+        if (!def || age < def.growMs) { showToast(`Growing... ${Math.max(1, Math.ceil((def.growMs - age) / 1000))}s left`, 950); return; }
+        farmGold += def.sell; farmGoldEl.textContent = String(farmGold);
         addFarmFloatText(cx, cy - 12, `+${def.sell}g`, '#4ade80');
-        tile.crop = null;
-        tile.plantedAt = null;
-        tile.watered = false;
-        farmTiles[key] = tile;
-        window.syncFarmGold?.(farmGold);
-        window.syncFarmTile?.(key, tile);
-        if (!roomActive) saveFarmLocal();
+        tile.crop = null; tile.plantedAt = null; tile.watered = false;
+        farmTiles[key] = tile; window.syncFarmGold?.(farmGold); window.syncFarmTile?.(key, tile); if (!roomActive) saveFarmLocal();
       } else if (farmTool === 'lantern') {
-        if (tile.lantern) {
-          tile.lantern = false;
-          farmTiles[key] = tile;
-          window.syncFarmTile?.(key, tile);
-          if (!roomActive) saveFarmLocal();
-          return;
-        }
+        if (tile.lantern) { tile.lantern = false; farmTiles[key] = tile; window.syncFarmTile?.(key, tile); if (!roomActive) saveFarmLocal(); return; }
         if (farmGold < 10) { showToast('Need 10g for Lamp', 1000); return; }
-        farmGold -= 10;
-        farmGoldEl.textContent = String(farmGold);
-        tile.lantern = true;
-        tile.crop = null;
-        farmTiles[key] = tile;
-        addFarmFloatText(cx, cy - 10, '-10g', '#facc15');
-        window.syncFarmGold?.(farmGold);
-        window.syncFarmTile?.(key, tile);
-        if (!roomActive) saveFarmLocal();
+        farmGold -= 10; farmGoldEl.textContent = String(farmGold); tile.lantern = true; tile.crop = null;
+        farmTiles[key] = tile; addFarmFloatText(cx, cy - 10, '-10g', '#facc15');
+        window.syncFarmGold?.(farmGold); window.syncFarmTile?.(key, tile); if (!roomActive) saveFarmLocal();
       }
     }
 
     document.querySelectorAll('.farm-tool').forEach(btn => {
-      btn.onclick = () => {
-        farmTool = btn.dataset.ftool;
-        document.querySelectorAll('.farm-tool').forEach(b => b.classList.toggle('active', b.dataset.ftool === farmTool));
-        farmActionBtn.textContent = FARM_TOOL_ICONS[farmTool] || '⛏️';
-      };
+      btn.onclick = () => { farmTool = btn.dataset.ftool; document.querySelectorAll('.farm-tool').forEach(b => b.classList.toggle('active', b.dataset.ftool === farmTool)); farmActionBtn.textContent = FARM_TOOL_ICONS[farmTool] || '⛏️'; };
     });
     farmActionBtn.onclick = useFarmTool;
-    window.addEventListener('keydown', e => {
-      if (farmActive && e.code === 'Space') { e.preventDefault(); useFarmTool(); }
-    });
+    window.addEventListener('keydown', e => { if (farmActive && e.code === 'Space') { e.preventDefault(); useFarmTool(); } });
 
     function stepFarm(dt) {
       for (const rp of Object.values(remoteFarmPlayers)) {
         if (!rp) continue;
-        const a = Math.min(1, dt * 14);
-        const dx = (rp.tx ?? rp.x) - rp.x;
-        const dy = (rp.ty ?? rp.y) - rp.y;
-        const dist = Math.hypot(dx, dy);
-        rp.x += dx * a;
-        rp.y += dy * a;
-        rp.moving = dist > 1.5;
+        const a = Math.min(1, dt * 14), dx = (rp.tx ?? rp.x) - rp.x, dy = (rp.ty ?? rp.y) - rp.y;
+        rp.x += dx * a; rp.y += dy * a; rp.moving = Math.hypot(dx, dy) > 1.5;
         if (rp.moving) rp.walkPhase = (rp.walkPhase || 0) + dt * 11;
       }
 
       if (farmJoystick.active && (farmJoystick.dx !== 0 || farmJoystick.dy !== 0)) {
         const mag = Math.min(1, Math.hypot(farmJoystick.dx, farmJoystick.dy) / farmJoystick.radius);
         const ang = Math.atan2(farmJoystick.dy, farmJoystick.dx);
-        farmPlayer.angle = ang;
-        farmPlayer.moving = mag > 0.12;
+        farmPlayer.angle = ang; farmPlayer.moving = mag > 0.12;
         if (farmPlayer.moving) farmPlayer.walkPhase += dt * 11 * mag;
-        const speed = 155 * mag;
-        farmPlayer.x = Math.max(18, Math.min(FARM_SIZE - 18, farmPlayer.x + Math.cos(ang) * speed * dt));
-        farmPlayer.y = Math.max(18, Math.min(FARM_SIZE - 18, farmPlayer.y + Math.sin(ang) * speed * dt));
+        const speed = 165 * mag;
+        const nx = Math.max(18, Math.min(FARM_SIZE - 18, farmPlayer.x + Math.cos(ang) * speed * dt));
+        const ny = Math.max(18, Math.min(FARM_SIZE - 18, farmPlayer.y + Math.sin(ang) * speed * dt));
+        const ntx = Math.floor(nx / FARM_TILE), nty = Math.floor(ny / FARM_TILE);
+        if (!isSolidVillageTile(ntx, Math.floor(farmPlayer.y / FARM_TILE))) farmPlayer.x = nx;
+        if (!isSolidVillageTile(Math.floor(farmPlayer.x / FARM_TILE), nty)) farmPlayer.y = ny;
       } else {
         farmPlayer.moving = false;
       }
+
+      const ptx = Math.floor(farmPlayer.x / FARM_TILE), pty = Math.floor(farmPlayer.y / FARM_TILE);
+      if (Math.hypot(ptx - POND_RECT.tx - 1, pty - POND_RECT.ty - 1) <= 2) farmZoneEl.textContent = '🌊 Pond';
+      else if (isFarmPlotTile(ptx, pty)) farmZoneEl.textContent = '🌾 Farm';
+      else farmZoneEl.textContent = '🏘️ Village';
 
       const now = performance.now();
       farmFloatTexts = farmFloatTexts.filter(ft => now - ft.born < 1100);
@@ -751,122 +745,63 @@
     function drawFarmerCharacter(c, p, activeTool, isMe) {
       const pal = OUTFIT_PALETTES[(p.paletteIdx || 0) % OUTFIT_PALETTES.length];
       const swing = p.moving ? Math.sin(p.walkPhase || 0) * 5.5 : 0;
-
-      c.save();
-      c.translate(p.x, p.y);
-
-      // Ground shadow
-      c.fillStyle = 'rgba(0,0,0,0.25)';
-      c.beginPath();
-      c.ellipse(0, 12, 13, 6, 0, 0, Math.PI * 2);
-      c.fill();
-
+      c.save(); c.translate(p.x, p.y);
+      c.fillStyle = 'rgba(0,0,0,0.25)'; c.beginPath(); c.ellipse(0, 12, 13, 6, 0, 0, Math.PI * 2); c.fill();
       c.rotate((p.angle || 0) + Math.PI / 2);
 
-      // Boots / legs (swinging)
       c.fillStyle = '#3f2314';
-      c.beginPath();
-      c.ellipse(-5.5, 6 + swing * 0.55, 4, 5.5, 0, 0, Math.PI * 2);
-      c.ellipse(5.5, 6 - swing * 0.55, 4, 5.5, 0, 0, Math.PI * 2);
-      c.fill();
+      c.beginPath(); c.ellipse(-5.5, 6 + swing * 0.55, 4, 5.5, 0, 0, Math.PI * 2); c.ellipse(5.5, 6 - swing * 0.55, 4, 5.5, 0, 0, Math.PI * 2); c.fill();
 
-      // Shoulders & torso (overalls over shirt)
-      c.fillStyle = pal.shirt;
-      c.beginPath();
-      c.roundRect(-12, -5, 24, 13, 6);
-      c.fill();
+      c.fillStyle = pal.shirt; c.beginPath(); c.roundRect(-12, -5, 24, 13, 6); c.fill();
+      c.fillStyle = pal.overalls; c.beginPath(); c.roundRect(-8.5, -2, 17, 10, 4); c.fill();
 
-      c.fillStyle = pal.overalls;
-      c.beginPath();
-      c.roundRect(-8.5, -2, 17, 10, 4);
-      c.fill();
-
-      // Arms (opposite swing)
       c.fillStyle = '#f1c29b';
-      c.beginPath();
-      c.arc(-13, -1 - swing * 0.65, 4.2, 0, Math.PI * 2);
-      c.arc(13, -1 + swing * 0.65, 4.2, 0, Math.PI * 2);
-      c.fill();
+      c.beginPath(); c.arc(-13, -1 - swing * 0.65, 4.2, 0, Math.PI * 2); c.arc(13, -1 + swing * 0.65, 4.2, 0, Math.PI * 2); c.fill();
 
-      // Held tool in right hand
-      c.save();
-      c.translate(14, -9 + swing * 0.4);
-      c.font = '15px sans-serif';
-      c.textAlign = 'center';
-      c.textBaseline = 'middle';
-      c.fillText(FARM_TOOL_ICONS[activeTool] || '⛏️', 0, 0);
-      c.restore();
+      c.save(); c.translate(14, -9 + swing * 0.4); c.font = '15px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText(FARM_TOOL_ICONS[activeTool] || '⛏️', 0, 0); c.restore();
 
-      // Head (skin)
-      c.fillStyle = '#f1c29b';
-      c.beginPath();
-      c.arc(0, -5, 8.2, 0, Math.PI * 2);
-      c.fill();
+      c.fillStyle = '#f1c29b'; c.beginPath(); c.arc(0, -5, 8.2, 0, Math.PI * 2); c.fill();
+      c.fillStyle = pal.hair; c.beginPath(); c.arc(0, -3.5, 7.6, 0, Math.PI); c.fill();
 
-      // Hair back edge
-      c.fillStyle = pal.hair;
-      c.beginPath();
-      c.arc(0, -3.5, 7.6, 0, Math.PI);
-      c.fill();
-
-      // Straw farmer hat with brim
-      c.fillStyle = pal.hat;
-      c.strokeStyle = '#92400e';
-      c.lineWidth = 1.4;
-      c.beginPath();
-      c.ellipse(0, -6.5, 13.5, 10.5, 0, 0, Math.PI * 2);
-      c.fill();
-      c.stroke();
-
-      // Hat crown & ribbon
-      c.fillStyle = '#ca8a04';
-      c.beginPath();
-      c.arc(0, -7, 6.8, 0, Math.PI * 2);
-      c.fill();
-      c.strokeStyle = isMe ? '#ffffff' : 'rgba(255,255,255,0.65)';
-      c.lineWidth = 1.6;
-      c.beginPath();
-      c.arc(0, -6.5, 7.4, 0, Math.PI * 2);
-      c.stroke();
-
+      c.fillStyle = pal.hat; c.strokeStyle = '#92400e'; c.lineWidth = 1.4;
+      c.beginPath(); c.ellipse(0, -6.5, 13.5, 10.5, 0, 0, Math.PI * 2); c.fill(); c.stroke();
+      c.fillStyle = '#ca8a04'; c.beginPath(); c.arc(0, -7, 6.8, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = isMe ? '#ffffff' : 'rgba(255,255,255,0.65)'; c.lineWidth = 1.6;
+      c.beginPath(); c.arc(0, -6.5, 7.4, 0, Math.PI * 2); c.stroke();
       c.restore();
     }
 
     function renderFarm() {
-      const dpr = window.devicePixelRatio || 1;
-      const vw = window.innerWidth, vh = window.innerHeight;
-      const nowMs = Date.now();
-      const cycle = (nowMs % 120000) / 120000;
+      const dpr = window.devicePixelRatio || 1, vw = window.innerWidth, vh = window.innerHeight;
+      const nowMs = Date.now(), cycle = (nowMs % 120000) / 120000;
       const nightAmt = Math.max(0, Math.sin((cycle - 0.5) * Math.PI * 2));
       farmPhaseEl.textContent = nightAmt > 0.45 ? '🌙' : (cycle > 0.4 && cycle < 0.6 ? '🌅' : '☀️');
 
-      ctx.save();
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.fillStyle = '#2d4c2b';
-      ctx.fillRect(0, 0, vw, vh);
-
+      ctx.save(); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = '#243e23'; ctx.fillRect(0, 0, vw, vh);
       ctx.translate(vw / 2 - farmPlayer.x, vh / 2 - farmPlayer.y);
 
-      ctx.fillStyle = '#7c4a21';
-      ctx.fillRect(-10, -10, FARM_SIZE + 20, FARM_SIZE + 20);
-
+      // Village ground & paths
       for (let ty = 0; ty < FARM_GRID; ty++) {
         for (let tx = 0; tx < FARM_GRID; tx++) {
           const x = tx * FARM_TILE, y = ty * FARM_TILE;
-          ctx.fillStyle = (tx + ty) % 2 === 0 ? '#5c9c49' : '#538e42';
+          if (isPathTile(tx, ty)) {
+            ctx.fillStyle = (tx + ty) % 2 === 0 ? '#c9a473' : '#be9765';
+          } else if (isFarmPlotTile(tx, ty)) {
+            ctx.fillStyle = (tx + ty) % 2 === 0 ? '#5c9c49' : '#538e42';
+          } else {
+            ctx.fillStyle = (tx + ty) % 2 === 0 ? '#48813a' : '#407534';
+          }
           ctx.fillRect(x, y, FARM_TILE, FARM_TILE);
 
           const tile = farmTiles[`${tx}_${ty}`];
           if (!tile) continue;
-
           if (tile.tilled) {
             ctx.fillStyle = tile.watered ? '#5c3a21' : '#9c6b3b';
             ctx.fillRect(x + 3, y + 3, FARM_TILE - 6, FARM_TILE - 6);
           }
-
           if (tile.lantern) {
-            ctx.font = '24px sans-serif';
-            ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.font = '24px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
             ctx.fillText('🏮', x + FARM_TILE / 2, y + FARM_TILE / 2 + 1);
           } else if (tile.crop) {
             const def = CROPS[tile.crop];
@@ -875,81 +810,97 @@
             ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
             ctx.fillText(progress >= 1 ? def.icon : (progress > 0.45 ? '🌿' : '🌱'), x + FARM_TILE / 2, y + FARM_TILE / 2 + 1);
             if (progress < 1) {
-              ctx.fillStyle = 'rgba(0,0,0,0.35)';
-              ctx.fillRect(x + 8, y + FARM_TILE - 9, FARM_TILE - 16, 4);
-              ctx.fillStyle = tile.watered ? '#38bdf8' : '#f59e0b';
-              ctx.fillRect(x + 8, y + FARM_TILE - 9, (FARM_TILE - 16) * progress, 4);
+              ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(x + 8, y + FARM_TILE - 9, FARM_TILE - 16, 4);
+              ctx.fillStyle = tile.watered ? '#38bdf8' : '#f59e0b'; ctx.fillRect(x + 8, y + FARM_TILE - 9, (FARM_TILE - 16) * progress, 4);
             }
           }
         }
       }
 
+      // Pond
+      const px = POND_RECT.tx * FARM_TILE, py = POND_RECT.ty * FARM_TILE, pw = POND_RECT.w * FARM_TILE, ph = POND_RECT.h * FARM_TILE;
+      ctx.fillStyle = '#0284c7'; ctx.beginPath(); ctx.roundRect(px + 4, py + 4, pw - 8, ph - 8, 26); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 2;
+      const ripple = (nowMs % 2000) / 2000;
+      ctx.beginPath(); ctx.arc(px + pw / 2, py + ph / 2, 14 + ripple * 28, 0, Math.PI * 2); ctx.stroke();
+
+      // Cottages / Market
+      for (const h of VILLAGE_HOUSES) {
+        const hx = h.tx * FARM_TILE, hy = h.ty * FARM_TILE, hw = h.w * FARM_TILE, hh = h.h * FARM_TILE;
+        ctx.fillStyle = 'rgba(0,0,0,0.22)'; ctx.fillRect(hx + 6, hy + 10, hw, hh);
+        ctx.fillStyle = '#f8fafc'; ctx.fillRect(hx + 6, hy + 20, hw - 12, hh - 24);
+        ctx.fillStyle = h.roof; ctx.beginPath(); ctx.roundRect(hx + 2, hy + 4, hw - 4, hh * 0.55, 10); ctx.fill();
+        ctx.fillStyle = nightAmt > 0.35 ? '#fde047' : '#38bdf8';
+        ctx.fillRect(hx + 24, hy + hh - 20, 16, 12); ctx.fillRect(hx + hw - 40, hy + hh - 20, 16, 12);
+        ctx.font = '22px sans-serif'; ctx.textAlign = 'center'; ctx.fillText(h.label, hx + hw / 2, hy + 24);
+      }
+
+      // Market shipping bin
+      const mx = MARKET_STALL.tx * FARM_TILE, my = MARKET_STALL.ty * FARM_TILE;
+      ctx.fillStyle = '#92400e'; ctx.fillRect(mx + 4, my + 8, FARM_TILE - 8, FARM_TILE - 12);
+      ctx.font = '24px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('🏪', mx + FARM_TILE / 2, my + FARM_TILE / 2 + 2);
+
+      // Village trees
+      ctx.font = '30px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      for (const [ttx, tty] of VILLAGE_TREES) ctx.fillText('🌳', ttx * FARM_TILE + FARM_TILE / 2, tty * FARM_TILE + FARM_TILE / 2);
+
+      // Target tile highlight
       const tgt = getTargetFarmTile();
-      if (tgt) {
-        ctx.strokeStyle = '#facc15';
-        ctx.lineWidth = 3;
+      if (tgt && isFarmPlotTile(tgt.tx, tgt.ty)) {
+        ctx.strokeStyle = '#facc15'; ctx.lineWidth = 3;
         ctx.strokeRect(tgt.tx * FARM_TILE + 2, tgt.ty * FARM_TILE + 2, FARM_TILE - 4, FARM_TILE - 4);
       }
 
-      // Draw characters sorted by Y for depth
+      // Human farmers sorted by Y
       const chars = [
         ...Object.values(remoteFarmPlayers).map(rp => ({ p: rp, tool: rp.tool || 'hoe', isMe: false })),
         { p: farmPlayer, tool: farmTool, isMe: true }
       ].sort((a, b) => a.p.y - b.p.y);
       for (const ch of chars) drawFarmerCharacter(ctx, ch.p, ch.tool, ch.isMe);
 
+      // Night lighting + lamps & cottage windows
       if (nightAmt > 0.05) {
-        ctx.fillStyle = `rgba(12, 18, 42, ${nightAmt * 0.42})`;
-        ctx.fillRect(-100, -100, FARM_SIZE + 200, FARM_SIZE + 200);
+        ctx.fillStyle = `rgba(12, 18, 42, ${nightAmt * 0.44})`;
+        ctx.fillRect(-120, -120, FARM_SIZE + 240, FARM_SIZE + 240);
+        const glows = [];
+        for (const h of VILLAGE_HOUSES) glows.push({ x: (h.tx + h.w / 2) * FARM_TILE, y: (h.ty + h.h / 2) * FARM_TILE, r: 120 });
         for (const [k, tile] of Object.entries(farmTiles)) {
           if (!tile.lantern) continue;
           const [tx, ty] = k.split('_').map(Number);
-          const lx = tx * FARM_TILE + FARM_TILE / 2, ly = ty * FARM_TILE + FARM_TILE / 2;
-          const grad = ctx.createRadialGradient(lx, ly, 4, lx, ly, 92);
+          glows.push({ x: (tx + 0.5) * FARM_TILE, y: (ty + 0.5) * FARM_TILE, r: 100 });
+        }
+        for (const g of glows) {
+          const grad = ctx.createRadialGradient(g.x, g.y, 4, g.x, g.y, g.r);
           grad.addColorStop(0, `rgba(255, 208, 102, ${nightAmt * 0.55})`);
           grad.addColorStop(1, 'rgba(255, 208, 102, 0)');
-          ctx.fillStyle = grad;
-          ctx.beginPath(); ctx.arc(lx, ly, 92, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = grad; ctx.beginPath(); ctx.arc(g.x, g.y, g.r, 0, Math.PI * 2); ctx.fill();
         }
       }
 
       const pNow = performance.now();
-      ctx.font = '700 14px -apple-system, sans-serif';
-      ctx.textAlign = 'center';
+      ctx.font = '700 14px -apple-system, sans-serif'; ctx.textAlign = 'center';
       for (const ft of farmFloatTexts) {
         const t = (pNow - ft.born) / 1100;
-        ctx.globalAlpha = Math.max(0, 1 - t);
-        ctx.fillStyle = ft.color;
-        ctx.fillText(ft.text, ft.x, ft.y - t * 28);
+        ctx.globalAlpha = Math.max(0, 1 - t); ctx.fillStyle = ft.color; ctx.fillText(ft.text, ft.x, ft.y - t * 28);
       }
-      ctx.globalAlpha = 1;
-      ctx.restore();
+      ctx.globalAlpha = 1; ctx.restore();
 
       if (farmJoystick.active) {
-        ctx.save();
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        ctx.strokeStyle = 'rgba(255,255,255,0.35)';
-        ctx.fillStyle = 'rgba(255,255,255,0.08)';
-        ctx.lineWidth = 2;
+        ctx.save(); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.lineWidth = 2;
         ctx.beginPath(); ctx.arc(farmJoystick.originX, farmJoystick.originY, farmJoystick.radius, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = 'rgba(22, 163, 74, 0.85)';
-        ctx.beginPath(); ctx.arc(farmJoystick.knobX, farmJoystick.knobY, 20, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = 'rgba(22, 163, 74, 0.85)'; ctx.beginPath(); ctx.arc(farmJoystick.knobX, farmJoystick.knobY, 20, 0, Math.PI * 2); ctx.fill();
         ctx.restore();
       }
-
       farmPlayersEl.textContent = String(1 + Object.keys(remoteFarmPlayers).length);
     }
 
     function farmLoop(now) {
       if (!farmActive) return;
-      const dt = Math.min(0.05, Math.max(0.001, (now - farmLastTime) / 1000));
-      farmLastTime = now;
-      stepFarm(dt);
-      renderFarm();
-      if (now - farmLastSync > 90) {
-        farmLastSync = now;
-        window.syncFarmPlayer?.(farmPlayer, farmTool);
-      }
+      const dt = Math.min(0.05, Math.max(0.001, (now - farmLastTime) / 1000)); farmLastTime = now;
+      stepFarm(dt); renderFarm();
+      if (now - farmLastSync > 90) { farmLastSync = now; window.syncFarmPlayer?.(farmPlayer, farmTool); }
       farmRAF = requestAnimationFrame(farmLoop);
     }
 
@@ -964,10 +915,8 @@
         const segEnd = points[segIdx + 1], dx = segEnd.x - segStart.x, dy = segEnd.y - segStart.y, segLen = Math.hypot(dx, dy);
         if (segLen < 0.0001) { segIdx++; segStart = segEnd; continue; }
         const need = spacing - carry;
-        if (segLen >= need) {
-          const t = need / segLen, nx = segStart.x + dx * t, ny = segStart.y + dy * t;
-          out.push({ x: nx, y: ny }); segStart = { x: nx, y: ny }; carry = 0;
-        } else { carry += segLen; segIdx++; segStart = segEnd; }
+        if (segLen >= need) { const t = need / segLen, nx = segStart.x + dx * t, ny = segStart.y + dy * t; out.push({ x: nx, y: ny }); segStart = { x: nx, y: ny }; carry = 0; }
+        else { carry += segLen; segIdx++; segStart = segEnd; }
       }
       while (out.length < count) { const last = out[out.length - 1]; out.push({ x: last.x, y: last.y }); }
       return out;
@@ -1743,33 +1692,20 @@
       farmDisconnect = onDisconnect(ref(db, `canvas_rooms/${roomId}/farm/players/${CLIENT_ID}`)); farmDisconnect.remove().catch(() => {});
 
       unsubs.push(
-        onValue(ref(db, `canvas_rooms/${roomId}/farm/gold`), snap => {
-          if (token !== joinToken) return;
-          const g = snap.val();
-          if (Number.isFinite(g)) { farmGold = g; farmGoldEl.textContent = String(g); }
-        }),
-        onValue(ref(db, `canvas_rooms/${roomId}/farm/tiles`), snap => {
-          if (token !== joinToken) return;
-          farmTiles = snap.val() || {};
-        }),
+        onValue(ref(db, `canvas_rooms/${roomId}/farm/gold`), snap => { if (token === joinToken && Number.isFinite(snap.val())) { farmGold = snap.val(); farmGoldEl.textContent = String(farmGold); } }),
+        onValue(ref(db, `canvas_rooms/${roomId}/farm/tiles`), snap => { if (token === joinToken) farmTiles = snap.val() || {}; }),
         onValue(ref(db, `canvas_rooms/${roomId}/farm/players`), snap => {
-          if (token !== joinToken) return;
-          const val = snap.val() || {}, next = {};
+          if (token !== joinToken) return; const val = snap.val() || {}, next = {};
           for (const [cid, p] of Object.entries(val)) {
             if (cid !== CLIENT_ID && p && Number.isFinite(p.x) && Number.isFinite(p.y)) {
               const prev = remoteFarmPlayers[cid];
-              next[cid] = {
-                x: prev ? prev.x : p.x, y: prev ? prev.y : p.y, tx: p.x, ty: p.y,
-                angle: p.angle || 0, paletteIdx: p.paletteIdx || 0, tool: p.tool || 'hoe',
-                walkPhase: prev?.walkPhase || 0, moving: false
-              };
+              next[cid] = { x: prev ? prev.x : p.x, y: prev ? prev.y : p.y, tx: p.x, ty: p.y, angle: p.angle || 0, paletteIdx: p.paletteIdx || 0, tool: p.tool || 'hoe', walkPhase: prev?.walkPhase || 0, moving: false };
             }
           }
           remoteFarmPlayers = next;
         }),
         onValue(ref(db, `canvas_rooms/${roomId}/slither/players`), snap => {
-          if (token !== joinToken) return;
-          const val = snap.val() || {}, next = {};
+          if (token !== joinToken) return; const val = snap.val() || {}, next = {};
           for (const [cid, p] of Object.entries(val)) {
             if (cid !== CLIENT_ID && p && Array.isArray(p.segs) && p.segs.length) {
               const prev = remoteSnakes[cid];
