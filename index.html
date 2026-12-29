@@ -570,6 +570,7 @@
 
     // Slither Game State
     const ARENA_SIZE = 1500;
+    const SEG_SPACING = 7;
     const PELLET_TARGET = 32;
     const POWERUP_TARGET = 5;
     let slitherActive = false;
@@ -577,7 +578,7 @@
     let slitherLastTime = 0;
     let slitherLastSync = 0;
     let mySnake = null;
-    let remoteSnakes = {}; // id -> { color, angle, score, shield, segs, targetSegs }
+    let remoteSnakes = {};
     let pellets = {};
     let powerups = {};
     let steerAngle = 0;
@@ -616,6 +617,53 @@
     let emojiHoldTimer = null;
     let emojiHoldStart = null;
 
+    function desiredSegmentCount(score) {
+      return Math.min(120, 14 + Math.floor((score || 0) * 0.8));
+    }
+
+    function resampleSpine(points, spacing, count) {
+      if (!points || points.length === 0) return [];
+      if (points.length === 1 || count <= 1) return [{ x: points[0].x, y: points[0].y }];
+
+      const out = [{ x: points[0].x, y: points[0].y }];
+      let segIdx = 0;
+      let segStart = points[0];
+      let carry = 0;
+
+      while (out.length < count && segIdx < points.length - 1) {
+        const segEnd = points[segIdx + 1];
+        const dx = segEnd.x - segStart.x;
+        const dy = segEnd.y - segStart.y;
+        const segLen = Math.hypot(dx, dy);
+
+        if (segLen < 0.0001) {
+          segIdx++;
+          segStart = segEnd;
+          continue;
+        }
+
+        const need = spacing - carry;
+        if (segLen >= need) {
+          const t = need / segLen;
+          const nx = segStart.x + dx * t;
+          const ny = segStart.y + dy * t;
+          out.push({ x: nx, y: ny });
+          segStart = { x: nx, y: ny };
+          carry = 0;
+        } else {
+          carry += segLen;
+          segIdx++;
+          segStart = segEnd;
+        }
+      }
+
+      while (out.length < count) {
+        const last = out[out.length - 1];
+        out.push({ x: last.x, y: last.y });
+      }
+      return out;
+    }
+
     function spawnSnake() {
       const margin = 200;
       const sx = Math.round(margin + Math.random() * (ARENA_SIZE - margin * 2));
@@ -625,7 +673,7 @@
       const color = SLITHER_COLORS[Math.floor(Math.random() * SLITHER_COLORS.length)];
       const segs = [];
       for (let i = 0; i < 14; i++) {
-        segs.push({ x: sx - Math.cos(angle) * i * 7, y: sy - Math.sin(angle) * i * 7 });
+        segs.push({ x: sx - Math.cos(angle) * i * SEG_SPACING, y: sy - Math.sin(angle) * i * SEG_SPACING });
       }
       buffs = { boostUntil: 0, shield: false, magnetUntil: 0 };
       mySnake = {
@@ -726,17 +774,19 @@
     }
 
     function stepSlither(dt, now) {
-      // Smoothly interpolate remote snakes so Firebase jitter disappears
       for (const rs of Object.values(remoteSnakes)) {
         if (!rs || !Array.isArray(rs.targetSegs) || !rs.targetSegs.length) continue;
-        if (!Array.isArray(rs.segs) || rs.segs.length !== rs.targetSegs.length) {
-          rs.segs = rs.targetSegs.map(s => ({ x: s.x, y: s.y }));
+        const targetLen = desiredSegmentCount(rs.score);
+        const desiredSpine = resampleSpine(rs.targetSegs, SEG_SPACING, targetLen);
+        if (!Array.isArray(rs.segs) || rs.segs.length !== desiredSpine.length) {
+          rs.segs = desiredSpine;
         } else {
-          const alpha = Math.min(1, dt * 14);
+          const alpha = Math.min(1, dt * 16);
           for (let i = 0; i < rs.segs.length; i++) {
-            rs.segs[i].x += (rs.targetSegs[i].x - rs.segs[i].x) * alpha;
-            rs.segs[i].y += (rs.targetSegs[i].y - rs.segs[i].y) * alpha;
+            rs.segs[i].x += (desiredSpine[i].x - rs.segs[i].x) * alpha;
+            rs.segs[i].y += (desiredSpine[i].y - rs.segs[i].y) * alpha;
           }
+          rs.segs = resampleSpine(rs.segs, SEG_SPACING, targetLen);
         }
       }
 
@@ -758,7 +808,6 @@
         if (buffs.shield) {
           buffs.shield = false;
           mySnake.shield = false;
-          // Bounce inward gently
           const cx = ARENA_SIZE / 2, cy = ARENA_SIZE / 2;
           mySnake.angle = Math.atan2(cy - head.y, cx - head.x);
           showToast('Shield absorbed crash!', 1300);
@@ -785,21 +834,18 @@
         }
       }
 
-      mySnake.segs.unshift({ x: nx, y: ny });
-      const spacing = 7;
-      for (let i = 1; i < mySnake.segs.length; i++) {
-        const prev = mySnake.segs[i - 1];
-        const curr = mySnake.segs[i];
-        const d = Math.hypot(curr.x - prev.x, curr.y - prev.y);
-        if (d > spacing) {
-          const r = spacing / d;
-          curr.x = prev.x + (curr.x - prev.x) * r;
-          curr.y = prev.y + (curr.y - prev.y) * r;
-        }
+      const dist = Math.hypot(nx - head.x, ny - head.y);
+      const steps = Math.max(1, Math.ceil(dist / (SEG_SPACING * 0.6)));
+      const spine = [{ x: nx, y: ny }];
+      for (let k = 1; k < steps; k++) {
+        const t = 1 - k / steps;
+        spine.push({ x: head.x + (nx - head.x) * t, y: head.y + (ny - head.y) * t });
       }
-      while (mySnake.segs.length > mySnake.targetLen) mySnake.segs.pop();
+      for (const s of mySnake.segs) spine.push(s);
 
-      // Power-ups pickup
+      mySnake.targetLen = desiredSegmentCount(mySnake.score);
+      mySnake.segs = resampleSpine(spine, SEG_SPACING, mySnake.targetLen);
+
       for (const [uidKey, pu] of Object.entries(powerups)) {
         if (Math.hypot(nx - pu.x, ny - pu.y) < 24) {
           delete powerups[uidKey];
@@ -818,21 +864,20 @@
         }
       }
 
-      // Magnet pull + Pellet eating
       const magnetActive = buffs.magnetUntil > now;
       for (const [pid, p] of Object.entries(pellets)) {
         const dx = nx - p.x;
         const dy = ny - p.y;
-        const dist = Math.hypot(dx, dy);
-        if (magnetActive && dist < 190 && dist > 1) {
-          p.x += (dx / dist) * 340 * dt;
-          p.y += (dy / dist) * 340 * dt;
+        const d = Math.hypot(dx, dy);
+        if (magnetActive && d < 190 && d > 1) {
+          p.x += (dx / d) * 340 * dt;
+          p.y += (dy / d) * 340 * dt;
         }
-        if (dist < 17 + (p.r || 5)) {
+        if (d < 17 + (p.r || 5)) {
           delete pellets[pid];
           window.removeSlitherPellet?.(pid);
           mySnake.score += (p.r || 5) >= 7 ? 2 : 1;
-          mySnake.targetLen = Math.min(90, 14 + Math.floor(mySnake.score * 0.8));
+          mySnake.targetLen = desiredSegmentCount(mySnake.score);
           slitherScoreEl.textContent = String(mySnake.score);
         }
       }
@@ -890,7 +935,6 @@
         const dx = rHead.x - head.x;
         const dy = rHead.y - head.y;
         const dist = Math.hypot(dx, dy);
-        // Only show edge arrow when the other player is outside/near the edge of the screen
         if (Math.abs(dx) < vw * 0.44 && Math.abs(dy) < vh * 0.44) continue;
 
         const angle = Math.atan2(dy, dx);
@@ -972,7 +1016,6 @@
       ctx.lineWidth = 6;
       ctx.strokeRect(0, 0, ARENA_SIZE, ARENA_SIZE);
 
-      // Pellets
       for (const p of Object.values(pellets)) {
         ctx.fillStyle = p.color || '#f59e0b';
         ctx.beginPath();
@@ -980,7 +1023,6 @@
         ctx.fill();
       }
 
-      // Power-ups
       ctx.font = '20px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -993,13 +1035,11 @@
         ctx.fillText(icon, pu.x, pu.y + 1);
       }
 
-      // Snakes
       for (const rs of Object.values(remoteSnakes)) drawSnake(ctx, rs, false);
       if (mySnake) drawSnake(ctx, mySnake, true);
 
       ctx.restore();
 
-      // Screen-space overlays
       ctx.save();
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       drawPlayerDirectionArrows(ctx, vw, vh, head);
@@ -1150,10 +1190,7 @@
 
     window.setRoomModeUI = (active) => {
       roomActive = !!active;
-      if (roomActive) {
-        undoStack = [];
-        redoStack = [];
-      }
+      if (roomActive) { undoStack = []; redoStack = []; }
       updateHistoryButtons();
     };
 
@@ -1181,27 +1218,11 @@
       vanishTimers.clear();
     }
 
-    function fontStr(sz) {
-      return FONT_STACK.replace('{sz}', sz);
-    }
-
-    function isBlackInk(col) {
-      const c = (col || '').toLowerCase();
-      return c === BLACK_INK || c === '#000000' || c === '#000' || c === 'black';
-    }
-    function isWhiteInk(col) {
-      const c = (col || '').toLowerCase();
-      return c === WHITE_INK || c === '#ffffff' || c === '#fff' || c === 'white';
-    }
-    function flipBWColor(col) {
-      if (isBlackInk(col)) return WHITE_INK;
-      if (isWhiteInk(col)) return BLACK_INK;
-      return col;
-    }
-
-    function displayInkColor(col) {
-      return col || (dark ? WHITE_INK : BLACK_INK);
-    }
+    function fontStr(sz) { return FONT_STACK.replace('{sz}', sz); }
+    function isBlackInk(col) { const c = (col || '').toLowerCase(); return c === BLACK_INK || c === '#000000' || c === '#000' || c === 'black'; }
+    function isWhiteInk(col) { const c = (col || '').toLowerCase(); return c === WHITE_INK || c === '#ffffff' || c === '#fff' || c === 'white'; }
+    function flipBWColor(col) { if (isBlackInk(col)) return WHITE_INK; if (isWhiteInk(col)) return BLACK_INK; return col; }
+    function displayInkColor(col) { return col || (dark ? WHITE_INK : BLACK_INK); }
 
     function getCachedImage(src) {
       if (!src) return null;
@@ -1232,22 +1253,13 @@
     function interconvertBWInScene() {
       penColor = flipBWColor(penColor);
       for (const s of strokes) s.color = flipBWColor(s.color);
-      for (const it of items) {
-        if (it.type === 'text') it.color = flipBWColor(it.color);
-      }
+      for (const it of items) { if (it.type === 'text') it.color = flipBWColor(it.color); }
       undoStack = undoStack.map(flipSnapshotBW);
       redoStack = redoStack.map(flipSnapshotBW);
     }
 
-    function clearHoldTimer() {
-      if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
-      holdStart = null;
-    }
-
-    function clearEmojiHoldTimer() {
-      if (emojiHoldTimer) { clearTimeout(emojiHoldTimer); emojiHoldTimer = null; }
-      emojiHoldStart = null;
-    }
+    function clearHoldTimer() { if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; } holdStart = null; }
+    function clearEmojiHoldTimer() { if (emojiHoldTimer) { clearTimeout(emojiHoldTimer); emojiHoldTimer = null; } emojiHoldStart = null; }
 
     function resizeCanvas() {
       const dpr = window.devicePixelRatio || 1;
@@ -1263,40 +1275,25 @@
     window.addEventListener('resize', resizeCanvas);
 
     function screenToWorld(sx, sy) {
-      return {
-        x: (sx - window.innerWidth / 2) / cam.zoom + cam.x,
-        y: (sy - window.innerHeight / 2) / cam.zoom + cam.y
-      };
+      return { x: (sx - window.innerWidth / 2) / cam.zoom + cam.x, y: (sy - window.innerHeight / 2) / cam.zoom + cam.y };
     }
     function worldToScreen(wx, wy) {
-      return {
-        x: (wx - cam.x) * cam.zoom + window.innerWidth / 2,
-        y: (wy - cam.y) * cam.zoom + window.innerHeight / 2
-      };
+      return { x: (wx - cam.x) * cam.zoom + window.innerWidth / 2, y: (wy - cam.y) * cam.zoom + window.innerHeight / 2 };
     }
-
     function getViewBounds(vw = window.innerWidth, vh = window.innerHeight) {
-      const hw = vw / (2 * cam.zoom);
-      const hh = vh / (2 * cam.zoom);
+      const hw = vw / (2 * cam.zoom), hh = vh / (2 * cam.zoom);
       return { left: cam.x - hw, top: cam.y - hh, right: cam.x + hw, bottom: cam.y + hh };
     }
-
     function markActive(wx, wy) {
       if (!Number.isFinite(wx) || !Number.isFinite(wy)) return;
       lastActivePos = { x: wx, y: wy };
       try { localStorage.setItem('infinite_canvas_active_v2', JSON.stringify(lastActivePos)); } catch (e) {}
     }
-
     function snapToZoomStep(z) {
-      let best = ZOOM_STEPS[0];
-      let minDiff = Math.abs(z - best);
-      for (let i = 1; i < ZOOM_STEPS.length; i++) {
-        const d = Math.abs(z - ZOOM_STEPS[i]);
-        if (d < minDiff) { minDiff = d; best = ZOOM_STEPS[i]; }
-      }
+      let best = ZOOM_STEPS[0], minDiff = Math.abs(z - best);
+      for (let i = 1; i < ZOOM_STEPS.length; i++) { const d = Math.abs(z - ZOOM_STEPS[i]); if (d < minDiff) { minDiff = d; best = ZOOM_STEPS[i]; } }
       return best;
     }
-
     function serializeState() {
       return JSON.stringify({
         strokes,
@@ -1307,81 +1304,44 @@
         }))
       });
     }
-
     function pushHistory() {
       if (roomActive) return;
       const snap = serializeState();
-      undoStack.push(snap);
-      if (undoStack.length > 40) undoStack.shift();
-      redoStack = [];
-      try {
-        localStorage.setItem('infinite_canvas_data_v2', snap);
-        localStorage.setItem('infinite_canvas_cam_v2', JSON.stringify(cam));
-      } catch (e) {}
+      undoStack.push(snap); if (undoStack.length > 40) undoStack.shift(); redoStack = [];
+      try { localStorage.setItem('infinite_canvas_data_v2', snap); localStorage.setItem('infinite_canvas_cam_v2', JSON.stringify(cam)); } catch (e) {}
     }
-
     function restoreState(json) {
       const data = JSON.parse(json);
       strokes = (data.strokes || []).filter(s => Array.isArray(s.points) && s.points.length);
-      items = (data.items || []).map(it => {
-        if (it.type === 'image' && it.src) it.imgEl = getCachedImage(it.src);
-        return it;
-      });
-      selectedId = null;
-      cropMode = false;
-      updateRightRail();
-      render();
+      items = (data.items || []).map(it => { if (it.type === 'image' && it.src) it.imgEl = getCachedImage(it.src); return it; });
+      selectedId = null; cropMode = false; updateRightRail(); render();
     }
-
     function saveToLocal() {
-      try {
-        localStorage.setItem('infinite_canvas_data_v2', serializeState());
-        localStorage.setItem('infinite_canvas_cam_v2', JSON.stringify(cam));
-      } catch (e) {
-        showToast('Local storage full — export to save', 1800);
-      }
+      try { localStorage.setItem('infinite_canvas_data_v2', serializeState()); localStorage.setItem('infinite_canvas_cam_v2', JSON.stringify(cam)); }
+      catch (e) { showToast('Local storage full — export to save', 1800); }
     }
-
     function loadFromLocal() {
       try {
-        const raw = localStorage.getItem('infinite_canvas_data_v2');
-        if (raw) restoreState(raw);
+        const raw = localStorage.getItem('infinite_canvas_data_v2'); if (raw) restoreState(raw);
         const c = localStorage.getItem('infinite_canvas_cam_v2');
-        if (c) {
-          const parsed = JSON.parse(c);
-          cam = {
-            x: Number.isFinite(parsed.x) ? parsed.x : 0,
-            y: Number.isFinite(parsed.y) ? parsed.y : 0,
-            zoom: snapToZoomStep(parsed.zoom || 1)
-          };
-        }
+        if (c) { const parsed = JSON.parse(c); cam = { x: Number.isFinite(parsed.x) ? parsed.x : 0, y: Number.isFinite(parsed.y) ? parsed.y : 0, zoom: snapToZoomStep(parsed.zoom || 1) }; }
         const a = localStorage.getItem('infinite_canvas_active_v2');
-        if (a) {
-          const pos = JSON.parse(a);
-          if (Number.isFinite(pos?.x) && Number.isFinite(pos?.y)) lastActivePos = pos;
-        }
+        if (a) { const pos = JSON.parse(a); if (Number.isFinite(pos?.x) && Number.isFinite(pos?.y)) lastActivePos = pos; }
       } catch (e) {}
     }
 
     function wrapText(c, text, maxWidth, fSize) {
       c.font = fontStr(fSize);
-      const paragraphs = (text || '').split('\n');
-      const lines = [];
-      const avail = Math.max(24, maxWidth - 12);
-
+      const paragraphs = (text || '').split('\n'), lines = [], avail = Math.max(24, maxWidth - 12);
       for (const para of paragraphs) {
         if (!para) { lines.push(''); continue; }
-        const words = para.split(' ');
-        let line = '';
+        const words = para.split(' '); let line = '';
         for (const word of words) {
           const test = line ? line + ' ' + word : word;
-          if (c.measureText(test).width > avail && line) { lines.push(line); line = word; }
-          else { line = test; }
+          if (c.measureText(test).width > avail && line) { lines.push(line); line = word; } else { line = test; }
           while (c.measureText(line).width > avail && line.length > 1) {
-            let cut = line.length - 1;
-            while (cut > 1 && c.measureText(line.slice(0, cut)).width > avail) cut--;
-            lines.push(line.slice(0, cut));
-            line = line.slice(cut);
+            let cut = line.length - 1; while (cut > 1 && c.measureText(line.slice(0, cut)).width > avail) cut--;
+            lines.push(line.slice(0, cut)); line = line.slice(cut);
           }
         }
         if (line) lines.push(line);
@@ -1394,43 +1354,26 @@
       it.fontSize = Math.max(9, Math.min(96, Math.round((it.fontSize || 20) * scaleHint)));
       if (!it.text) { it.h = Math.max(36, it.fontSize * 1.35 + 14); return; }
       const availH = Math.max(24, it.h - 14);
-      while (it.fontSize > 9) {
-        const lines = wrapText(ctx, it.text, it.w, it.fontSize);
-        if (lines.length * it.fontSize * 1.35 <= availH) break;
-        it.fontSize -= 1;
-      }
+      while (it.fontSize > 9) { const lines = wrapText(ctx, it.text, it.w, it.fontSize); if (lines.length * it.fontSize * 1.35 <= availH) break; it.fontSize -= 1; }
       fontSize = it.fontSize;
     }
 
     function getHandles(it) {
-      const mx = it.x + it.w / 2;
-      const my = it.y + it.h / 2;
+      const mx = it.x + it.w / 2, my = it.y + it.h / 2;
       return [
-        { name: 'nw', x: it.x, y: it.y },
-        { name: 'n',  x: mx,   y: it.y },
-        { name: 'ne', x: it.x + it.w, y: it.y },
-        { name: 'e',  x: it.x + it.w, y: my },
-        { name: 'se', x: it.x + it.w, y: it.y + it.h },
-        { name: 's',  x: mx,   y: it.y + it.h },
-        { name: 'sw', x: it.x, y: it.y + it.h },
-        { name: 'w',  x: it.x, y: my }
+        { name: 'nw', x: it.x, y: it.y }, { name: 'n', x: mx, y: it.y }, { name: 'ne', x: it.x + it.w, y: it.y },
+        { name: 'e', x: it.x + it.w, y: my }, { name: 'se', x: it.x + it.w, y: it.y + it.h }, { name: 's', x: mx, y: it.y + it.h },
+        { name: 'sw', x: it.x, y: it.y + it.h }, { name: 'w', x: it.x, y: my }
       ];
     }
 
     function hitHandle(sx, sy, it) {
-      const handles = getHandles(it);
-      for (const h of handles) {
-        const p = worldToScreen(h.x, h.y);
-        if (Math.hypot(sx - p.x, sy - p.y) <= HANDLE_HIT) return h.name;
-      }
+      for (const h of getHandles(it)) { const p = worldToScreen(h.x, h.y); if (Math.hypot(sx - p.x, sy - p.y) <= HANDLE_HIT) return h.name; }
       return null;
     }
 
     function hitItem(wx, wy) {
-      for (let i = items.length - 1; i >= 0; i--) {
-        const it = items[i];
-        if (wx >= it.x && wx <= it.x + it.w && wy >= it.y && wy <= it.y + it.h) return it;
-      }
+      for (let i = items.length - 1; i >= 0; i--) { const it = items[i]; if (wx >= it.x && wx <= it.x + it.w && wy >= it.y && wy <= it.y + it.h) return it; }
       return null;
     }
 
@@ -1438,182 +1381,82 @@
       if (!s || !Array.isArray(s.points) || !s.points.length) return false;
       if (!b) return true;
       const pad = (s.size || 2) * 2;
-      for (const p of s.points) {
-        if (p.x + pad >= b.left && p.x - pad <= b.right && p.y + pad >= b.top && p.y - pad <= b.bottom) return true;
-      }
+      for (const p of s.points) { if (p.x + pad >= b.left && p.x - pad <= b.right && p.y + pad >= b.top && p.y - pad <= b.bottom) return true; }
       return false;
     }
 
     function drawStroke(c, s) {
-      const pts = s.points;
-      if (!Array.isArray(pts) || !pts.length) return;
-      const mode = s.mode || 'free';
-      const ink = displayInkColor(s.color);
-      const baseSize = Number.isFinite(s.size) && s.size > 0 ? s.size : 2;
-
-      c.save();
-      c.lineCap = 'round';
-      c.lineJoin = 'round';
-      c.strokeStyle = ink;
-      c.fillStyle = ink;
-
-      if (pts.length === 1) {
-        c.beginPath();
-        c.arc(pts[0].x, pts[0].y, (baseSize * (pts[0].wScale || 1)) / 2, 0, Math.PI * 2);
-        c.fill();
-        c.restore();
-        return;
-      }
-
-      if (mode === 'line') {
-        c.lineWidth = baseSize;
-        c.beginPath();
-        c.moveTo(pts[0].x, pts[0].y);
-        c.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y);
-        c.stroke();
-        c.restore();
-        return;
-      }
-
+      const pts = s.points; if (!Array.isArray(pts) || !pts.length) return;
+      const mode = s.mode || 'free', ink = displayInkColor(s.color), baseSize = Number.isFinite(s.size) && s.size > 0 ? s.size : 2;
+      c.save(); c.lineCap = 'round'; c.lineJoin = 'round'; c.strokeStyle = ink; c.fillStyle = ink;
+      if (pts.length === 1) { c.beginPath(); c.arc(pts[0].x, pts[0].y, (baseSize * (pts[0].wScale || 1)) / 2, 0, Math.PI * 2); c.fill(); c.restore(); return; }
+      if (mode === 'line') { c.lineWidth = baseSize; c.beginPath(); c.moveTo(pts[0].x, pts[0].y); c.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y); c.stroke(); c.restore(); return; }
       if (mode === 'dash') {
-        c.setLineDash([Math.max(baseSize * 4.5, 10), Math.max(baseSize * 3.2, 7)]);
-        c.lineWidth = baseSize;
-        c.beginPath();
-        c.moveTo(pts[0].x, pts[0].y);
-        for (let i = 1; i < pts.length; i++) c.lineTo(pts[i].x, pts[i].y);
-        c.stroke();
-        c.restore();
-        return;
+        c.setLineDash([Math.max(baseSize * 4.5, 10), Math.max(baseSize * 3.2, 7)]); c.lineWidth = baseSize;
+        c.beginPath(); c.moveTo(pts[0].x, pts[0].y); for (let i = 1; i < pts.length; i++) c.lineTo(pts[i].x, pts[i].y); c.stroke(); c.restore(); return;
       }
-
       if (mode === 'dots') {
-        const spacing = Math.max(baseSize * 3.2, 8);
-        const dotR = Math.max(baseSize * 0.75, 1.4);
-        let acc = 0;
-        c.beginPath();
-        c.arc(pts[0].x, pts[0].y, dotR, 0, Math.PI * 2);
+        const spacing = Math.max(baseSize * 3.2, 8), dotR = Math.max(baseSize * 0.75, 1.4); let acc = 0;
+        c.beginPath(); c.arc(pts[0].x, pts[0].y, dotR, 0, Math.PI * 2);
         for (let i = 1; i < pts.length; i++) {
-          const p0 = pts[i - 1], p1 = pts[i];
-          const seg = Math.hypot(p1.x - p0.x, p1.y - p0.y);
-          let d = spacing - acc;
-          while (d <= seg && seg > 0) {
-            const t = d / seg;
-            const x = p0.x + (p1.x - p0.x) * t;
-            const y = p0.y + (p1.y - p0.y) * t;
-            c.moveTo(x + dotR, y);
-            c.arc(x, y, dotR, 0, Math.PI * 2);
-            d += spacing;
-          }
+          const p0 = pts[i - 1], p1 = pts[i], seg = Math.hypot(p1.x - p0.x, p1.y - p0.y); let d = spacing - acc;
+          while (d <= seg && seg > 0) { const t = d / seg; c.moveTo(p0.x + (p1.x - p0.x) * t + dotR, p0.y + (p1.y - p0.y) * t); c.arc(p0.x + (p1.x - p0.x) * t, p0.y + (p1.y - p0.y) * t, dotR, 0, Math.PI * 2); d += spacing; }
           acc = (acc + seg) % spacing;
         }
-        c.fill();
-        c.restore();
-        return;
+        c.fill(); c.restore(); return;
       }
-
-      let segStart = 0;
-      let segScale = Math.round((pts[1].wScale || 1) * 10) / 10;
+      let segStart = 0, segScale = Math.round((pts[1].wScale || 1) * 10) / 10;
       for (let i = 1; i < pts.length; i++) {
         const q = Math.round((pts[i].wScale || 1) * 10) / 10;
         if (q !== segScale || i === pts.length - 1) {
           const endIdx = q !== segScale ? i : pts.length - 1;
-          c.lineWidth = Math.max(0.5, baseSize * segScale);
-          c.beginPath();
-          c.moveTo(pts[segStart].x, pts[segStart].y);
-          for (let j = segStart + 1; j <= endIdx; j++) c.lineTo(pts[j].x, pts[j].y);
-          c.stroke();
-          segStart = endIdx;
-          segScale = q;
+          c.lineWidth = Math.max(0.5, baseSize * segScale); c.beginPath(); c.moveTo(pts[segStart].x, pts[segStart].y);
+          for (let j = segStart + 1; j <= endIdx; j++) c.lineTo(pts[j].x, pts[j].y); c.stroke();
+          segStart = endIdx; segScale = q;
         }
       }
       c.restore();
     }
 
     function drawLaserTrail(c, tr, now) {
-      const pts = tr.points;
-      if (!pts || pts.length < 2) return;
-      const age = now - tr.born;
-      const alpha = Math.max(0, 1 - age / LASER_LIFE_MS);
-      if (alpha <= 0.02) return;
-
+      const pts = tr.points; if (!pts || pts.length < 2) return;
+      const age = now - tr.born, alpha = Math.max(0, 1 - age / LASER_LIFE_MS); if (alpha <= 0.02) return;
       const baseW = (tr.size || 5) * alpha;
-      c.save();
-      c.lineCap = 'round';
-      c.lineJoin = 'round';
-      c.beginPath();
-      c.moveTo(pts[0].x, pts[0].y);
+      c.save(); c.lineCap = 'round'; c.lineJoin = 'round'; c.beginPath(); c.moveTo(pts[0].x, pts[0].y);
       for (let i = 1; i < pts.length; i++) c.lineTo(pts[i].x, pts[i].y);
-
-      c.strokeStyle = `rgba(239, 68, 68, ${alpha * 0.28})`;
-      c.lineWidth = Math.max(4, baseW * 2.8);
-      c.stroke();
-
-      c.strokeStyle = `rgba(255, 92, 92, ${alpha * 0.95})`;
-      c.lineWidth = Math.max(1.8, baseW);
-      c.stroke();
-      c.restore();
+      c.strokeStyle = `rgba(239, 68, 68, ${alpha * 0.28})`; c.lineWidth = Math.max(4, baseW * 2.8); c.stroke();
+      c.strokeStyle = `rgba(255, 92, 92, ${alpha * 0.95})`; c.lineWidth = Math.max(1.8, baseW); c.stroke(); c.restore();
     }
 
     function drawSceneContent(c, isExport = false, viewBounds = null) {
       for (const it of items) {
         if (it.id === editingId && !isExport) continue;
         if (viewBounds && (it.x + it.w < viewBounds.left || it.x > viewBounds.right || it.y + it.h < viewBounds.top || it.y > viewBounds.bottom)) continue;
-        if (it.type === 'image' && it.src) {
-          const img = it.imgEl || getCachedImage(it.src);
-          if (img && img.complete && img.naturalWidth > 0) c.drawImage(img, it.x, it.y, it.w, it.h);
-        } else if (it.type === 'text') {
-          const lines = wrapText(c, it.text, it.w, it.fontSize);
-          c.fillStyle = displayInkColor(it.color);
-          c.font = fontStr(it.fontSize);
-          c.textBaseline = 'top';
+        if (it.type === 'image' && it.src) { const img = it.imgEl || getCachedImage(it.src); if (img && img.complete && img.naturalWidth > 0) c.drawImage(img, it.x, it.y, it.w, it.h); }
+        else if (it.type === 'text') {
+          const lines = wrapText(c, it.text, it.w, it.fontSize); c.fillStyle = displayInkColor(it.color); c.font = fontStr(it.fontSize); c.textBaseline = 'top';
           const lineH = it.fontSize * 1.35;
-          for (let i = 0; i < lines.length; i++) {
-            const ly = it.y + 6 + i * lineH;
-            if (ly + lineH > it.y + it.h + 4 && cropMode && !isExport) break;
-            c.fillText(lines[i], it.x + 6, ly);
-          }
+          for (let i = 0; i < lines.length; i++) { const ly = it.y + 6 + i * lineH; if (ly + lineH > it.y + it.h + 4 && cropMode && !isExport) break; c.fillText(lines[i], it.x + 6, ly); }
         }
         if (!isExport && it.id === selectedId) {
-          c.save();
-          const inv = 1 / cam.zoom;
+          c.save(); const inv = 1 / cam.zoom;
           c.strokeStyle = it.anchored ? (dark ? '#10b981' : '#059669') : (dark ? '#3b82f6' : '#2563eb');
-          c.lineWidth = (cropMode ? 2.5 : 1.5) * inv;
-          if (!cropMode) c.setLineDash([6 * inv, 4 * inv]);
-          c.strokeRect(it.x, it.y, it.w, it.h);
-          c.setLineDash([]);
+          c.lineWidth = (cropMode ? 2.5 : 1.5) * inv; if (!cropMode) c.setLineDash([6 * inv, 4 * inv]);
+          c.strokeRect(it.x, it.y, it.w, it.h); c.setLineDash([]);
           if (cropMode && !it.anchored) {
-            const handles = getHandles(it);
-            for (const h of handles) {
+            for (const h of getHandles(it)) {
               const isCorner = h.name.length === 2;
-              if (isCorner) {
-                const sz = 11 * inv;
-                c.fillStyle = '#ffffff';
-                c.strokeStyle = dark ? '#3b82f6' : '#2563eb';
-                c.lineWidth = 2.5 * inv;
-                c.fillRect(h.x - sz / 2, h.y - sz / 2, sz, sz);
-                c.strokeRect(h.x - sz / 2, h.y - sz / 2, sz, sz);
-              } else {
-                const horiz = h.name === 'n' || h.name === 's';
-                const bw = (horiz ? 22 : 6) * inv;
-                const bh = (horiz ? 6 : 22) * inv;
-                c.fillStyle = dark ? '#3b82f6' : '#2563eb';
-                c.fillRect(h.x - bw / 2, h.y - bh / 2, bw, bh);
-              }
+              if (isCorner) { const sz = 11 * inv; c.fillStyle = '#ffffff'; c.strokeStyle = dark ? '#3b82f6' : '#2563eb'; c.lineWidth = 2.5 * inv; c.fillRect(h.x - sz / 2, h.y - sz / 2, sz, sz); c.strokeRect(h.x - sz / 2, h.y - sz / 2, sz, sz); }
+              else { const horiz = h.name === 'n' || h.name === 's', bw = (horiz ? 22 : 6) * inv, bh = (horiz ? 6 : 22) * inv; c.fillStyle = dark ? '#3b82f6' : '#2563eb'; c.fillRect(h.x - bw / 2, h.y - bh / 2, bw, bh); }
             }
           }
           c.restore();
         }
       }
-
-      for (const s of strokes) {
-        if (strokeIntersectsBounds(s, viewBounds)) drawStroke(c, s);
-      }
-
+      for (const s of strokes) { if (strokeIntersectsBounds(s, viewBounds)) drawStroke(c, s); }
       if (!isExport) {
         const now = performance.now();
-        for (const d of Object.values(remoteDrafts)) {
-          if (d && d.id !== drawingStroke?.id && strokeIntersectsBounds(d, viewBounds)) drawStroke(c, d);
-        }
+        for (const d of Object.values(remoteDrafts)) { if (d && d.id !== drawingStroke?.id && strokeIntersectsBounds(d, viewBounds)) drawStroke(c, d); }
         for (const tr of laserTrails) drawLaserTrail(c, tr, now);
         for (const tr of Object.values(remoteLasers)) drawLaserTrail(c, tr, now);
         if (activeLaser) drawLaserTrail(c, activeLaser, now);
@@ -1621,183 +1464,82 @@
     }
 
     function hasContentInBounds(b) {
-      for (const it of items) {
-        if (it.x + it.w >= b.left && it.x <= b.right && it.y + it.h >= b.top && it.y <= b.bottom) return true;
-      }
-      for (const s of strokes) {
-        if (strokeIntersectsBounds(s, b)) return true;
-      }
+      for (const it of items) { if (it.x + it.w >= b.left && it.x <= b.right && it.y + it.h >= b.top && it.y <= b.bottom) return true; }
+      for (const s of strokes) { if (strokeIntersectsBounds(s, b)) return true; }
       return false;
     }
 
     function drawLastActiveArrow(vw, vh, viewBounds) {
       arrowHitBox = null;
       if ((strokes.length === 0 && items.length === 0) || !lastActivePos || hasContentInBounds(viewBounds)) return;
-
-      const p = worldToScreen(lastActivePos.x, lastActivePos.y);
-      const dx = p.x - vw / 2;
-      const dy = p.y - vh / 2;
+      const p = worldToScreen(lastActivePos.x, lastActivePos.y), dx = p.x - vw / 2, dy = p.y - vh / 2;
       if (dx === 0 && dy === 0) return;
-
-      const pad = 68;
-      const maxX = vw / 2 - pad;
-      const maxY = vh / 2 - pad;
-      const scaleX = Math.abs(dx) > 0.001 ? maxX / Math.abs(dx) : Infinity;
-      const scaleY = Math.abs(dy) > 0.001 ? maxY / Math.abs(dy) : Infinity;
-      const t = Math.min(scaleX, scaleY);
-
-      const cx = vw / 2 + dx * t;
-      const cy = vh / 2 + dy * t;
-      const angle = Math.atan2(dy, dx);
+      const pad = 68, maxX = vw / 2 - pad, maxY = vh / 2 - pad;
+      const t = Math.min(Math.abs(dx) > 0.001 ? maxX / Math.abs(dx) : Infinity, Math.abs(dy) > 0.001 ? maxY / Math.abs(dy) : Infinity);
+      const cx = vw / 2 + dx * t, cy = vh / 2 + dy * t, angle = Math.atan2(dy, dx);
       arrowHitBox = { x: cx, y: cy, r: 24 };
-
-      ctx.save();
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.translate(cx, cy);
-      ctx.rotate(angle);
+      ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.translate(cx, cy); ctx.rotate(angle);
       ctx.fillStyle = dark ? 'rgba(96, 165, 250, 0.9)' : 'rgba(37, 99, 235, 0.85)';
-      ctx.beginPath();
-      ctx.moveTo(13, 0);
-      ctx.lineTo(-9, -8);
-      ctx.lineTo(-5, 0);
-      ctx.lineTo(-9, 8);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
+      ctx.beginPath(); ctx.moveTo(13, 0); ctx.lineTo(-9, -8); ctx.lineTo(-5, 0); ctx.lineTo(-9, 8); ctx.closePath(); ctx.fill(); ctx.restore();
     }
 
     function render() {
       if (slitherActive) return;
-      const dpr = window.devicePixelRatio || 1;
-      const vw = window.innerWidth;
-      const vh = window.innerHeight;
-      const b = getViewBounds(vw, vh);
-
-      ctx.save();
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.fillStyle = dark ? '#111318' : '#f6f7f9';
-      ctx.fillRect(0, 0, vw, vh);
-
-      ctx.translate(vw / 2, vh / 2);
-      ctx.scale(cam.zoom, cam.zoom);
-      ctx.translate(-cam.x, -cam.y);
-
+      const dpr = window.devicePixelRatio || 1, vw = window.innerWidth, vh = window.innerHeight, b = getViewBounds(vw, vh);
+      ctx.save(); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = dark ? '#111318' : '#f6f7f9'; ctx.fillRect(0, 0, vw, vh);
+      ctx.translate(vw / 2, vh / 2); ctx.scale(cam.zoom, cam.zoom); ctx.translate(-cam.x, -cam.y);
       if (cam.zoom >= 0.3) {
-        const spacing = 32;
-        const startX = Math.floor(b.left / spacing) * spacing;
-        const startY = Math.floor(b.top / spacing) * spacing;
-        const r = 1.3 / cam.zoom;
-        ctx.fillStyle = dark ? 'rgba(255,255,255,0.09)' : 'rgba(0,0,0,0.09)';
-        ctx.beginPath();
-        for (let x = startX; x <= b.right; x += spacing) {
-          for (let y = startY; y <= b.bottom; y += spacing) {
-            ctx.moveTo(x + r, y);
-            ctx.arc(x, y, r, 0, Math.PI * 2);
-          }
-        }
+        const spacing = 32, startX = Math.floor(b.left / spacing) * spacing, startY = Math.floor(b.top / spacing) * spacing, r = 1.3 / cam.zoom;
+        ctx.fillStyle = dark ? 'rgba(255,255,255,0.09)' : 'rgba(0,0,0,0.09)'; ctx.beginPath();
+        for (let x = startX; x <= b.right; x += spacing) { for (let y = startY; y <= b.bottom; y += spacing) { ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, Math.PI * 2); } }
         ctx.fill();
       }
-
-      drawSceneContent(ctx, false, b);
-      drawLastActiveArrow(vw, vh, b);
-      ctx.restore();
-      updatePingPositions();
+      drawSceneContent(ctx, false, b); drawLastActiveArrow(vw, vh, b); ctx.restore(); updatePingPositions();
     }
 
     function setZoom(newZoom, centerScreen = null, snap = false) {
       const target = snap ? snapToZoomStep(newZoom) : Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, newZoom));
-      if (centerScreen) {
-        const before = screenToWorld(centerScreen.x, centerScreen.y);
-        cam.zoom = target;
-        const after = screenToWorld(centerScreen.x, centerScreen.y);
-        cam.x += before.x - after.x;
-        cam.y += before.y - after.y;
-      } else {
-        cam.zoom = target;
-      }
+      if (centerScreen) { const before = screenToWorld(centerScreen.x, centerScreen.y); cam.zoom = target; const after = screenToWorld(centerScreen.x, centerScreen.y); cam.x += before.x - after.x; cam.y += before.y - after.y; }
+      else cam.zoom = target;
       const pct = Math.round(cam.zoom * 100);
-      let label = `${pct}%`;
-      if (cam.zoom <= MIN_ZOOM) label += ' (Min)';
-      if (cam.zoom >= MAX_ZOOM) label += ' (Max)';
-      showToast(label, 1100);
+      showToast(cam.zoom <= MIN_ZOOM ? `${pct}% (Min)` : (cam.zoom >= MAX_ZOOM ? `${pct}% (Max)` : `${pct}%`), 1100);
       scheduleRender();
     }
 
     function makeBtn(label, title, onClick, active = false, small = false) {
-      const b = document.createElement('button');
-      b.className = 'btn' + (active ? ' active' : '') + (small ? ' small' : '');
-      b.textContent = label;
-      b.title = title;
-      b.onclick = onClick;
-      return b;
+      const b = document.createElement('button'); b.className = 'btn' + (active ? ' active' : '') + (small ? ' small' : ''); b.textContent = label; b.title = title; b.onclick = onClick; return b;
     }
     function makeDivider() { const d = document.createElement('div'); d.className = 'divider'; return d; }
     function makeBadge(val) { const d = document.createElement('div'); d.className = 'badge'; d.textContent = val; return d; }
-
     function appendSwatches(frag, currentColor, onSelect) {
-      for (const col of COLORS) {
-        const sw = document.createElement('div');
-        sw.className = 'swatch' + (currentColor === col ? ' active' : '');
-        sw.style.background = col;
-        sw.onclick = () => onSelect(col);
-        frag.appendChild(sw);
-      }
+      for (const col of COLORS) { const sw = document.createElement('div'); sw.className = 'swatch' + (currentColor === col ? ' active' : ''); sw.style.background = col; sw.onclick = () => onSelect(col); frag.appendChild(sw); }
     }
-
     function bumpItemRev(it) { it.rev = (it.rev || 1) + 1; }
 
     function updateRightRail() {
-      const frag = document.createDocumentFragment();
-      const sel = items.find(i => i.id === selectedId);
-
+      const frag = document.createDocumentFragment(), sel = items.find(i => i.id === selectedId);
       if (sel && tool === 'pan') {
-        if (!sel.anchored && !roomLocked) {
-          frag.appendChild(makeBtn(cropMode ? '✓' : '⬚', cropMode ? 'Done Resizing' : 'Resize / Crop Box', () => {
-            cropMode = !cropMode; updateRightRail(); scheduleRender();
-          }, cropMode));
-        }
-        if (!roomLocked) {
-          frag.appendChild(makeBtn('📌', sel.anchored ? 'Unanchor' : 'Anchor to background', () => {
-            pushHistory(); sel.anchored = !sel.anchored; if (sel.anchored) cropMode = false;
-            bumpItemRev(sel); window.syncItem?.(sel); updateRightRail(); scheduleRender();
-          }, !!sel.anchored));
-        }
+        if (!sel.anchored && !roomLocked) frag.appendChild(makeBtn(cropMode ? '✓' : '⬚', cropMode ? 'Done Resizing' : 'Resize / Crop Box', () => { cropMode = !cropMode; updateRightRail(); scheduleRender(); }, cropMode));
+        if (!roomLocked) frag.appendChild(makeBtn('📌', sel.anchored ? 'Unanchor' : 'Anchor to background', () => { pushHistory(); sel.anchored = !sel.anchored; if (sel.anchored) cropMode = false; bumpItemRev(sel); window.syncItem?.(sel); updateRightRail(); scheduleRender(); }, !!sel.anchored));
         if (sel.type === 'text' && !roomLocked) {
-          frag.appendChild(makeBtn('✎', 'Edit Text', () => startEditingText(sel)));
-          frag.appendChild(makeDivider());
-          frag.appendChild(makeBtn('A+', 'Larger Font', () => {
-            pushHistory(); sel.fontSize = Math.min(96, sel.fontSize + 2); fontSize = sel.fontSize;
-            autoFitTextHeight(sel); bumpItemRev(sel); window.syncItem?.(sel); scheduleRender();
-          }, false, true));
+          frag.appendChild(makeBtn('✎', 'Edit Text', () => startEditingText(sel))); frag.appendChild(makeDivider());
+          frag.appendChild(makeBtn('A+', 'Larger Font', () => { pushHistory(); sel.fontSize = Math.min(96, sel.fontSize + 2); fontSize = sel.fontSize; autoFitTextHeight(sel); bumpItemRev(sel); window.syncItem?.(sel); scheduleRender(); }, false, true));
           frag.appendChild(makeBadge(sel.fontSize));
-          frag.appendChild(makeBtn('A-', 'Smaller Font', () => {
-            pushHistory(); sel.fontSize = Math.max(9, sel.fontSize - 2); fontSize = sel.fontSize;
-            autoFitTextHeight(sel); bumpItemRev(sel); window.syncItem?.(sel); scheduleRender();
-          }, false, true));
-          frag.appendChild(makeDivider());
-          appendSwatches(frag, sel.color, col => {
-            pushHistory(); sel.color = col; bumpItemRev(sel); window.syncItem?.(sel); scheduleRender(); updateRightRail();
-          });
+          frag.appendChild(makeBtn('A-', 'Smaller Font', () => { pushHistory(); sel.fontSize = Math.max(9, sel.fontSize - 2); fontSize = sel.fontSize; autoFitTextHeight(sel); bumpItemRev(sel); window.syncItem?.(sel); scheduleRender(); }, false, true));
+          frag.appendChild(makeDivider()); appendSwatches(frag, sel.color, col => { pushHistory(); sel.color = col; bumpItemRev(sel); window.syncItem?.(sel); scheduleRender(); updateRightRail(); });
         }
         if (!roomLocked) {
           frag.appendChild(makeDivider());
-          const delBtn = makeBtn('🗑', 'Delete', () => {
-            pushHistory(); items = items.filter(i => i.id !== sel.id); window.deleteItemRemote?.(sel.id);
-            selectedId = null; cropMode = false; updateRightRail(); scheduleRender();
-          });
-          delBtn.classList.add('danger');
-          frag.appendChild(delBtn);
+          const delBtn = makeBtn('🗑', 'Delete', () => { pushHistory(); items = items.filter(i => i.id !== sel.id); window.deleteItemRemote?.(sel.id); selectedId = null; cropMode = false; updateRightRail(); scheduleRender(); });
+          delBtn.classList.add('danger'); frag.appendChild(delBtn);
         }
       } else if (tool === 'pen') {
-        appendSwatches(frag, penColor, col => { penColor = col; updateRightRail(); });
-        frag.appendChild(makeDivider());
+        appendSwatches(frag, penColor, col => { penColor = col; updateRightRail(); }); frag.appendChild(makeDivider());
         frag.appendChild(makeBtn('+', 'Thicker', () => { penSize = Math.min(24, penSize + 1); updateRightRail(); }, false, true));
         frag.appendChild(makeBadge(penSize));
         frag.appendChild(makeBtn('−', 'Thinner', () => { penSize = Math.max(1, penSize - 1); updateRightRail(); }, false, true));
         frag.appendChild(makeDivider());
-        for (const [label, mode] of [['Free', 'free'], ['Line', 'line'], ['Dash', 'dash'], ['Dots', 'dots']]) {
-          frag.appendChild(makeBtn(label, `${label} line`, () => { lineMode = mode; updateRightRail(); }, lineMode === mode, true));
-        }
+        for (const [label, mode] of [['Free', 'free'], ['Line', 'line'], ['Dash', 'dash'], ['Dots', 'dots']]) frag.appendChild(makeBtn(label, `${label} line`, () => { lineMode = mode; updateRightRail(); }, lineMode === mode, true));
       } else if (tool === 'laser') {
         frag.appendChild(makeBadge('LASER'));
         frag.appendChild(makeBtn('+', 'Wider Beam', () => { penSize = Math.min(18, penSize + 2); updateRightRail(); }, false, true));
@@ -1811,358 +1553,168 @@
         frag.appendChild(makeBadge(eraserSize));
         frag.appendChild(makeBtn('−', 'Smaller Eraser', () => { eraserSize = Math.max(6, eraserSize - 6); updateRightRail(); }, false, true));
       } else {
-        for (const z of ZOOM_STEPS) {
-          const active = Math.abs(cam.zoom - z) < 0.05;
-          frag.appendChild(makeBtn(`${Math.round(z * 100)}%`, `Zoom ${Math.round(z * 100)}%`, () => {
-            setZoom(z, null, true); saveToLocal(); updateRightRail();
-          }, active, true));
-        }
+        for (const z of ZOOM_STEPS) frag.appendChild(makeBtn(`${Math.round(z * 100)}%`, `Zoom ${Math.round(z * 100)}%`, () => { setZoom(z, null, true); saveToLocal(); updateRightRail(); }, Math.abs(cam.zoom - z) < 0.05, true));
       }
       rightRail.replaceChildren(frag);
     }
 
-    function autoFitTextHeight(it) {
-      const lines = wrapText(ctx, it.text, it.w, it.fontSize);
-      it.h = Math.max(40, lines.length * it.fontSize * 1.35 + 14);
-    }
-
+    function autoFitTextHeight(it) { const lines = wrapText(ctx, it.text, it.w, it.fontSize); it.h = Math.max(40, lines.length * it.fontSize * 1.35 + 14); }
     function startEditingText(it) {
-      if (roomLocked) return;
-      editingId = it.id;
-      const p = worldToScreen(it.x, it.y);
-      textEditor.style.display = 'block';
-      textEditor.style.left = p.x + 'px';
-      textEditor.style.top = p.y + 'px';
-      textEditor.style.width = Math.max(80, it.w * cam.zoom) + 'px';
-      textEditor.style.minHeight = Math.max(40, it.h * cam.zoom) + 'px';
-      textEditor.style.fontSize = (it.fontSize * cam.zoom) + 'px';
-      textEditor.style.color = displayInkColor(it.color);
-      textEditor.value = it.text || '';
-      textEditor.focus();
-      scheduleRender();
+      if (roomLocked) return; editingId = it.id; const p = worldToScreen(it.x, it.y);
+      textEditor.style.display = 'block'; textEditor.style.left = p.x + 'px'; textEditor.style.top = p.y + 'px';
+      textEditor.style.width = Math.max(80, it.w * cam.zoom) + 'px'; textEditor.style.minHeight = Math.max(40, it.h * cam.zoom) + 'px';
+      textEditor.style.fontSize = (it.fontSize * cam.zoom) + 'px'; textEditor.style.color = displayInkColor(it.color); textEditor.value = it.text || ''; textEditor.focus(); scheduleRender();
     }
-
     function commitTextEdit() {
-      if (!editingId) return;
-      const it = items.find(i => i.id === editingId);
+      if (!editingId) return; const it = items.find(i => i.id === editingId);
       if (it) {
         const val = textEditor.value.trim();
-        if (!val) {
-          items = items.filter(i => i.id !== editingId);
-          window.deleteItemRemote?.(editingId);
-          selectedId = null; cropMode = false;
-        } else {
-          pushHistory(); it.text = textEditor.value; autoFitTextHeight(it); bumpItemRev(it);
-          markActive(it.x + it.w / 2, it.y + it.h / 2); window.syncItem?.(it);
-        }
+        if (!val) { items = items.filter(i => i.id !== editingId); window.deleteItemRemote?.(editingId); selectedId = null; cropMode = false; }
+        else { pushHistory(); it.text = textEditor.value; autoFitTextHeight(it); bumpItemRev(it); markActive(it.x + it.w / 2, it.y + it.h / 2); window.syncItem?.(it); }
       }
       editingId = null; textEditor.style.display = 'none'; updateRightRail(); scheduleRender();
     }
     textEditor.addEventListener('blur', commitTextEdit);
 
     function eraseAt(wx, wy) {
-      if (roomLocked) return;
-      const r = eraserSize / cam.zoom;
+      if (roomLocked) return; const r = eraserSize / cam.zoom;
       if (eraserMode === 'stroke') {
         const removed = strokes.filter(s => s.points.some(pt => Math.hypot(pt.x - wx, pt.y - wy) <= r));
-        if (removed.length) {
-          const removedIds = new Set(removed.map(s => s.id));
-          strokes = strokes.filter(s => !removedIds.has(s.id));
-          for (const s of removed) window.deleteStrokeRemote?.(s.id);
-          markActive(wx, wy); scheduleRender();
-        }
+        if (removed.length) { const removedIds = new Set(removed.map(s => s.id)); strokes = strokes.filter(s => !removedIds.has(s.id)); for (const s of removed) window.deleteStrokeRemote?.(s.id); markActive(wx, wy); scheduleRender(); }
         return;
       }
-      let changed = false;
-      const nextStrokes = [], removedIds = [], createdStrokes = [];
+      let changed = false; const nextStrokes = [], removedIds = [], createdStrokes = [];
       for (const s of strokes) {
         let current = [], hit = false;
         for (const pt of s.points) {
-          if (Math.hypot(pt.x - wx, pt.y - wy) <= r) {
-            changed = true; hit = true;
-            if (current.length > 1) {
-              const seg = { id: uid('s'), points: current, color: s.color, size: s.size, mode: s.mode };
-              nextStrokes.push(seg); createdStrokes.push(seg);
-            }
-            current = [];
-          } else { current.push(pt); }
+          if (Math.hypot(pt.x - wx, pt.y - wy) <= r) { changed = true; hit = true; if (current.length > 1) { const seg = { id: uid('s'), points: current, color: s.color, size: s.size, mode: s.mode }; nextStrokes.push(seg); createdStrokes.push(seg); } current = []; }
+          else current.push(pt);
         }
         if (hit) {
           if (s.id) removedIds.push(s.id);
-          if (current.length > 1) {
-            const seg = { id: uid('s'), points: current, color: s.color, size: s.size, mode: s.mode };
-            nextStrokes.push(seg); createdStrokes.push(seg);
-          } else if (current.length === 1 && s.points.length === 1) {
-            nextStrokes.push(s); createdStrokes.push(s);
-          }
-        } else { nextStrokes.push(s); }
+          if (current.length > 1) { const seg = { id: uid('s'), points: current, color: s.color, size: s.size, mode: s.mode }; nextStrokes.push(seg); createdStrokes.push(seg); }
+          else if (current.length === 1 && s.points.length === 1) { nextStrokes.push(s); createdStrokes.push(s); }
+        } else nextStrokes.push(s);
       }
-      if (changed) {
-        strokes = nextStrokes;
-        for (const id of removedIds) window.deleteStrokeRemote?.(id);
-        for (const seg of createdStrokes) window.syncStroke?.(seg);
-        markActive(wx, wy); scheduleRender();
-      }
+      if (changed) { strokes = nextStrokes; for (const id of removedIds) window.deleteStrokeRemote?.(id); for (const seg of createdStrokes) window.syncStroke?.(seg); markActive(wx, wy); scheduleRender(); }
     }
 
     function updateJoystick(sx, sy) {
-      const dx = sx - joystick.originX;
-      const dy = sy - joystick.originY;
-      const dist = Math.hypot(dx, dy);
-      if (dist > 6) {
-        steerAngle = Math.atan2(dy, dx);
-        const clamped = Math.min(dist, joystick.radius);
-        joystick.knobX = joystick.originX + (dx / dist) * clamped;
-        joystick.knobY = joystick.originY + (dy / dist) * clamped;
-      } else {
-        joystick.knobX = joystick.originX;
-        joystick.knobY = joystick.originY;
-      }
+      const dx = sx - joystick.originX, dy = sy - joystick.originY, dist = Math.hypot(dx, dy);
+      if (dist > 6) { steerAngle = Math.atan2(dy, dx); const clamped = Math.min(dist, joystick.radius); joystick.knobX = joystick.originX + (dx / dist) * clamped; joystick.knobY = joystick.originY + (dy / dist) * clamped; }
+      else { joystick.knobX = joystick.originX; joystick.knobY = joystick.originY; }
     }
 
     canvas.addEventListener('pointerdown', e => {
-      if (slitherActive) {
-        canvas.setPointerCapture(e.pointerId);
-        joystick = { active: true, pointerId: e.pointerId, originX: e.clientX, originY: e.clientY, knobX: e.clientX, knobY: e.clientY, radius: 52 };
-        return;
-      }
-      insertSubmenu.classList.remove('open');
-      closeEmojiWheel();
-      clearHoldTimer();
-      clearEmojiHoldTimer();
-      if (editingId) commitTextEdit();
-
-      if (arrowHitBox && Math.hypot(e.clientX - arrowHitBox.x, e.clientY - arrowHitBox.y) <= arrowHitBox.r && lastActivePos) {
-        cam.x = lastActivePos.x; cam.y = lastActivePos.y; saveToLocal(); scheduleRender(); return;
-      }
-
-      canvas.setPointerCapture(e.pointerId);
-      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-
+      if (slitherActive) { canvas.setPointerCapture(e.pointerId); joystick = { active: true, pointerId: e.pointerId, originX: e.clientX, originY: e.clientY, knobX: e.clientX, knobY: e.clientY, radius: 52 }; return; }
+      insertSubmenu.classList.remove('open'); closeEmojiWheel(); clearHoldTimer(); clearEmojiHoldTimer(); if (editingId) commitTextEdit();
+      if (arrowHitBox && Math.hypot(e.clientX - arrowHitBox.x, e.clientY - arrowHitBox.y) <= arrowHitBox.r && lastActivePos) { cam.x = lastActivePos.x; cam.y = lastActivePos.y; saveToLocal(); scheduleRender(); return; }
+      canvas.setPointerCapture(e.pointerId); pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (pointers.size === 2) {
-        document.body.classList.remove('ui-hidden');
-        if (drawingStroke) window.clearDraftStroke?.();
-        if (activeLaser) window.clearLaserRemote?.();
+        document.body.classList.remove('ui-hidden'); if (drawingStroke) window.clearDraftStroke?.(); if (activeLaser) window.clearLaserRemote?.();
         drawingStroke = null; activeLaser = null; draggingItem = null; isPinching = true;
-        const pts = [...pointers.values()];
-        lastPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
-        lastPanCenter = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
-        return;
+        const pts = [...pointers.values()]; lastPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y); lastPanCenter = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 }; return;
       }
-
       const w = screenToWorld(e.clientX, e.clientY);
-
       if (selectedId && cropMode && tool === 'pan' && !roomLocked) {
         const sel = items.find(i => i.id === selectedId);
-        if (sel && !sel.anchored) {
-          const handle = hitHandle(e.clientX, e.clientY, sel);
-          if (handle) {
-            pushHistory();
-            draggingItem = { id: sel.id, mode: 'handle', handle, startX: w.x, startY: w.y, orig: { x: sel.x, y: sel.y, w: sel.w, h: sel.h, fontSize: sel.fontSize } };
-            return;
-          }
-        }
+        if (sel && !sel.anchored) { const handle = hitHandle(e.clientX, e.clientY, sel); if (handle) { pushHistory(); draggingItem = { id: sel.id, mode: 'handle', handle, startX: w.x, startY: w.y, orig: { x: sel.x, y: sel.y, w: sel.w, h: sel.h, fontSize: sel.fontSize } }; return; } }
       }
-
       if (tool === 'pan') {
         const hit = hitItem(w.x, w.y);
         if (!hit) {
-          selectedId = null; cropMode = false; updateRightRail(); scheduleRender();
-          lastPanCenter = { x: e.clientX, y: e.clientY };
+          selectedId = null; cropMode = false; updateRightRail(); scheduleRender(); lastPanCenter = { x: e.clientX, y: e.clientY };
           emojiHoldStart = { x: e.clientX, y: e.clientY, wx: w.x, wy: w.y, pointerId: e.pointerId };
-          emojiHoldTimer = setTimeout(() => {
-            if (!emojiHoldStart || emojiHoldStart.pointerId !== e.pointerId) return;
-            openEmojiWheel(emojiHoldStart.x, emojiHoldStart.y, emojiHoldStart.wx, emojiHoldStart.wy);
-            lastPanCenter = null; clearEmojiHoldTimer();
-          }, HOLD_MS);
+          emojiHoldTimer = setTimeout(() => { if (!emojiHoldStart || emojiHoldStart.pointerId !== e.pointerId) return; openEmojiWheel(emojiHoldStart.x, emojiHoldStart.y, emojiHoldStart.wx, emojiHoldStart.wy); lastPanCenter = null; clearEmojiHoldTimer(); }, HOLD_MS);
           return;
         }
         if (hit.anchored || roomLocked) {
           if (selectedId !== hit.id) { selectedId = null; cropMode = false; updateRightRail(); scheduleRender(); }
           lastPanCenter = { x: e.clientX, y: e.clientY };
-          if (!roomLocked) {
-            holdStart = { x: e.clientX, y: e.clientY, id: hit.id, pointerId: e.pointerId };
-            holdTimer = setTimeout(() => {
-              if (!holdStart || holdStart.pointerId !== e.pointerId) return;
-              selectedId = holdStart.id; cropMode = false; lastPanCenter = null; holdTimer = null; holdStart = null;
-              rightRail.classList.remove('minimized'); updateRightRail(); scheduleRender();
-            }, HOLD_MS);
-          }
+          if (!roomLocked) { holdStart = { x: e.clientX, y: e.clientY, id: hit.id, pointerId: e.pointerId }; holdTimer = setTimeout(() => { if (!holdStart || holdStart.pointerId !== e.pointerId) return; selectedId = holdStart.id; cropMode = false; lastPanCenter = null; holdTimer = null; holdStart = null; rightRail.classList.remove('minimized'); updateRightRail(); scheduleRender(); }, HOLD_MS); }
           return;
         }
         const now = Date.now();
-        if (hit.type === 'text' && lastTap.id === hit.id && now - lastTap.time < 320) {
-          selectedId = hit.id; rightRail.classList.remove('minimized'); updateRightRail(); startEditingText(hit); lastTap = { time: 0, id: null }; return;
-        }
-        lastTap = { time: now, id: hit.id };
-        selectedId = hit.id; pushHistory();
+        if (hit.type === 'text' && lastTap.id === hit.id && now - lastTap.time < 320) { selectedId = hit.id; rightRail.classList.remove('minimized'); updateRightRail(); startEditingText(hit); lastTap = { time: 0, id: null }; return; }
+        lastTap = { time: now, id: hit.id }; selectedId = hit.id; pushHistory();
         draggingItem = { id: hit.id, mode: 'move', startX: w.x, startY: w.y, orig: { x: hit.x, y: hit.y, w: hit.w, h: hit.h, fontSize: hit.fontSize } };
         rightRail.classList.remove('minimized'); updateRightRail(); scheduleRender(); return;
       }
-
       selectedId = null; cropMode = false; updateRightRail();
-
-      if (tool === 'laser') {
-        document.body.classList.add('ui-hidden');
-        activeLaser = { id: uid('l'), points: [{ x: w.x, y: w.y }], size: penSize / cam.zoom, born: performance.now(), _lastSync: 0 };
-        window.syncLaserRemote?.(activeLaser); ensureTransientLoop(); return;
-      }
-
+      if (tool === 'laser') { document.body.classList.add('ui-hidden'); activeLaser = { id: uid('l'), points: [{ x: w.x, y: w.y }], size: penSize / cam.zoom, born: performance.now(), _lastSync: 0 }; window.syncLaserRemote?.(activeLaser); ensureTransientLoop(); return; }
       if (roomLocked) { showToast('Room is locked (view-only)', 1200); return; }
       if (tool === 'pen' || tool === 'eraser') document.body.classList.add('ui-hidden');
-
       pushHistory();
-      if (tool === 'pen') {
-        drawingStroke = { id: uid('s'), points: [{ x: w.x, y: w.y, t: performance.now(), wScale: 1 }], color: penColor, size: penSize / cam.zoom, mode: lineMode };
-        strokes.push(drawingStroke); markActive(w.x, w.y); window.syncDraftStroke?.(drawingStroke); scheduleRender();
-      } else if (tool === 'eraser') { eraseAt(w.x, w.y); }
+      if (tool === 'pen') { drawingStroke = { id: uid('s'), points: [{ x: w.x, y: w.y, t: performance.now(), wScale: 1 }], color: penColor, size: penSize / cam.zoom, mode: lineMode }; strokes.push(drawingStroke); markActive(w.x, w.y); window.syncDraftStroke?.(drawingStroke); scheduleRender(); }
+      else if (tool === 'eraser') eraseAt(w.x, w.y);
     });
 
     canvas.addEventListener('pointermove', e => {
-      if (slitherActive) {
-        if (joystick.active && joystick.pointerId === e.pointerId) updateJoystick(e.clientX, e.clientY);
-        return;
-      }
-      if (!pointers.has(e.pointerId)) return;
-      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-
+      if (slitherActive) { if (joystick.active && joystick.pointerId === e.pointerId) updateJoystick(e.clientX, e.clientY); return; }
+      if (!pointers.has(e.pointerId)) return; pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (holdStart && holdStart.pointerId === e.pointerId && Math.hypot(e.clientX - holdStart.x, e.clientY - holdStart.y) > 10) clearHoldTimer();
       if (emojiHoldStart && emojiHoldStart.pointerId === e.pointerId && Math.hypot(e.clientX - emojiHoldStart.x, e.clientY - emojiHoldStart.y) > 10) clearEmojiHoldTimer();
-
       if (pointers.size === 2) {
-        clearHoldTimer(); clearEmojiHoldTimer();
-        const pts = [...pointers.values()];
-        const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
-        const center = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
+        clearHoldTimer(); clearEmojiHoldTimer(); const pts = [...pointers.values()], dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y), center = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
         if (lastPanCenter) { cam.x -= (center.x - lastPanCenter.x) / cam.zoom; cam.y -= (center.y - lastPanCenter.y) / cam.zoom; }
         if (lastPinchDist > 0) setZoom(cam.zoom * (dist / lastPinchDist), center, false);
         lastPinchDist = dist; lastPanCenter = center; return;
       }
-
       const w = screenToWorld(e.clientX, e.clientY);
-
-      if (activeLaser) {
-        const now = performance.now();
-        activeLaser.points.push({ x: w.x, y: w.y });
-        if (activeLaser.points.length > LASER_MAX_PTS) activeLaser.points.shift();
-        activeLaser.born = now;
-        if (!activeLaser._lastSync || now - activeLaser._lastSync > 60) { activeLaser._lastSync = now; window.syncLaserRemote?.(activeLaser); }
-        ensureTransientLoop(); return;
-      }
-
+      if (activeLaser) { const now = performance.now(); activeLaser.points.push({ x: w.x, y: w.y }); if (activeLaser.points.length > LASER_MAX_PTS) activeLaser.points.shift(); activeLaser.born = now; if (!activeLaser._lastSync || now - activeLaser._lastSync > 60) { activeLaser._lastSync = now; window.syncLaserRemote?.(activeLaser); } ensureTransientLoop(); return; }
       if (draggingItem && !roomLocked) {
-        const it = items.find(i => i.id === draggingItem.id);
-        if (!it || it.anchored) return;
+        const it = items.find(i => i.id === draggingItem.id); if (!it || it.anchored) return;
         const dx = w.x - draggingItem.startX, dy = w.y - draggingItem.startY, o = draggingItem.orig;
         if (draggingItem.mode === 'move') { it.x = o.x + dx; it.y = o.y + dy; }
         else {
-          const h = draggingItem.handle;
-          let nx = o.x, ny = o.y, nw = o.w, nh = o.h;
-          const minSize = 36;
-          if (h.includes('e')) nw = Math.max(minSize, o.w + dx);
-          if (h.includes('s')) nh = Math.max(minSize, o.h + dy);
-          if (h.includes('w') && o.w - dx >= minSize) { nx = o.x + dx; nw = o.w - dx; }
-          if (h.includes('n') && o.h - dy >= minSize) { ny = o.y + dy; nh = o.h - dy; }
+          const h = draggingItem.handle; let nx = o.x, ny = o.y, nw = o.w, nh = o.h; const minSize = 36;
+          if (h.includes('e')) nw = Math.max(minSize, o.w + dx); if (h.includes('s')) nh = Math.max(minSize, o.h + dy);
+          if (h.includes('w') && o.w - dx >= minSize) { nx = o.x + dx; nw = o.w - dx; } if (h.includes('n') && o.h - dy >= minSize) { ny = o.y + dy; nh = o.h - dy; }
           it.x = nx; it.y = ny; it.w = nw; it.h = nh;
           if (it.type === 'text') { it.fontSize = o.fontSize || 20; fitTextToBox(it, Math.sqrt((nw * nh) / Math.max(1, o.w * o.h))); updateRightRail(); }
         }
         markActive(it.x + it.w / 2, it.y + it.h / 2); scheduleRender(); return;
       }
-
-      if (tool === 'pan' && lastPanCenter) {
-        cam.x -= (e.clientX - lastPanCenter.x) / cam.zoom; cam.y -= (e.clientY - lastPanCenter.y) / cam.zoom;
-        lastPanCenter = { x: e.clientX, y: e.clientY }; scheduleRender();
-      } else if (tool === 'pen' && drawingStroke && !roomLocked) {
-        const now = performance.now();
-        const prev = drawingStroke.points[drawingStroke.points.length - 1];
-        const speed = Math.hypot(w.x - prev.x, w.y - prev.y) / Math.max(1, now - (prev.t || now));
+      if (tool === 'pan' && lastPanCenter) { cam.x -= (e.clientX - lastPanCenter.x) / cam.zoom; cam.y -= (e.clientY - lastPanCenter.y) / cam.zoom; lastPanCenter = { x: e.clientX, y: e.clientY }; scheduleRender(); }
+      else if (tool === 'pen' && drawingStroke && !roomLocked) {
+        const now = performance.now(), prev = drawingStroke.points[drawingStroke.points.length - 1], speed = Math.hypot(w.x - prev.x, w.y - prev.y) / Math.max(1, now - (prev.t || now));
         const wScale = (prev.wScale || 1) * 0.65 + Math.max(0.72, Math.min(1.35, 1.28 - Math.min(0.56, speed * 0.45))) * 0.35;
-        if (drawingStroke.mode === 'line') {
-          if (drawingStroke.points.length === 1) drawingStroke.points.push({ x: w.x, y: w.y, t: now, wScale: 1 });
-          else drawingStroke.points[1] = { x: w.x, y: w.y, t: now, wScale: 1 };
-        } else { drawingStroke.points.push({ x: w.x, y: w.y, t: now, wScale }); }
-        markActive(w.x, w.y);
-        if (!drawingStroke._lastDraft || now - drawingStroke._lastDraft > 75) { drawingStroke._lastDraft = now; window.syncDraftStroke?.(drawingStroke); }
-        scheduleRender();
-      } else if (tool === 'eraser' && !roomLocked) { eraseAt(w.x, w.y); }
+        if (drawingStroke.mode === 'line') { if (drawingStroke.points.length === 1) drawingStroke.points.push({ x: w.x, y: w.y, t: now, wScale: 1 }); else drawingStroke.points[1] = { x: w.x, y: w.y, t: now, wScale: 1 }; }
+        else drawingStroke.points.push({ x: w.x, y: w.y, t: now, wScale });
+        markActive(w.x, w.y); if (!drawingStroke._lastDraft || now - drawingStroke._lastDraft > 75) { drawingStroke._lastDraft = now; window.syncDraftStroke?.(drawingStroke); } scheduleRender();
+      } else if (tool === 'eraser' && !roomLocked) eraseAt(w.x, w.y);
     });
 
     function endPointer(e) {
-      if (slitherActive) {
-        if (joystick.pointerId === e.pointerId) { joystick.active = false; joystick.pointerId = null; }
-        return;
-      }
+      if (slitherActive) { if (joystick.pointerId === e.pointerId) { joystick.active = false; joystick.pointerId = null; } return; }
       if (holdStart && holdStart.pointerId === e.pointerId) clearHoldTimer();
       if (emojiHoldStart && emojiHoldStart.pointerId === e.pointerId) clearEmojiHoldTimer();
       pointers.delete(e.pointerId);
-      if (pointers.size < 2) {
-        if (isPinching) { isPinching = false; setZoom(cam.zoom, null, true); saveToLocal(); updateRightRail(); }
-        lastPinchDist = 0;
-      }
+      if (pointers.size < 2) { if (isPinching) { isPinching = false; setZoom(cam.zoom, null, true); saveToLocal(); updateRightRail(); } lastPinchDist = 0; }
       if (pointers.size === 0) {
-        document.body.classList.remove('ui-hidden');
-        lastPanCenter = null;
-        if (activeLaser) {
-          activeLaser.born = performance.now(); laserTrails.push(activeLaser);
-          window.syncLaserRemote?.(activeLaser); setTimeout(() => window.clearLaserRemote?.(), LASER_LIFE_MS);
-          activeLaser = null; ensureTransientLoop();
-        }
-        if (drawingStroke) {
-          window.syncStroke?.(drawingStroke); window.clearDraftStroke?.();
-          if (vanishInk) scheduleVanishStroke(drawingStroke.id); saveToLocal();
-        } else if (draggingItem) {
-          const moved = items.find(i => i.id === draggingItem.id);
-          if (moved) { bumpItemRev(moved); window.syncItem?.(moved); }
-          saveToLocal();
-        }
+        document.body.classList.remove('ui-hidden'); lastPanCenter = null;
+        if (activeLaser) { activeLaser.born = performance.now(); laserTrails.push(activeLaser); window.syncLaserRemote?.(activeLaser); setTimeout(() => window.clearLaserRemote?.(), LASER_LIFE_MS); activeLaser = null; ensureTransientLoop(); }
+        if (drawingStroke) { window.syncStroke?.(drawingStroke); window.clearDraftStroke?.(); if (vanishInk) scheduleVanishStroke(drawingStroke.id); saveToLocal(); }
+        else if (draggingItem) { const moved = items.find(i => i.id === draggingItem.id); if (moved) { bumpItemRev(moved); window.syncItem?.(moved); } saveToLocal(); }
         drawingStroke = null; draggingItem = null;
       }
     }
-    canvas.addEventListener('pointerup', endPointer);
-    canvas.addEventListener('pointercancel', endPointer);
+    canvas.addEventListener('pointerup', endPointer); canvas.addEventListener('pointercancel', endPointer);
 
-    function setTool(t) {
-      clearHoldTimer(); clearEmojiHoldTimer(); closeEmojiWheel(); tool = t;
-      document.querySelectorAll('[data-tool]').forEach(b => b.classList.toggle('active', b.dataset.tool === t));
-      if (t !== 'pan') { selectedId = null; cropMode = false; }
-      rightRail.classList.remove('minimized'); updateRightRail(); scheduleRender();
-    }
-
-    document.querySelectorAll('[data-tool]').forEach(btn => {
-      btn.onclick = () => {
-        insertSubmenu.classList.remove('open');
-        const t = btn.dataset.tool;
-        if (t === tool && !leftRail.classList.contains('minimized')) { rightRail.classList.toggle('minimized'); return; }
-        setTool(t);
-      };
-    });
-
-    document.getElementById('btnInsert').onclick = e => {
-      if (roomLocked) { showToast('Room is locked', 1100); return; }
-      e.stopPropagation(); insertSubmenu.classList.toggle('open');
-    };
-
-    document.getElementById('optInsertText').onclick = () => {
-      insertSubmenu.classList.remove('open');
-      const it = { id: uid('t'), type: 'text', x: cam.x - 110, y: cam.y - 30, w: 220, h: 56, anchored: false, rev: 1, text: '', color: dark ? WHITE_INK : BLACK_INK, fontSize };
-      items.push(it); selectedId = it.id; markActive(cam.x, cam.y); setTool('pan'); startEditingText(it);
-    };
-
+    function setTool(t) { clearHoldTimer(); clearEmojiHoldTimer(); closeEmojiWheel(); tool = t; document.querySelectorAll('[data-tool]').forEach(b => b.classList.toggle('active', b.dataset.tool === t)); if (t !== 'pan') { selectedId = null; cropMode = false; } rightRail.classList.remove('minimized'); updateRightRail(); scheduleRender(); }
+    document.querySelectorAll('[data-tool]').forEach(btn => { btn.onclick = () => { insertSubmenu.classList.remove('open'); const t = btn.dataset.tool; if (t === tool && !leftRail.classList.contains('minimized')) { rightRail.classList.toggle('minimized'); return; } setTool(t); }; });
+    document.getElementById('btnInsert').onclick = e => { if (roomLocked) { showToast('Room is locked', 1100); return; } e.stopPropagation(); insertSubmenu.classList.toggle('open'); };
+    document.getElementById('optInsertText').onclick = () => { insertSubmenu.classList.remove('open'); const it = { id: uid('t'), type: 'text', x: cam.x - 110, y: cam.y - 30, w: 220, h: 56, anchored: false, rev: 1, text: '', color: dark ? WHITE_INK : BLACK_INK, fontSize }; items.push(it); selectedId = it.id; markActive(cam.x, cam.y); setTool('pan'); startEditingText(it); };
     document.getElementById('optInsertImage').onclick = () => { insertSubmenu.classList.remove('open'); imageInput.value = ''; imageInput.click(); };
 
     function compressDataUrl(img, maxDim, quality) {
       let cw = img.width, ch = img.height;
-      if (cw > ch && cw > maxDim) { ch = Math.round((ch / cw) * maxDim); cw = maxDim; }
-      else if (ch > maxDim) { cw = Math.round((cw / ch) * maxDim); ch = maxDim; }
-      const tmp = document.createElement('canvas');
-      tmp.width = cw; tmp.height = ch;
-      tmp.getContext('2d').drawImage(img, 0, 0, cw, ch);
-      return tmp.toDataURL('image/jpeg', quality);
+      if (cw > ch && cw > maxDim) { ch = Math.round((ch / cw) * maxDim); cw = maxDim; } else if (ch > maxDim) { cw = Math.round((cw / ch) * maxDim); ch = maxDim; }
+      const tmp = document.createElement('canvas'); tmp.width = cw; tmp.height = ch; tmp.getContext('2d').drawImage(img, 0, 0, cw, ch); return tmp.toDataURL('image/jpeg', quality);
     }
 
     imageInput.addEventListener('change', e => {
-      const file = e.target.files[0];
-      if (!file) return;
+      const file = e.target.files[0]; if (!file) return;
       const reader = new FileReader();
       reader.onload = ev => {
         const img = new Image();
@@ -2170,132 +1722,63 @@
           const localSrc = compressDataUrl(img, MAX_LOCAL_IMAGE_DIM, 0.85);
           let syncSrc = compressDataUrl(img, roomActive ? 640 : 1200, roomActive ? 0.6 : 0.75);
           if (syncSrc.length > MAX_SYNC_IMAGE_CHARS) { syncSrc = compressDataUrl(img, 540, 0.55); if (roomActive) showToast('Image compressed for live sync', 1400); }
-          const cachedImg = getCachedImage(localSrc);
-          const maxDim = 260;
-          let w = img.width, h = img.height;
+          const cachedImg = getCachedImage(localSrc), maxDim = 260; let w = img.width, h = img.height;
           if (w > h && w > maxDim) { h = (h / w) * maxDim; w = maxDim; } else if (h > maxDim) { w = (w / h) * maxDim; h = maxDim; }
           pushHistory();
           const it = { id: uid('i'), type: 'image', x: cam.x - w / 2, y: cam.y - h / 2, w, h, anchored: false, rev: 1, src: localSrc, syncSrc, imgEl: cachedImg };
-          items.push(it); selectedId = it.id; cropMode = true; markActive(cam.x, cam.y);
-          setTool('pan'); window.syncItem?.(it); saveToLocal(); scheduleRender();
+          items.push(it); selectedId = it.id; cropMode = true; markActive(cam.x, cam.y); setTool('pan'); window.syncItem?.(it); saveToLocal(); scheduleRender();
         };
         img.src = ev.target.result;
       };
       reader.readAsDataURL(file);
     });
 
-    btnUndo.onclick = () => {
-      if (roomLocked) { showToast('Room is locked', 1200); return; }
-      if (roomActive) { showToast('Undo disabled in live room', 1400); return; }
-      if (!undoStack.length) return;
-      redoStack.push(serializeState()); restoreState(undoStack.pop()); saveToLocal();
-    };
-    btnRedo.onclick = () => {
-      if (roomLocked) { showToast('Room is locked', 1200); return; }
-      if (roomActive) { showToast('Redo disabled in live room', 1400); return; }
-      if (!redoStack.length) return;
-      undoStack.push(serializeState()); restoreState(redoStack.pop()); saveToLocal();
-    };
-    document.getElementById('btnTheme').onclick = () => {
-      dark = !dark; document.body.classList.toggle('dark', dark); localStorage.setItem('canvas_dark', dark ? '1' : '0');
-      interconvertBWInScene(); saveToLocal(); updateRightRail(); scheduleRender();
-    };
-    document.getElementById('btnToggleUI').onclick = () => {
-      const isMin = leftRail.classList.toggle('minimized');
-      rightRail.classList.toggle('minimized', isMin);
-      insertSubmenu.classList.remove('open'); closeEmojiWheel();
-    };
-
-    btnFullscreen.onclick = () => {
-      if (!document.fullscreenElement) { const el = document.documentElement; if (el.requestFullscreen) el.requestFullscreen().catch(() => {}); }
-      else { if (document.exitFullscreen) document.exitFullscreen().catch(() => {}); }
-    };
+    btnUndo.onclick = () => { if (roomLocked) { showToast('Room is locked', 1200); return; } if (roomActive) { showToast('Undo disabled in live room', 1400); return; } if (!undoStack.length) return; redoStack.push(serializeState()); restoreState(undoStack.pop()); saveToLocal(); };
+    btnRedo.onclick = () => { if (roomLocked) { showToast('Room is locked', 1200); return; } if (roomActive) { showToast('Redo disabled in live room', 1400); return; } if (!redoStack.length) return; undoStack.push(serializeState()); restoreState(redoStack.pop()); saveToLocal(); };
+    document.getElementById('btnTheme').onclick = () => { dark = !dark; document.body.classList.toggle('dark', dark); localStorage.setItem('canvas_dark', dark ? '1' : '0'); interconvertBWInScene(); saveToLocal(); updateRightRail(); scheduleRender(); };
+    document.getElementById('btnToggleUI').onclick = () => { const isMin = leftRail.classList.toggle('minimized'); rightRail.classList.toggle('minimized', isMin); insertSubmenu.classList.remove('open'); closeEmojiWheel(); };
+    btnFullscreen.onclick = () => { if (!document.fullscreenElement) { const el = document.documentElement; if (el.requestFullscreen) el.requestFullscreen().catch(() => {}); } else { if (document.exitFullscreen) document.exitFullscreen().catch(() => {}); } };
     document.addEventListener('fullscreenchange', () => { btnFullscreen.classList.toggle('active', !!document.fullscreenElement); });
-
-    btnFollowToggle.onclick = () => {
-      followMode = !followMode; btnFollowToggle.textContent = `Follow: ${followMode ? 'On' : 'Off'}`;
-      btnFollowToggle.classList.toggle('active-toggle', followMode); showToast(followMode ? 'Follow mode enabled' : 'Follow mode off', 1200);
-    };
-
-    btnVanishToggle.onclick = () => {
-      vanishInk = !vanishInk; btnVanishToggle.textContent = `Vanish Ink: ${vanishInk ? 'On' : 'Off'}`;
-      btnVanishToggle.classList.toggle('active-toggle', vanishInk);
-      if (!vanishInk) clearAllVanishTimers(); showToast(vanishInk ? 'New strokes vanish after 5s' : 'Vanish ink off', 1300);
-    };
-
-    btnLockToggle.onclick = () => {
-      roomLocked = !roomLocked; window.setRoomLockUI(roomLocked); window.syncLockRemote?.(roomLocked);
-      showToast(roomLocked ? 'Room locked (view-only)' : 'Room unlocked', 1200);
-    };
-
-    document.getElementById('btnCoinFlip').onclick = () => {
-      const isHeads = Math.random() < 0.5; emitPing(isHeads ? '🪙H' : '🪙T', cam.x, cam.y);
-      showToast(isHeads ? 'Heads' : 'Tails', 1100); modalOverlay.classList.remove('open');
-    };
-
-    document.getElementById('btnDiceRoll').onclick = () => {
-      const faces = ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣']; const n = Math.floor(Math.random() * 6);
-      emitPing(faces[n], cam.x, cam.y); showToast(`Rolled ${n + 1}`, 1100); modalOverlay.classList.remove('open');
-    };
-
+    btnFollowToggle.onclick = () => { followMode = !followMode; btnFollowToggle.textContent = `Follow: ${followMode ? 'On' : 'Off'}`; btnFollowToggle.classList.toggle('active-toggle', followMode); showToast(followMode ? 'Follow mode enabled' : 'Follow mode off', 1200); };
+    btnVanishToggle.onclick = () => { vanishInk = !vanishInk; btnVanishToggle.textContent = `Vanish Ink: ${vanishInk ? 'On' : 'Off'}`; btnVanishToggle.classList.toggle('active-toggle', vanishInk); if (!vanishInk) clearAllVanishTimers(); showToast(vanishInk ? 'New strokes vanish after 5s' : 'Vanish ink off', 1300); };
+    btnLockToggle.onclick = () => { roomLocked = !roomLocked; window.setRoomLockUI(roomLocked); window.syncLockRemote?.(roomLocked); showToast(roomLocked ? 'Room locked (view-only)' : 'Room unlocked', 1200); };
+    document.getElementById('btnCoinFlip').onclick = () => { const isHeads = Math.random() < 0.5; emitPing(isHeads ? '🪙H' : '🪙T', cam.x, cam.y); showToast(isHeads ? 'Heads' : 'Tails', 1100); modalOverlay.classList.remove('open'); };
+    document.getElementById('btnDiceRoll').onclick = () => { const faces = ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣']; const n = Math.floor(Math.random() * 6); emitPing(faces[n], cam.x, cam.y); showToast(`Rolled ${n + 1}`, 1100); modalOverlay.classList.remove('open'); };
     document.getElementById('btnPlaySlither').onclick = () => { modalOverlay.classList.remove('open'); startSlither(); };
     document.getElementById('btnExitSlither').onclick = stopSlither;
-
     document.getElementById('btnJumpFriend').onclick = () => {
       const drafts = Object.values(remoteDrafts), lasers = Object.values(remoteLasers);
-      if (drafts.length && drafts[drafts.length - 1].points?.length) {
-        const last = drafts[drafts.length - 1].points[drafts[drafts.length - 1].points.length - 1];
-        cam.x = last.x; cam.y = last.y; showToast('Jumped to friend', 1100);
-      } else if (lasers.length && lasers[lasers.length - 1].points?.length) {
-        const last = lasers[lasers.length - 1].points[lasers[lasers.length - 1].points.length - 1];
-        cam.x = last.x; cam.y = last.y; showToast('Jumped to friend laser', 1100);
-      } else if (lastActivePos) { cam.x = lastActivePos.x; cam.y = lastActivePos.y; showToast('Jumped to last activity', 1100); }
-      else { showToast('No activity position yet', 1100); }
+      if (drafts.length && drafts[drafts.length - 1].points?.length) { const last = drafts[drafts.length - 1].points[drafts[drafts.length - 1].points.length - 1]; cam.x = last.x; cam.y = last.y; showToast('Jumped to friend', 1100); }
+      else if (lasers.length && lasers[lasers.length - 1].points?.length) { const last = lasers[lasers.length - 1].points[lasers[lasers.length - 1].points.length - 1]; cam.x = last.x; cam.y = last.y; showToast('Jumped to friend laser', 1100); }
+      else if (lastActivePos) { cam.x = lastActivePos.x; cam.y = lastActivePos.y; showToast('Jumped to last activity', 1100); }
+      else showToast('No activity position yet', 1100);
       scheduleRender(); modalOverlay.classList.remove('open');
     };
-
     document.getElementById('btnMenu').onclick = () => modalOverlay.classList.add('open');
     document.getElementById('btnCloseModal').onclick = () => modalOverlay.classList.remove('open');
     modalOverlay.addEventListener('click', e => { if (e.target === modalOverlay) modalOverlay.classList.remove('open'); });
     document.getElementById('btnSaveLocal').onclick = () => { saveToLocal(); modalOverlay.classList.remove('open'); };
     document.getElementById('btnClearCanvas').onclick = () => {
       if (roomLocked) { showToast('Room is locked', 1200); return; }
-      pushHistory(); clearAllVanishTimers();
-      strokes = []; remoteDrafts = {}; remoteLasers = {}; items = []; selectedId = null; cropMode = false; lastActivePos = null;
+      pushHistory(); clearAllVanishTimers(); strokes = []; remoteDrafts = {}; remoteLasers = {}; items = []; selectedId = null; cropMode = false; lastActivePos = null;
       resetRoomCapWarnings(); window.clearRoomRemote?.(); saveToLocal(); updateRightRail(); scheduleRender(); modalOverlay.classList.remove('open');
     };
 
     function getExportBounds() {
       let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-      for (const s of strokes) {
-        const half = (s.size || 2) / 2 + 2;
-        for (const p of s.points || []) { minX = Math.min(minX, p.x - half); minY = Math.min(minY, p.y - half); maxX = Math.max(maxX, p.x + half); maxY = Math.max(maxY, p.y + half); }
-      }
+      for (const s of strokes) { const half = (s.size || 2) / 2 + 2; for (const p of s.points || []) { minX = Math.min(minX, p.x - half); minY = Math.min(minY, p.y - half); maxX = Math.max(maxX, p.x + half); maxY = Math.max(maxY, p.y + half); } }
       for (const it of items) { minX = Math.min(minX, it.x); minY = Math.min(minY, it.y); maxX = Math.max(maxX, it.x + it.w); maxY = Math.max(maxY, it.h + it.y); }
       if (!isFinite(minX)) return { x: cam.x - 400, y: cam.y - 300, w: 800, h: 600 };
-      const pad = 24;
-      return { x: minX - pad, y: minY - pad, w: Math.max(100, maxX - minX + pad * 2), h: Math.max(100, maxY - minY + pad * 2) };
+      const pad = 24; return { x: minX - pad, y: minY - pad, w: Math.max(100, maxX - minX + pad * 2), h: Math.max(100, maxY - minY + pad * 2) };
     }
 
     document.getElementById('btnExportPNG').onclick = () => {
       if (editingId) commitTextEdit();
-      const b = getExportBounds();
-      const maxSide = Math.max(b.w, b.h, 1);
-      const zoomBoost = Math.max(1, cam.zoom);
-      const scale = Math.min(4 * zoomBoost, 8192 / maxSide);
-      const off = document.createElement('canvas');
-      off.width = Math.max(1, Math.round(b.w * scale)); off.height = Math.max(1, Math.round(b.h * scale));
-      const octx = off.getContext('2d');
-      octx.imageSmoothingEnabled = true; octx.imageSmoothingQuality = 'high';
-      octx.setTransform(scale, 0, 0, scale, 0, 0);
-      octx.fillStyle = dark ? '#111318' : '#f6f7f9'; octx.fillRect(0, 0, b.w, b.h);
-      octx.translate(-b.x, -b.y); drawSceneContent(octx, true, null);
-      const triggerDownload = (blob, ext) => {
-        if (!blob) { showToast('Export failed', 1500); return; }
-        const url = URL.createObjectURL(blob); const a = document.createElement('a');
-        a.href = url; a.download = `canvas-${Date.now()}.${ext}`; a.click();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-      };
+      const b = getExportBounds(), maxSide = Math.max(b.w, b.h, 1), zoomBoost = Math.max(1, cam.zoom), scale = Math.min(4 * zoomBoost, 8192 / maxSide);
+      const off = document.createElement('canvas'); off.width = Math.max(1, Math.round(b.w * scale)); off.height = Math.max(1, Math.round(b.h * scale));
+      const octx = off.getContext('2d'); octx.imageSmoothingEnabled = true; octx.imageSmoothingQuality = 'high'; octx.setTransform(scale, 0, 0, scale, 0, 0);
+      octx.fillStyle = dark ? '#111318' : '#f6f7f9'; octx.fillRect(0, 0, b.w, b.h); octx.translate(-b.x, -b.y); drawSceneContent(octx, true, null);
+      const triggerDownload = (blob, ext) => { if (!blob) { showToast('Export failed', 1500); return; } const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = `canvas-${Date.now()}.${ext}`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); };
       try { off.toBlob(blob => blob ? triggerDownload(blob, 'webp') : off.toBlob(pngBlob => triggerDownload(pngBlob, 'png'), 'image/png'), 'image/webp', 0.88); }
       catch (e) { showToast('Export blocked (tainted image)', 1800); }
       modalOverlay.classList.remove('open');
@@ -2306,9 +1789,7 @@
 
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
-    import {
-      getDatabase, ref, set, remove, get, onChildAdded, onChildChanged, onChildRemoved, onValue, onDisconnect
-    } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js";
+    import { getDatabase, ref, set, remove, get, onChildAdded, onChildChanged, onChildRemoved, onValue, onDisconnect } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js";
 
     const firebaseConfig = {
       apiKey: "AIzaSyBibygEc5Bq5FT811qroQdxMYVTV2kdc0E",
@@ -2332,23 +1813,14 @@
     const pendingQueue = [];
     let flushingQueue = false;
 
-    function reportSyncError(action, err) {
-      statusEl.textContent = `Room ${currentRoom}: ${action} failed (${err?.message || 'Sync error'})`;
-      showToast(`Sync failed: ${action}`, 1800);
-    }
-
+    function reportSyncError(action, err) { statusEl.textContent = `Room ${currentRoom}: ${action} failed (${err?.message || 'Sync error'})`; showToast(`Sync failed: ${action}`, 1800); }
     function enqueueOp(op) { pendingQueue.push(op); flushQueue(); }
-
     async function flushQueue() {
-      if (flushingQueue || !currentRoom) return;
-      flushingQueue = true;
+      if (flushingQueue || !currentRoom) return; flushingQueue = true;
       while (pendingQueue.length) {
         const op = pendingQueue[0];
-        try {
-          if (op.type === 'set') await set(ref(db, `canvas_rooms/${op.room}/${op.path}`), op.data);
-          else if (op.type === 'remove') await remove(ref(db, `canvas_rooms/${op.room}/${op.path}`));
-          pendingQueue.shift();
-        } catch (err) { reportSyncError(op.label, err); break; }
+        try { if (op.type === 'set') await set(ref(db, `canvas_rooms/${op.room}/${op.path}`), op.data); else if (op.type === 'remove') await remove(ref(db, `canvas_rooms/${op.room}/${op.path}`)); pendingQueue.shift(); }
+        catch (err) { reportSyncError(op.label, err); break; }
       }
       flushingQueue = false;
     }
@@ -2357,21 +1829,13 @@
 
     function cleanupTransientBeacons() {
       if (!currentRoom) return;
-      const paths = [
-        `canvas_rooms/${currentRoom}/drafts/${CLIENT_ID}`,
-        `canvas_rooms/${currentRoom}/lasers/${CLIENT_ID}`,
-        `canvas_rooms/${currentRoom}/slither/players/${CLIENT_ID}`
-      ];
-      for (const p of paths) {
-        remove(ref(db, p)).catch(() => {});
-        if (navigator.sendBeacon) { try { navigator.sendBeacon(`${firebaseConfig.databaseURL}/${p}.json`, 'null'); } catch (e) {} }
-      }
+      const paths = [`canvas_rooms/${currentRoom}/drafts/${CLIENT_ID}`, `canvas_rooms/${currentRoom}/lasers/${CLIENT_ID}`, `canvas_rooms/${currentRoom}/slither/players/${CLIENT_ID}`];
+      for (const p of paths) { remove(ref(db, p)).catch(() => {}); if (navigator.sendBeacon) { try { navigator.sendBeacon(`${firebaseConfig.databaseURL}/${p}.json`, 'null'); } catch (e) {} } }
     }
     window.addEventListener('pagehide', cleanupTransientBeacons);
 
     function detachListeners() {
-      for (const off of unsubs) off();
-      unsubs = [];
+      for (const off of unsubs) off(); unsubs = [];
       for (const d of [activeDisconnect, laserDisconnect, slitherDisconnect]) { if (d) d.cancel().catch(() => {}); }
       activeDisconnect = laserDisconnect = slitherDisconnect = null;
     }
@@ -2380,10 +1844,8 @@
       stopSlither(); cleanupTransientBeacons(); detachListeners(); clearAllVanishTimers(); deletedStrokeIds.clear();
       currentRoom = ''; remoteDrafts = {}; remoteLasers = {}; remoteSnakes = {}; pellets = {}; powerups = {};
       pendingQueue.length = 0; resetRoomCapWarnings(); window.setRoomModeUI?.(false); window.setRoomLockUI?.(false);
-      if (preRoomBackup) {
-        restoreState(preRoomBackup.state); cam = { ...preRoomBackup.cam };
-        lastActivePos = preRoomBackup.lastActivePos ? { ...preRoomBackup.lastActivePos } : null; preRoomBackup = null;
-      } else { strokes = []; items = []; selectedId = null; cropMode = false; lastActivePos = null; updateRightRail(); }
+      if (preRoomBackup) { restoreState(preRoomBackup.state); cam = { ...preRoomBackup.cam }; lastActivePos = preRoomBackup.lastActivePos ? { ...preRoomBackup.lastActivePos } : null; preRoomBackup = null; }
+      else { strokes = []; items = []; selectedId = null; cropMode = false; lastActivePos = null; updateRightRail(); }
       const url = new URL(location.href); url.searchParams.delete('room'); history.replaceState(null, '', url);
       statusEl.textContent = 'Offline (Local only)'; saveToLocal(); scheduleRender();
     }
@@ -2398,8 +1860,7 @@
       const url = new URL(location.href); url.searchParams.set('room', roomId); history.replaceState(null, '', url);
       statusEl.textContent = `Connecting: canvas_rooms/${roomId}...`; resetRoomCapWarnings(); window.setRoomModeUI?.(true);
       const localBackupStrokes = [...strokes], localBackupItems = [...items];
-      strokes = []; remoteDrafts = {}; remoteLasers = {}; remoteSnakes = {}; pellets = {}; powerups = {}; items = [];
-      selectedId = null; cropMode = false; updateRightRail(); scheduleRender();
+      strokes = []; remoteDrafts = {}; remoteLasers = {}; remoteSnakes = {}; pellets = {}; powerups = {}; items = []; selectedId = null; cropMode = false; updateRightRail(); scheduleRender();
 
       let existedInitially = false;
       try { const snap = await get(ref(db, `canvas_rooms/${roomId}`)); if (token !== joinToken) return; existedInitially = snap.exists(); }
@@ -2413,16 +1874,11 @@
       unsubs.push(
         onValue(ref(db, `canvas_rooms/${roomId}/slither/players`), snap => {
           if (token !== joinToken) return;
-          const val = snap.val() || {};
-          const next = {};
+          const val = snap.val() || {}, next = {};
           for (const [cid, p] of Object.entries(val)) {
             if (cid !== CLIENT_ID && p && Array.isArray(p.segs) && p.segs.length) {
               const prev = remoteSnakes[cid];
-              next[cid] = {
-                color: p.color, angle: p.angle, score: p.score || 0, shield: !!p.shield,
-                targetSegs: p.segs,
-                segs: prev?.segs ? prev.segs : p.segs.map(s => ({ x: s.x, y: s.y }))
-              };
+              next[cid] = { color: p.color, angle: p.angle, score: p.score || 0, shield: !!p.shield, targetSegs: p.segs, segs: prev?.segs ? prev.segs : p.segs.map(s => ({ x: s.x, y: s.y })) };
             }
           }
           remoteSnakes = next;
@@ -2431,26 +1887,22 @@
         onValue(ref(db, `canvas_rooms/${roomId}/slither/powerups`), snap => { if (token === joinToken) powerups = snap.val() || {}; }),
         onValue(ref(db, `canvas_rooms/${roomId}/locked`), snap => { if (token === joinToken) { window.setRoomLockUI?.(!!snap.val()); updateRightRail(); } }),
         onChildAdded(ref(db, `canvas_rooms/${roomId}/strokes`), snap => {
-          if (token !== joinToken) return;
-          const s = snap.val(); if (!s || !Array.isArray(s.points) || !s.points.length) return;
+          if (token !== joinToken) return; const s = snap.val(); if (!s || !Array.isArray(s.points) || !s.points.length) return;
           s.id = s.id || snap.key; if (deletedStrokeIds.has(s.id) || strokes.some(x => x.id === s.id)) return;
           strokes.push(s); markActive(s.points[0].x, s.points[0].y); checkRoomCaps(); scheduleRender();
         }),
         onChildRemoved(ref(db, `canvas_rooms/${roomId}/strokes`), snap => { if (token === joinToken) { strokes = strokes.filter(x => x.id !== snap.key); scheduleRender(); } }),
         onValue(ref(db, `canvas_rooms/${roomId}/drafts`), snap => {
-          if (token !== joinToken) return;
-          const val = snap.val() || {}, next = {};
+          if (token !== joinToken) return; const val = snap.val() || {}, next = {};
           for (const [cid, draft] of Object.entries(val)) {
             if (cid !== CLIENT_ID && draft && Array.isArray(draft.points) && draft.points.length) {
-              next[cid] = draft;
-              if (followMode && !slitherActive) { const last = draft.points[draft.points.length - 1]; cam.x += (last.x - cam.x) * 0.25; cam.y += (last.y - cam.y) * 0.25; }
+              next[cid] = draft; if (followMode && !slitherActive) { const last = draft.points[draft.points.length - 1]; cam.x += (last.x - cam.x) * 0.25; cam.y += (last.y - cam.y) * 0.25; }
             }
           }
           remoteDrafts = next; scheduleRender();
         }),
         onValue(ref(db, `canvas_rooms/${roomId}/lasers`), snap => {
-          if (token !== joinToken) return;
-          const val = snap.val() || {}, next = {}, now = performance.now();
+          if (token !== joinToken) return; const val = snap.val() || {}, next = {}, now = performance.now();
           for (const [cid, l] of Object.entries(val)) {
             if (cid !== CLIENT_ID && l && Array.isArray(l.points) && l.points.length) {
               next[cid] = { points: l.points, size: l.size || 5, born: now };
@@ -2460,53 +1912,39 @@
           remoteLasers = next; if (Object.keys(next).length) ensureTransientLoop(); scheduleRender();
         }),
         onChildAdded(ref(db, `canvas_rooms/${roomId}/pings`), snap => {
-          if (token !== joinToken) return;
-          const p = snap.val(); if (!p || p.sender === CLIENT_ID) return;
+          if (token !== joinToken) return; const p = snap.val(); if (!p || p.sender === CLIENT_ID) return;
           const ping = { id: snap.key, x: p.x, y: p.y, emoji: p.emoji || '📍', born: performance.now() };
           pings.push(ping); spawnPingDOM(ping); ensureTransientLoop(); scheduleRender();
           setTimeout(() => remove(ref(db, `canvas_rooms/${roomId}/pings/${snap.key}`)).catch(() => {}), PING_LIFE_MS);
         }),
         onChildAdded(ref(db, `canvas_rooms/${roomId}/items`), snap => {
-          if (token !== joinToken) return;
-          const it = snap.val(); if (!it) return; it.id = it.id || snap.key;
-          if (items.some(x => x.id === it.id)) return;
-          if (it.type === 'image' && it.src) it.imgEl = getCachedImage(it.src);
+          if (token !== joinToken) return; const it = snap.val(); if (!it) return; it.id = it.id || snap.key;
+          if (items.some(x => x.id === it.id)) return; if (it.type === 'image' && it.src) it.imgEl = getCachedImage(it.src);
           it.rev = it.rev || 1; items.push(it); markActive(it.x + it.w / 2, it.y + it.h / 2); checkRoomCaps(); scheduleRender();
         }),
         onChildChanged(ref(db, `canvas_rooms/${roomId}/items`), snap => {
-          if (token !== joinToken) return;
-          const updated = snap.val(); if (!updated) return; updated.id = updated.id || snap.key;
-          const idx = items.findIndex(x => x.id === updated.id); if (idx === -1) return;
-          const current = items[idx]; if ((updated.rev || 1) < (current.rev || 1)) return;
+          if (token !== joinToken) return; const updated = snap.val(); if (!updated) return; updated.id = updated.id || snap.key;
+          const idx = items.findIndex(x => x.id === updated.id); if (idx === -1) return; const current = items[idx]; if ((updated.rev || 1) < (current.rev || 1)) return;
           if (updated.type === 'image' && updated.src) updated.imgEl = getCachedImage(updated.src);
-          items[idx] = (editingId === updated.id && document.activeElement === textEditor)
-            ? { ...current, anchored: updated.anchored, x: updated.x, y: updated.y, w: updated.w, h: updated.h, rev: updated.rev || 1 }
-            : updated;
-          if (selectedId === updated.id && updated.anchored) cropMode = false;
-          updateRightRail(); scheduleRender();
+          items[idx] = (editingId === updated.id && document.activeElement === textEditor) ? { ...current, anchored: updated.anchored, x: updated.x, y: updated.y, w: updated.w, h: updated.h, rev: updated.rev || 1 } : updated;
+          if (selectedId === updated.id && updated.anchored) cropMode = false; updateRightRail(); scheduleRender();
         }),
-        onChildRemoved(ref(db, `canvas_rooms/${roomId}/items`), snap => {
-          if (token !== joinToken) return;
-          items = items.filter(x => x.id !== snap.key);
-          if (selectedId === snap.key) { selectedId = null; cropMode = false; updateRightRail(); }
-          scheduleRender();
-        })
+        onChildRemoved(ref(db, `canvas_rooms/${roomId}/items`), snap => { if (token === joinToken) { items = items.filter(x => x.id !== snap.key); if (selectedId === snap.key) { selectedId = null; cropMode = false; updateRightRail(); } scheduleRender(); } })
       );
 
       if (!existedInitially && (localBackupStrokes.length || localBackupItems.length)) {
         strokes = localBackupStrokes; items = localBackupItems;
-        for (const s of strokes) window.syncStroke?.(s);
-        for (const it of items) window.syncItem?.(it);
-        scheduleRender();
+        for (const s of strokes) window.syncStroke?.(s); for (const it of items) window.syncItem?.(it); scheduleRender();
       }
       flushQueue();
     }
 
     window.syncSlitherPlayer = snake => {
       if (!currentRoom || !snake) return;
+      const keep = desiredSegmentCount(snake.score);
       set(ref(db, `canvas_rooms/${currentRoom}/slither/players/${CLIENT_ID}`), {
         color: snake.color, angle: Number(snake.angle.toFixed(2)), score: snake.score, shield: !!snake.shield,
-        segs: snake.segs.map(s => ({ x: Math.round(s.x), y: Math.round(s.y) }))
+        segs: snake.segs.slice(0, keep).map(s => ({ x: Math.round(s.x), y: Math.round(s.y) }))
       }).catch(() => {});
     };
     window.removeSlitherPlayer = () => { if (currentRoom) remove(ref(db, `canvas_rooms/${currentRoom}/slither/players/${CLIENT_ID}`)).catch(() => {}); };
@@ -2519,26 +1957,11 @@
     window.syncLaserRemote = l => { if (currentRoom && l?.points?.length) set(ref(db, `canvas_rooms/${currentRoom}/lasers/${CLIENT_ID}`), { points: l.points, size: l.size || 5 }).catch(() => {}); };
     window.clearLaserRemote = () => { if (currentRoom) remove(ref(db, `canvas_rooms/${currentRoom}/lasers/${CLIENT_ID}`)).catch(() => {}); };
     window.syncPing = ping => { if (currentRoom && ping) set(ref(db, `canvas_rooms/${currentRoom}/pings/${ping.id}`), { x: ping.x, y: ping.y, emoji: ping.emoji, sender: CLIENT_ID }).catch(() => {}); };
-    window.syncDraftStroke = s => {
-      if (!currentRoom || !s?.points?.length) return;
-      const { _lastDraft, ...clean } = s; clean.id = clean.id || uid('s');
-      set(ref(db, `canvas_rooms/${currentRoom}/drafts/${CLIENT_ID}`), clean).catch(() => {});
-    };
+    window.syncDraftStroke = s => { if (!currentRoom || !s?.points?.length) return; const { _lastDraft, ...clean } = s; clean.id = clean.id || uid('s'); set(ref(db, `canvas_rooms/${currentRoom}/drafts/${CLIENT_ID}`), clean).catch(() => {}); };
     window.clearDraftStroke = () => { if (currentRoom) remove(ref(db, `canvas_rooms/${currentRoom}/drafts/${CLIENT_ID}`)).catch(() => {}); };
-    window.syncStroke = s => {
-      if (!currentRoom || !s?.points?.length) return;
-      const { _lastDraft, ...clean } = s; clean.id = clean.id || uid('s'); checkRoomCaps();
-      enqueueOp({ room: currentRoom, path: `strokes/${clean.id}`, type: 'set', data: clean, label: 'stroke' });
-    };
-    window.deleteStrokeRemote = id => {
-      if (!currentRoom || !id) return; deletedStrokeIds.add(id);
-      remove(ref(db, `canvas_rooms/${currentRoom}/strokes/${id}`)).catch(err => reportSyncError('erase stroke', err));
-    };
-    window.syncItem = it => {
-      if (!currentRoom || !it) return;
-      const { imgEl, syncSrc, ...clean } = it; if (it.type === 'image' && syncSrc) clean.src = syncSrc; checkRoomCaps();
-      enqueueOp({ room: currentRoom, path: `items/${it.id}`, type: 'set', data: clean, label: 'item' });
-    };
+    window.syncStroke = s => { if (!currentRoom || !s?.points?.length) return; const { _lastDraft, ...clean } = s; clean.id = clean.id || uid('s'); checkRoomCaps(); enqueueOp({ room: currentRoom, path: `strokes/${clean.id}`, type: 'set', data: clean, label: 'stroke' }); };
+    window.deleteStrokeRemote = id => { if (!currentRoom || !id) return; deletedStrokeIds.add(id); remove(ref(db, `canvas_rooms/${currentRoom}/strokes/${id}`)).catch(err => reportSyncError('erase stroke', err)); };
+    window.syncItem = it => { if (!currentRoom || !it) return; const { imgEl, syncSrc, ...clean } = it; if (it.type === 'image' && syncSrc) clean.src = syncSrc; checkRoomCaps(); enqueueOp({ room: currentRoom, path: `items/${it.id}`, type: 'set', data: clean, label: 'item' }); };
     window.deleteItemRemote = id => { if (currentRoom && id) enqueueOp({ room: currentRoom, path: `items/${id}`, type: 'remove', label: 'delete item' }); };
     window.clearRoomRemote = () => { if (currentRoom) { pendingQueue.length = 0; enqueueOp({ room: currentRoom, path: '', type: 'remove', label: 'clear room' }); } };
 
