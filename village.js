@@ -114,7 +114,8 @@ let farmPlayer = { x: 14 * FARM_TILE, y: 26 * FARM_TILE, angle: -Math.PI / 2, pa
 let swordSwingUntil = 0;
 let floatingTexts = [];
 let interactionCooldowns = { bell: 0, board: 0, fish: 0, camp: 0, bench: 0, slide: 0, swing: 0 };
-let playerActionAnim = { type: null, until: 0 };
+let playerPose = { type: null, until: 0, x: 0, y: 0, angle: 0, startTime: 0 };
+let lastActionIcon = '';
 
 let farmJoystick = { active: false, pointerId: null, originX: 0, originY: 0, knobX: 0, knobY: 0, radius: 54, dx: 0, dy: 0 };
 let camOrbit = { active: false, pointerId: null, lastX: 0, lastY: 0, yaw: 0.32, pitch: 0.68, dist: 330 };
@@ -239,7 +240,7 @@ function ensureCategoryDock() {
       } else if (id === 'crops' && !CROPS[farmTool]) {
         farmTool = 'turnip';
       }
-      if (farmActionBtn) farmActionBtn.textContent = FARM_TOOL_ICONS[farmTool] || '⛏️';
+      syncActionButtonIcon(true);
       renderCategoryDock();
     };
     dockCatsRow.appendChild(b);
@@ -288,7 +289,7 @@ function makeDockSlot({ id, icon, label, sub = '', badge = '', active = false, d
   }
   b.onclick = () => {
     if (disabled) return;
-    if (id) { farmTool = id; if (farmActionBtn) farmActionBtn.textContent = FARM_TOOL_ICONS[farmTool] || '⛏️'; }
+    if (id) { farmTool = id; syncActionButtonIcon(true); }
     onClick?.(); renderCategoryDock();
   };
   return b;
@@ -463,13 +464,12 @@ function buildAllBridges() {
   for (const ty of BRIDGE_TYS) {
     const bz = (ty + 0.5) * FARM_TILE - WORLD_OFFSET;
     const bx = getRiverXAtZ(bz);
-    const lenX = 390; // extra long so both ends sit well past the curved banks
+    const lenX = 390;
     const widZ = FARM_TILE * 3.1;
 
     const deck = new THREE.Mesh(new THREE.BoxGeometry(lenX, 8, widZ), bMat);
     deck.position.set(bx, 6.2, bz); deck.castShadow = true; deck.receiveShadow = true; g.add(deck);
 
-    // Side railings
     for (const side of [-1, 1]) {
       const rail = new THREE.Mesh(new THREE.BoxGeometry(lenX, 5, 6), railMat);
       rail.position.set(bx, 18, bz + side * (widZ / 2 - 4)); rail.castShadow = true; g.add(rail);
@@ -479,7 +479,6 @@ function buildAllBridges() {
       }
     }
 
-    // Store world-space collision override rect
     tBridgeRects.push({
       minX: (bx + WORLD_OFFSET) - lenX / 2 - 10,
       maxX: (bx + WORLD_OFFSET) + lenX / 2 + 10,
@@ -560,7 +559,6 @@ function buildMarketStall() {
   return g;
 }
 
-// Fully Enterable Dress Boutique with interior mannequins, mirror, and fadeable roof
 function buildDressShop() {
   const g = new THREE.Group();
   const s = DRESS_SHOP;
@@ -708,13 +706,18 @@ function buildPark() {
   tFountainWater = new THREE.Mesh(new THREE.ConeGeometry(12, 34, 10), new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.72 }));
   tFountainWater.position.set(cx, 30, cz); g.add(tFountainWater);
 
-  // Interactable Benches
+  // Interactable Benches with exact seat coordinates & facing angles
   tParkBenches = [];
   const wood = new THREE.MeshStandardMaterial({ color: 0x78350f });
-  for (const [bx, bz, ry] of [[-95, 0, Math.PI / 2], [95, 0, Math.PI / 2], [0, -85, 0], [0, 85, 0]]) {
+  for (const [bx, bz, ry, faceAngle] of [
+    [-95, 0, Math.PI / 2, 0],
+    [95, 0, Math.PI / 2, Math.PI],
+    [0, -85, 0, Math.PI / 2],
+    [0, 85, 0, -Math.PI / 2]
+  ]) {
     const bench = new THREE.Mesh(new THREE.BoxGeometry(44, 8, 14), wood);
     bench.position.set(cx + bx, 7, cz + bz); bench.rotation.y = ry; bench.castShadow = true; g.add(bench);
-    tParkBenches.push({ x: cx + bx + WORLD_OFFSET, y: cz + bz + WORLD_OFFSET });
+    tParkBenches.push({ x: cx + bx + WORLD_OFFSET, y: cz + bz + WORLD_OFFSET, seatY: 11, faceAngle });
   }
   const fColors = [0xf43f5e, 0xfacc15, 0xa855f7, 0xf97316];
   for (let i = 0; i < 16; i++) {
@@ -745,7 +748,7 @@ function buildPlayground() {
   }
   const chute = new THREE.Mesh(new THREE.BoxGeometry(22, 4, 62), new THREE.MeshStandardMaterial({ color: 0x3b82f6, roughness: 0.3 }));
   chute.position.set(cx - 85, 20, cz + 18); chute.rotation.x = 0.58; chute.castShadow = true; g.add(chute);
-  tSlideSpot = { x: cx - 85 + WORLD_OFFSET, y: cz + WORLD_OFFSET };
+  tSlideSpot = { x: cx - 85 + WORLD_OFFSET, y: cz - 20 + WORLD_OFFSET, endY: cz + 42 + WORLD_OFFSET };
 
   // Swing set frame (animated & interactable)
   const metal = new THREE.MeshStandardMaterial({ color: 0x0f766e });
@@ -764,7 +767,7 @@ function buildPlayground() {
     seat.position.set(sx, -42, 0); tSwingGroup.add(seat);
   }
   g.add(tSwingGroup);
-  tSwingSpot = { x: cx + 55 + WORLD_OFFSET, y: cz - 25 + WORLD_OFFSET };
+  tSwingSpot = { x: cx + 55 + WORLD_OFFSET, y: cz - 25 + WORLD_OFFSET, pivotX: cx + 55, pivotY: 58, pivotZ: cz - 25 };
 
   // Seesaw
   const pivot = new THREE.Mesh(new THREE.ConeGeometry(10, 14, 6), metal);
@@ -1039,9 +1042,27 @@ function makeAvatarRig(colorHex, wearingDress = false, hatHex = 0xeab308) {
   const torso = new THREE.Mesh(wearingDress ? new THREE.ConeGeometry(15, 27, 14) : new THREE.BoxGeometry(19, 20, 12), bodyMat); torso.position.y = wearingDress ? 19 : 25; torso.castShadow = true; root.add(torso);
   const leftArm = new THREE.Mesh(new THREE.BoxGeometry(5.5, 15, 5.5), skinMat); leftArm.position.set(-12.5, 26, 0); leftArm.castShadow = true; root.add(leftArm);
   const rightArm = new THREE.Mesh(new THREE.BoxGeometry(5.5, 15, 5.5), skinMat); rightArm.position.set(12.5, 26, 0); rightArm.castShadow = true; root.add(rightArm);
+
   const headGroup = new THREE.Group(); headGroup.position.y = 44;
   const head = new THREE.Mesh(new THREE.SphereGeometry(9.5, 16, 16), skinMat); head.castShadow = true; headGroup.add(head);
   const hair = new THREE.Mesh(new THREE.SphereGeometry(10, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.58), hairMat); hair.position.y = 1.5; headGroup.add(hair);
+
+  // Proper face on front (+Z) of head
+  const eyeWhiteMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const pupilMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+  const browMat = new THREE.MeshBasicMaterial({ color: 0x3f2314 });
+  const mouthMat = new THREE.MeshBasicMaterial({ color: 0x9f1239 });
+  for (const side of [-1, 1]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(2.1, 8, 8), eyeWhiteMat);
+    eye.scale.set(1, 1.1, 0.55); eye.position.set(side * 3.6, 0.6, 8.6); headGroup.add(eye);
+    const pupil = new THREE.Mesh(new THREE.SphereGeometry(1.25, 8, 8), pupilMat);
+    pupil.scale.set(1, 1.1, 0.6); pupil.position.set(side * 3.6, 0.4, 9.4); headGroup.add(pupil);
+    const brow = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.9, 1.2), browMat);
+    brow.position.set(side * 3.6, 3.6, 8.8); headGroup.add(brow);
+  }
+  const smile = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.9, 1.2), mouthMat);
+  smile.position.set(0, -3.5, 8.9); headGroup.add(smile);
+
   const brim = new THREE.Mesh(new THREE.CylinderGeometry(15.5, 16.5, 2.6, 18), hatMat); brim.position.y = 8; brim.castShadow = true; headGroup.add(brim);
   const crown = new THREE.Mesh(new THREE.CylinderGeometry(7.5, 9.5, 8, 16), hatMat); crown.position.y = 13; headGroup.add(crown);
   root.add(headGroup);
@@ -1206,7 +1227,8 @@ function animateEnvironment(dt, nowSec) {
     const s = 0.85 + Math.sin(nowSec * 6) * 0.18;
     tFountainWater.scale.set(1, s, 1);
   }
-  if (tSwingGroup) tSwingGroup.rotation.x = Math.sin(nowSec * 2.2) * (performance.now() < playerActionAnim.until && playerActionAnim.type === 'swing' ? 0.55 : 0.16);
+  const swingingNow = performance.now() < playerPose.until && playerPose.type === 'swing';
+  if (tSwingGroup) tSwingGroup.rotation.x = Math.sin(nowSec * 2.4) * (swingingNow ? 0.58 : 0.14);
   if (tCampFlame) {
     const f = 0.9 + Math.sin(nowSec * 12) * 0.2;
     tCampFlame.scale.set(f, 0.85 + Math.cos(nowSec * 9) * 0.25, f);
@@ -1381,7 +1403,7 @@ function renderShopModal() {
         if (id === 'axe') { ownedGear.axe = true; farmTool = 'axe'; }
         else if (id === 'sword') { ownedGear.sword = true; farmTool = 'sword'; }
         else { ownedGear.rainCharm = (ownedGear.rainCharm || 0) + 1; farmTool = 'rain_charm'; }
-        if (farmActionBtn) farmActionBtn.textContent = FARM_TOOL_ICONS[farmTool] || '⛏️';
+        syncActionButtonIcon(true);
         window.syncFarmGold?.(farmGold); if (!isRoomActiveSafe()) saveFarmLocal();
         renderCategoryDock(); renderShopModal();
       };
@@ -1537,15 +1559,15 @@ function getNearbyWell() {
 }
 function getNearbyBench() {
   for (const b of tParkBenches) {
-    if (Math.hypot(farmPlayer.x - b.x, farmPlayer.y - b.y) < 54) return b;
+    if (Math.hypot(farmPlayer.x - b.x, farmPlayer.y - b.y) < 56) return b;
   }
   return null;
 }
 function getNearbySlide() {
-  return tSlideSpot && Math.hypot(farmPlayer.x - tSlideSpot.x, farmPlayer.y - tSlideSpot.y) < 62;
+  return tSlideSpot && Math.hypot(farmPlayer.x - tSlideSpot.x, farmPlayer.y - tSlideSpot.y) < 64;
 }
 function getNearbySwing() {
-  return tSwingSpot && Math.hypot(farmPlayer.x - tSwingSpot.x, farmPlayer.y - tSwingSpot.y) < 62;
+  return tSwingSpot && Math.hypot(farmPlayer.x - tSwingSpot.x, farmPlayer.y - tSwingSpot.y) < 64;
 }
 function getNearbyCampfire() {
   return Math.hypot(farmPlayer.x - (CAMPFIRE_POS.tx + 0.5) * FARM_TILE, farmPlayer.y - (CAMPFIRE_POS.ty + 0.5) * FARM_TILE) < 68;
@@ -1583,6 +1605,46 @@ function getNearbyAnimal() {
   return null;
 }
 
+// Contextual action button icon (fixes hoe showing for every action)
+function getContextualActionIcon() {
+  if (performance.now() < playerPose.until) {
+    if (playerPose.type === 'bench') return '🪑';
+    if (playerPose.type === 'swing') return '🎈';
+    if (playerPose.type === 'slide') return '🛝';
+    if (playerPose.type === 'fish') return '🐟';
+  }
+  const man = getNearbyMannequin();
+  if (man || isInsideDressShop(farmPlayer.x, farmPlayer.y)) return '👗';
+  if (getNearbySlide()) return '🛝';
+  if (getNearbySwing()) return '🎈';
+  if (getNearbyBench()) return '🪑';
+  if (getNearbyCampfire()) return '🔥';
+  if (getNearbyTempleBell()) return '🔔';
+  if (getNearbyNoticeBoard()) return '📋';
+  if (isOnPierEnd()) return '🎣';
+  if (getNearbyWell()) return '💧';
+  const shop = getNearbyShop();
+  if (shop) return shop.icon;
+  const mob = getNearbyMob();
+  if (mob && farmTool === 'sword') return '⚔️';
+  const tree = getNearbyTree();
+  if (tree && farmTool === 'axe') return '🪓';
+  const npc = getNearbyNpc();
+  if (npc) return '💬';
+  const animal = getNearbyAnimal();
+  if (animal) return '❤️';
+  return FARM_TOOL_ICONS[farmTool] || '⛏️';
+}
+
+function syncActionButtonIcon(force = false) {
+  if (!farmActionBtn) return;
+  const nextIcon = getContextualActionIcon();
+  if (force || nextIcon !== lastActionIcon) {
+    lastActionIcon = nextIcon;
+    farmActionBtn.textContent = nextIcon;
+  }
+}
+
 window.startFarm = async () => {
   if (window.slitherActive) window.stopSlither?.();
   if (window.farmActive) return;
@@ -1592,7 +1654,7 @@ window.startFarm = async () => {
   suppressLegacyLowerDock(true);
   ensureCategoryDock(); dockCollapsed = false; dockEl.style.display = 'flex'; renderCategoryDock();
   if (farmGoldEl) farmGoldEl.textContent = String(farmGold);
-  if (farmActionBtn) farmActionBtn.textContent = FARM_TOOL_ICONS[farmTool] || '⛏️';
+  syncActionButtonIcon(true);
   updateStaminaHUD(); updateGiftBadge();
   await loadThreeJS(); build3DScene();
   const p3 = to3D(farmPlayer.x, farmPlayer.y);
@@ -1604,6 +1666,7 @@ window.startFarm = async () => {
 window.stopFarm = () => {
   if (!window.farmActive) return;
   window.farmActive = false; farmJoystick.active = false; camOrbit.active = false;
+  playerPose.until = 0;
   document.body.classList.remove('farm-active'); shopOverlay?.classList.remove('open');
   suppressLegacyLowerDock(false);
   if (dockEl) dockEl.style.display = 'none';
@@ -1622,33 +1685,45 @@ function getTargetFarmTile() {
 
 function useFarmTool() {
   if (!window.farmActive) return;
-  const nowMs = Date.now(), p3 = to3D(farmPlayer.x, farmPlayer.y);
+  const nowMs = Date.now(), nowPerf = performance.now(), p3 = to3D(farmPlayer.x, farmPlayer.y);
+
+  // Tap action again while in a pose to stand up early
+  if (nowPerf < playerPose.until && playerPose.type !== 'slide') {
+    playerPose.until = 0;
+    showToastSafe('Stood up', 800);
+    syncActionButtonIcon(true);
+    return;
+  }
 
   if (getNearbyMannequin() || isInsideDressShop(farmPlayer.x, farmPlayer.y)) {
     shopTab = 'dress'; renderShopModal(); shopOverlay?.classList.add('open'); return;
   }
-  if (getNearbySlide()) {
+  const slide = getNearbySlide();
+  if (slide) {
     if (nowMs < interactionCooldowns.slide) return;
     interactionCooldowns.slide = nowMs + 2500;
     farmStamina = Math.min(100, farmStamina + 10); updateStaminaHUD();
-    playerActionAnim = { type: 'slide', until: performance.now() + 900 };
+    playerPose = { type: 'slide', until: nowPerf + 1400, x: slide.x, y: slide.y, angle: Math.PI / 2, startTime: nowPerf };
     addFloatingText(p3.wx, 52, p3.wz, 'Wheeee! 🛝', '#38bdf8');
-    showToastSafe('Slid down the slide! +10 Stamina', 1400); return;
+    showToastSafe('Sliding down the slide! +10 Stamina', 1400); return;
   }
-  if (getNearbySwing()) {
+  const swingSpot = getNearbySwing();
+  if (swingSpot) {
     if (nowMs < interactionCooldowns.swing) return;
-    interactionCooldowns.swing = nowMs + 3000;
+    interactionCooldowns.swing = nowMs + 2000;
     farmStamina = Math.min(100, farmStamina + 12); updateStaminaHUD();
-    playerActionAnim = { type: 'swing', until: performance.now() + 2600 };
+    playerPose = { type: 'swing', until: nowPerf + 7000, x: swingSpot.x, y: swingSpot.y, angle: Math.PI / 2, startTime: nowPerf };
     addFloatingText(p3.wx, 52, p3.wz, 'Swinging! 🎈', '#fde047');
-    showToastSafe('Relaxed on the swings! +12 Stamina', 1400); return;
+    showToastSafe('Sitting on the swing! Move to stand up', 1600); return;
   }
-  if (getNearbyBench()) {
+  const bench = getNearbyBench();
+  if (bench) {
     if (nowMs < interactionCooldowns.bench) return;
-    interactionCooldowns.bench = nowMs + 4000;
+    interactionCooldowns.bench = nowMs + 2000;
     farmStamina = Math.min(100, farmStamina + 20); updateStaminaHUD();
+    playerPose = { type: 'bench', until: nowPerf + 8000, x: bench.x, y: bench.y, angle: bench.faceAngle, startTime: nowPerf };
     addFloatingText(p3.wx, 46, p3.wz, '+20 Stamina 🪑', '#86efac');
-    showToastSafe('Rested on the park bench! +20 Stamina', 1400); return;
+    showToastSafe('Sitting on the bench! Move to stand up', 1600); return;
   }
   if (getNearbyCampfire()) {
     if (nowMs < interactionCooldowns.camp) return;
@@ -1676,6 +1751,7 @@ function useFarmTool() {
   if (isOnPierEnd()) {
     if (nowMs < interactionCooldowns.fish) return;
     interactionCooldowns.fish = nowMs + 3200;
+    playerPose = { type: 'fish', until: nowPerf + 2200, x: farmPlayer.x, y: farmPlayer.y, angle: Math.PI / 2, startTime: nowPerf };
     const reward = 8 + Math.floor(Math.random() * 14);
     farmGold += reward; if (farmGoldEl) farmGoldEl.textContent = String(farmGold);
     window.syncFarmGold?.(farmGold);
@@ -1855,6 +1931,8 @@ function stepFarm(dt) {
     const rawX = farmJoystick.dx / farmJoystick.radius, rawY = farmJoystick.dy / farmJoystick.radius;
     const mag = Math.min(1, Math.hypot(rawX, rawY));
     if (mag > 0.08) {
+      // Moving cancels any sitting / swinging / fishing pose
+      if (now < playerPose.until && playerPose.type !== 'slide') playerPose.until = 0;
       const nxInput = rawX / Math.max(1, Math.hypot(rawX, rawY)), nyInput = rawY / Math.max(1, Math.hypot(rawX, rawY));
       const fwdX = -Math.sin(camOrbit.yaw), fwdZ = -Math.cos(camOrbit.yaw);
       const rightX = Math.cos(camOrbit.yaw), rightZ = -Math.sin(camOrbit.yaw);
@@ -1870,6 +1948,7 @@ function stepFarm(dt) {
   } else farmPlayer.moving = false;
 
   animateEnvironment(dt, now / 1000);
+  syncActionButtonIcon(false);
 
   if (tDressRoof) {
     const inside = isInsideDressShop(farmPlayer.x, farmPlayer.y);
@@ -1879,7 +1958,10 @@ function stepFarm(dt) {
 
   const man = getNearbyMannequin(), shop = getNearbyShop(), tree = getNearbyTree(), mob = getNearbyMob(), npc = getNearbyNpc(), animal = getNearbyAnimal();
   if (farmZoneEl) {
-    if (man) farmZoneEl.textContent = `👗 ${man.outfit.name} (${man.outfit.price}g)`;
+    if (now < playerPose.until && playerPose.type === 'bench') farmZoneEl.textContent = '🪑 Sitting on Bench';
+    else if (now < playerPose.until && playerPose.type === 'swing') farmZoneEl.textContent = '🎈 Swinging';
+    else if (now < playerPose.until && playerPose.type === 'slide') farmZoneEl.textContent = '🛝 Sliding';
+    else if (man) farmZoneEl.textContent = `👗 ${man.outfit.name} (${man.outfit.price}g)`;
     else if (isInsideDressShop(farmPlayer.x, farmPlayer.y)) farmZoneEl.textContent = '👗 Dress Boutique';
     else if (getNearbySlide()) farmZoneEl.textContent = '🛝 Slide (Action)';
     else if (getNearbySwing()) farmZoneEl.textContent = '🎈 Swings (Action)';
@@ -1887,7 +1969,7 @@ function stepFarm(dt) {
     else if (getNearbyCampfire()) farmZoneEl.textContent = '🔥 Campfire (+25)';
     else if (getNearbyTempleBell()) farmZoneEl.textContent = '🛕 Ring Bell (+10g)';
     else if (getNearbyNoticeBoard()) farmZoneEl.textContent = '📋 Notice Board';
-    else if (isOnPierEnd()) farmZoneEl.textContent = '🐟 Fish (Action)';
+    else if (isOnPierEnd()) farmZoneEl.textContent = '🎣 Fish (Action)';
     else if (getNearbyWell()) farmZoneEl.textContent = '💧 Village Well (+25)';
     else if (shop) farmZoneEl.textContent = `${shop.icon} ${shop.name}`;
     else if (mob) farmZoneEl.textContent = `${mob.icon} ${mob.name} (${mob.hp}HP)`;
@@ -1972,7 +2054,7 @@ function drawHudOverlay(vw, vh) {
 
 window.renderFarm = () => {
   if (!tRenderer || !tScene || !tCamera) return;
-  const vw = window.innerWidth, vh = window.innerHeight, nowMs = Date.now();
+  const vw = window.innerWidth, vh = window.innerHeight, nowMs = Date.now(), nowPerf = performance.now();
   if (vw !== lastVW || vh !== lastVH) {
     lastVW = vw; lastVH = vh;
     tRenderer.setSize(vw, vh, false); tCamera.aspect = vw / vh; tCamera.updateProjectionMatrix();
@@ -1990,18 +2072,51 @@ window.renderFarm = () => {
   for (const wm of tWindowMats) wm.emissiveIntensity = 0.05 + nightAmt * 0.95;
 
   const p3 = to3D(farmPlayer.x, farmPlayer.y);
-  let py = 0;
-  if (performance.now() < playerActionAnim.until && playerActionAnim.type === 'slide') {
-    py = 14 * Math.sin(((playerActionAnim.until - performance.now()) / 900) * Math.PI);
+  let drawX = p3.wx, drawY = 0, drawZ = p3.wz, drawRotY = -farmPlayer.angle + Math.PI / 2;
+  let legX = 0, armX = 0;
+
+  if (nowPerf < playerPose.until) {
+    const pose3 = to3D(playerPose.x, playerPose.y);
+    if (playerPose.type === 'bench') {
+      drawX = pose3.wx; drawZ = pose3.wz; drawY = 10;
+      drawRotY = -playerPose.angle + Math.PI / 2;
+      legX = -Math.PI / 2.2; armX = -0.35;
+    } else if (playerPose.type === 'swing' && tSwingSpot) {
+      const swAng = tSwingGroup ? tSwingGroup.rotation.x : 0;
+      const ropeLen = 42;
+      drawX = tSwingSpot.pivotX;
+      drawY = tSwingSpot.pivotY - Math.cos(swAng) * ropeLen - 26;
+      drawZ = tSwingSpot.pivotZ + Math.sin(swAng) * ropeLen;
+      drawRotY = 0;
+      legX = -Math.PI / 2.3 + swAng * 0.4; armX = -0.45;
+    } else if (playerPose.type === 'slide' && tSlideSpot) {
+      const tProg = 1 - Math.max(0, (playerPose.until - nowPerf) / 1400);
+      const end3 = to3D(tSlideSpot.x, tSlideSpot.endY);
+      drawX = pose3.wx;
+      drawZ = pose3.wz + (end3.wz - pose3.wz) * tProg;
+      drawY = 34 * (1 - tProg) + 4;
+      drawRotY = 0;
+      legX = -0.55; armX = -0.6;
+    } else if (playerPose.type === 'fish') {
+      drawY = 6; legX = -0.25; armX = -1.15 + Math.sin(nowPerf * 0.01) * 0.18;
+    }
+  } else {
+    const swing = farmPlayer.moving ? Math.sin(farmPlayer.walkPhase) * 0.65 : 0;
+    legX = swing; armX = -swing * 0.8;
   }
-  tPlayerRig.root.position.set(p3.wx, py, p3.wz);
-  tPlayerRig.root.rotation.y = -farmPlayer.angle + Math.PI / 2;
-  const swing = farmPlayer.moving ? Math.sin(farmPlayer.walkPhase) * 0.65 : 0;
-  tPlayerRig.leftLeg.rotation.x = swing; tPlayerRig.rightLeg.rotation.x = -swing;
-  tPlayerRig.leftArm.rotation.x = -swing * 0.8; tPlayerRig.rightArm.rotation.x = swing * 0.8;
+
+  tPlayerRig.root.position.set(drawX, drawY, drawZ);
+  tPlayerRig.root.rotation.y = drawRotY;
+  if (nowPerf < playerPose.until && (playerPose.type === 'bench' || playerPose.type === 'swing')) {
+    tPlayerRig.leftLeg.rotation.x = legX; tPlayerRig.rightLeg.rotation.x = legX;
+    tPlayerRig.leftArm.rotation.x = armX; tPlayerRig.rightArm.rotation.x = armX;
+  } else {
+    tPlayerRig.leftLeg.rotation.x = legX; tPlayerRig.rightLeg.rotation.x = -legX;
+    tPlayerRig.leftArm.rotation.x = armX; tPlayerRig.rightArm.rotation.x = -armX;
+  }
 
   if (tSwordArc) {
-    const active = performance.now() < swordSwingUntil;
+    const active = nowPerf < swordSwingUntil;
     tSwordArc.visible = active;
     if (active) { tSwordArc.position.set(p3.wx, 18, p3.wz); tSwordArc.rotation.z = farmPlayer.angle - Math.PI / 2; }
   }
@@ -2044,14 +2159,14 @@ window.renderFarm = () => {
   sync3DFarmTiles(nowMs);
 
   const horiz = Math.cos(camOrbit.pitch) * camOrbit.dist;
-  const targetCamX = p3.wx + Math.sin(camOrbit.yaw) * horiz;
+  const targetCamX = drawX + Math.sin(camOrbit.yaw) * horiz;
   const targetCamY = Math.max(48, Math.sin(camOrbit.pitch) * camOrbit.dist);
-  const targetCamZ = p3.wz + Math.cos(camOrbit.yaw) * horiz;
+  const targetCamZ = drawZ + Math.cos(camOrbit.yaw) * horiz;
   camCurrentPos.x += (targetCamX - camCurrentPos.x) * 0.16;
   camCurrentPos.y += (targetCamY - camCurrentPos.y) * 0.16;
   camCurrentPos.z += (targetCamZ - camCurrentPos.z) * 0.16;
   tCamera.position.set(camCurrentPos.x, camCurrentPos.y, camCurrentPos.z);
-  tCamera.lookAt(p3.wx, 28, p3.wz);
+  tCamera.lookAt(drawX, 28, drawZ);
   tRenderer.render(tScene, tCamera); drawHudOverlay(vw, vh);
 };
 
