@@ -56,13 +56,13 @@ const TREE_SPOTS = [
   [1,7],[24,7],[34,14],[1,18],[24,19],[1,28],[16,28],[24,31],[34,33],[6,34],[14,34],[22,34]
 ];
 let villageTrees = TREE_SPOTS.map(([tx, ty], i) => ({
-  id: `t_${i}`, tx, ty, hp: 3, maxHp: 3, cutAt: 0, respawnMs: 28000, mesh: null
+  id: `t_${i}`, tx, ty, hp: 3, maxHp: 3, cutAt: 0, respawnMs: 28000, shakeUntil: 0, mesh: null
 }));
 
 const FOREST_MOBS = [
-  { id: 'm1', name: 'Slime', icon: '🟢', color: 0x22c55e, x: 31 * FARM_TILE, y: 12 * FARM_TILE, hx: 31 * FARM_TILE, hy: 12 * FARM_TILE, hp: 40, maxHp: 40, deadAt: 0, bob: 0, mesh: null },
-  { id: 'm2', name: 'Wolf', icon: '🐺', color: 0x64748b, x: 32 * FARM_TILE, y: 31 * FARM_TILE, hx: 32 * FARM_TILE, hy: 31 * FARM_TILE, hp: 60, maxHp: 60, deadAt: 0, bob: 1.4, mesh: null },
-  { id: 'm3', name: 'Slime', icon: '🟢', color: 0x10b981, x: 5 * FARM_TILE, y: 31 * FARM_TILE, hx: 5 * FARM_TILE, hy: 31 * FARM_TILE, hp: 40, maxHp: 40, deadAt: 0, bob: 2.3, mesh: null }
+  { id: 'm1', name: 'Slime', icon: '🟢', color: 0x22c55e, x: 31 * FARM_TILE, y: 12 * FARM_TILE, hx: 31 * FARM_TILE, hy: 12 * FARM_TILE, hp: 40, maxHp: 40, deadAt: 0, hitUntil: 0, bob: 0, mesh: null },
+  { id: 'm2', name: 'Wolf', icon: '🐺', color: 0x64748b, x: 32 * FARM_TILE, y: 31 * FARM_TILE, hx: 32 * FARM_TILE, hy: 31 * FARM_TILE, hp: 60, maxHp: 60, deadAt: 0, hitUntil: 0, bob: 1.4, mesh: null },
+  { id: 'm3', name: 'Slime', icon: '🟢', color: 0x10b981, x: 5 * FARM_TILE, y: 31 * FARM_TILE, hx: 5 * FARM_TILE, hy: 31 * FARM_TILE, hp: 40, maxHp: 40, deadAt: 0, hitUntil: 0, bob: 2.3, mesh: null }
 ];
 
 window.farmActive = false;
@@ -76,20 +76,22 @@ let ownedGear = { axe: false, sword: false, rainCharm: 0 };
 let giftBag = {}, foodBag = {}, receivedGifts = [], sentGifts = {}, shopTab = 'gifts';
 let farmPlayer = { x: 11.5 * FARM_TILE, y: 14 * FARM_TILE, angle: -Math.PI / 2, paletteIdx: 0, walkPhase: 0, moving: false };
 let swordSwingUntil = 0;
+let floatingTexts = [];
 
 let farmJoystick = { active: false, pointerId: null, originX: 0, originY: 0, knobX: 0, knobY: 0, radius: 54, dx: 0, dy: 0 };
 let camOrbit = { active: false, pointerId: null, lastX: 0, lastY: 0, yaw: 0.35, pitch: 0.68, dist: 310 };
+let camCurrentPos = { x: 0, y: 200, z: 200 };
 
 const AI_NPCS = [
-  { id: 'aarav', name: 'Aarav', x: 12 * FARM_TILE, y: 7 * FARM_TILE, homeX: 12 * FARM_TILE, homeY: 7 * FARM_TILE, tx: 14 * FARM_TILE, ty: 7 * FARM_TILE, angle: 0, walkPhase: 0, moving: false, pauseAt: 0, paletteIdx: 2, lines: ['Dry crops wither! Keep watering.', 'Buy an Axe at Gear Shop to chop trees.', 'Use the 3 bottom categories: Tools, Crops, Gear.'] },
-  { id: 'meera', name: 'Meera', x: 16 * FARM_TILE, y: 5 * FARM_TILE, homeX: 16 * FARM_TILE, homeY: 5 * FARM_TILE, tx: 13 * FARM_TILE, ty: 6 * FARM_TILE, angle: Math.PI, walkPhase: 0, moving: false, pauseAt: 0, paletteIdx: 3, lines: ['Gift Shop has cakes & rings.', 'Logs sell great in Gear Shop!', 'Lanterns glow bright at night.'] },
-  { id: 'kabir', name: 'Kabir', x: 21 * FARM_TILE, y: 17 * FARM_TILE, homeX: 21 * FARM_TILE, homeY: 17 * FARM_TILE, tx: 19 * FARM_TILE, ty: 17 * FARM_TILE, angle: Math.PI, walkPhase: 0, moving: false, pauseAt: 0, paletteIdx: 1, lines: ['Food Shop door is right here!', 'Chai restores +60 stamina.', 'Watch out for wolves past the bridge.'] }
+  { id: 'aarav', name: 'Aarav', x: 12 * FARM_TILE, y: 7 * FARM_TILE, homeX: 12 * FARM_TILE, homeY: 7 * FARM_TILE, tx: 14 * FARM_TILE, ty: 7 * FARM_TILE, angle: 0, walkPhase: 0, moving: false, pauseAt: 0, lineIdx: 0, paletteIdx: 2, lines: ['Dry crops wither! Keep watering.', 'Buy an Axe at Gear Shop to chop trees.', 'Use the 3 bottom categories: Tools, Crops, Gear.'] },
+  { id: 'meera', name: 'Meera', x: 16 * FARM_TILE, y: 5 * FARM_TILE, homeX: 16 * FARM_TILE, homeY: 5 * FARM_TILE, tx: 13 * FARM_TILE, ty: 6 * FARM_TILE, angle: Math.PI, walkPhase: 0, moving: false, pauseAt: 0, lineIdx: 0, paletteIdx: 3, lines: ['Gift Shop has cakes & rings.', 'Logs sell great in Gear Shop!', 'Lanterns glow bright at night.'] },
+  { id: 'kabir', name: 'Kabir', x: 21 * FARM_TILE, y: 17 * FARM_TILE, homeX: 21 * FARM_TILE, homeY: 17 * FARM_TILE, tx: 19 * FARM_TILE, ty: 17 * FARM_TILE, angle: Math.PI, walkPhase: 0, moving: false, pauseAt: 0, lineIdx: 0, paletteIdx: 1, lines: ['Food Shop door is right here!', 'Chai restores +60 stamina.', 'Watch out for wolves past the bridge.'] }
 ];
 
 const FARM_ANIMALS = [
-  { kind: 'cow', icon: '🐄', color: 0xf8fafc, x: 8 * FARM_TILE, y: 26 * FARM_TILE, hx: 8 * FARM_TILE, hy: 26 * FARM_TILE, tx: 11 * FARM_TILE, ty: 26 * FARM_TILE, angle: 0, walk: 0, pauseAt: 0, bob: 0, sound: 'Moo!' },
-  { kind: 'sheep', icon: '🐑', color: 0xfef3c7, x: 30 * FARM_TILE, y: 11 * FARM_TILE, hx: 30 * FARM_TILE, hy: 11 * FARM_TILE, tx: 32 * FARM_TILE, ty: 12 * FARM_TILE, angle: 0, walk: 0, pauseAt: 0, bob: 2.1, sound: 'Baa!' },
-  { kind: 'chicken', icon: '🐔', color: 0xfde047, x: 19 * FARM_TILE, y: 7 * FARM_TILE, hx: 19 * FARM_TILE, hy: 7 * FARM_TILE, tx: 22 * FARM_TILE, ty: 7 * FARM_TILE, angle: 0, walk: 0, pauseAt: 0, bob: 3.0, sound: 'Cluck!' }
+  { kind: 'cow', icon: '🐄', color: 0xf8fafc, x: 8 * FARM_TILE, y: 26 * FARM_TILE, hx: 8 * FARM_TILE, hy: 26 * FARM_TILE, tx: 11 * FARM_TILE, ty: 26 * FARM_TILE, angle: 0, walk: 0, pauseAt: 0, bob: 0, petAt: 0, sound: 'Moo!' },
+  { kind: 'sheep', icon: '🐑', color: 0xfef3c7, x: 30 * FARM_TILE, y: 11 * FARM_TILE, hx: 30 * FARM_TILE, hy: 11 * FARM_TILE, tx: 32 * FARM_TILE, ty: 12 * FARM_TILE, angle: 0, walk: 0, pauseAt: 0, bob: 2.1, petAt: 0, sound: 'Baa!' },
+  { kind: 'chicken', icon: '🐔', color: 0xfde047, x: 19 * FARM_TILE, y: 7 * FARM_TILE, hx: 19 * FARM_TILE, hy: 7 * FARM_TILE, tx: 22 * FARM_TILE, ty: 7 * FARM_TILE, angle: 0, walk: 0, pauseAt: 0, bob: 3.0, petAt: 0, sound: 'Cluck!' }
 ];
 
 const shopOverlay = document.getElementById('shopOverlay');
@@ -110,6 +112,10 @@ function showToastSafe(msg, ms = 1400) {
 }
 function isRoomActiveSafe() {
   return !!window.canvasState?.roomActive;
+}
+
+function addFloatingText(wx, wy, wz, text, color = '#fde047') {
+  floatingTexts.push({ wx, wy, wz, text, color, born: performance.now(), ttl: 1050 });
 }
 
 // Suppress any legacy/false lower toolbar rendered outside #villageCategoryDock
@@ -140,7 +146,7 @@ function suppressLegacyLowerDock(enable) {
   }
 }
 
-// Reworked 2-tier lower UI: Row 1 = tactile tool/crop/gear slots, Row 2 = category tabs + quick hide toggle
+// 2-tier lower UI: Row 1 = tactile tool/crop/gear slots, Row 2 = category tabs + quick hide toggle
 let dockEl = null, dockSubEl = null, dockCatsRow = null, dockCollapsed = false;
 
 function ensureCategoryDock() {
@@ -321,6 +327,8 @@ function renderCategoryDock() {
         farmLogs = 0; farmGold += earn;
         if (farmGoldEl) farmGoldEl.textContent = String(farmGold);
         window.syncFarmGold?.(farmGold);
+        const p3 = to3D(farmPlayer.x, farmPlayer.y);
+        addFloatingText(p3.wx, 60, p3.wz, `+${earn}g`, '#fde047');
         showToastSafe(`Sold logs for +${earn}g!`, 1500);
         if (!isRoomActiveSafe()) saveFarmLocal();
       }
@@ -333,13 +341,23 @@ function renderCategoryDock() {
 // Three.js state
 let threeLoading = null;
 let tRenderer = null, tScene = null, tCamera = null, tSun = null, tAmbient = null;
-let tRiverCurve = null, tRiverRipples = [], tRiverSwimmers = [], tOceanMesh = null;
+let tRiverCurve = null, tRiverRipples = [], tRiverSwimmers = [], tOceanMesh = null, tClouds = [], tWindowMats = [];
 let tPlayerRig = null, tRemoteRigs = {}, tNpcRigs = {}, tAnimalRigs = [], tMobRigs = {};
 let tTileMeshes = {}, tLanternLights = [], tSwordArc = null;
 let tTargetBox = null, tCanvasEl = null, tHudCanvas = null, tHudCtx = null;
 const WORLD_OFFSET = FARM_SIZE / 2;
 
 function to3D(x, y) { return { wx: x - WORLD_OFFSET, wz: y - WORLD_OFFSET }; }
+
+function makeContactShadow(radius = 16) {
+  const m = new THREE.Mesh(
+    new THREE.CircleGeometry(radius, 14),
+    new THREE.MeshBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.28, depthWrite: false })
+  );
+  m.rotation.x = -Math.PI / 2;
+  m.position.y = 0.8;
+  return m;
+}
 
 function getRiverCurve() {
   const baseX = ((RIVER_MIN_TX + RIVER_MAX_TX + 1) / 2) * FARM_TILE - WORLD_OFFSET;
@@ -421,7 +439,63 @@ function buildCurvedRiverMesh(curve) {
   return group;
 }
 
-// Sculpted perimeter: Mountains on North (-Z), West (-X), East (+X); Ocean on South (+Z)
+function buildPond() {
+  const g = new THREE.Group();
+  const px = (POND_RECT.tx + POND_RECT.w / 2) * FARM_TILE - WORLD_OFFSET;
+  const pz = (POND_RECT.ty + POND_RECT.h / 2) * FARM_TILE - WORLD_OFFSET;
+  const pw = POND_RECT.w * FARM_TILE, pd = POND_RECT.h * FARM_TILE;
+
+  const rim = new THREE.Mesh(new THREE.BoxGeometry(pw + 12, 3, pd + 12), new THREE.MeshStandardMaterial({ color: 0xc29b61, roughness: 0.95 }));
+  rim.position.set(px, 1.2, pz); g.add(rim);
+
+  const water = new THREE.Mesh(new THREE.BoxGeometry(pw - 4, 2.5, pd - 4), new THREE.MeshStandardMaterial({ color: 0x0284c7, emissive: 0x0369a1, emissiveIntensity: 0.2, roughness: 0.15, metalness: 0.15 }));
+  water.position.set(px, 2.2, pz); g.add(water);
+
+  const padMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.8 });
+  for (const [ox, oz, r] of [[-28, -22, 10], [24, 18, 12], [-10, 30, 8], [32, -26, 9]]) {
+    const pad = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 1.2, 10), padMat);
+    pad.position.set(px + ox, 3.8, pz + oz); g.add(pad);
+  }
+  return g;
+}
+
+function buildMarketStall() {
+  const g = new THREE.Group();
+  const cx = (MARKET_STALL.tx + 0.5) * FARM_TILE - WORLD_OFFSET;
+  const cz = (MARKET_STALL.ty + 0.5) * FARM_TILE - WORLD_OFFSET;
+  const woodMat = new THREE.MeshStandardMaterial({ color: 0x7c4a24, roughness: 0.85 });
+  const counter = new THREE.Mesh(new THREE.BoxGeometry(42, 22, 24), woodMat);
+  counter.position.set(cx, 11, cz); counter.castShadow = true; counter.receiveShadow = true; g.add(counter);
+
+  for (const ox of [-18, 18]) {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(4, 38, 4), woodMat);
+    post.position.set(cx + ox, 28, cz - 8); g.add(post);
+  }
+  const awning = new THREE.Mesh(new THREE.BoxGeometry(48, 4, 34), new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.6 }));
+  awning.position.set(cx, 44, cz); awning.rotation.x = 0.22; awning.castShadow = true; g.add(awning);
+  return g;
+}
+
+function buildClouds() {
+  const g = new THREE.Group();
+  tClouds = [];
+  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, transparent: true, opacity: 0.86 });
+  for (let i = 0; i < 12; i++) {
+    const c = new THREE.Group();
+    const parts = 2 + (i % 3);
+    for (let p = 0; p < parts; p++) {
+      const puff = new THREE.Mesh(new THREE.SphereGeometry(26 + (p === 1 ? 10 : 0), 8, 8), mat);
+      puff.scale.set(1.5, 0.55, 1.0);
+      puff.position.set((p - 1) * 28, (p % 2) * 6, 0);
+      c.add(puff);
+    }
+    c.position.set((Math.random() - 0.5) * FARM_SIZE * 1.4, 360 + (i % 4) * 45, (Math.random() - 0.5) * FARM_SIZE * 1.4);
+    g.add(c);
+    tClouds.push({ mesh: c, speed: 12 + (i % 4) * 5 });
+  }
+  return g;
+}
+
 function buildMountainsAndOcean() {
   const group = new THREE.Group();
   const half = FARM_SIZE / 2;
@@ -441,7 +515,6 @@ function buildMountainsAndOcean() {
     }
   };
 
-  // North (-Z), West (-X), East (+X) mountain ranges
   for (let i = -8; i <= 8; i++) {
     const x = i * 155;
     addPeak(x, -half - 135, 165 + (Math.abs(i) % 3) * 32, 270 + ((i * 37) % 120), true);
@@ -451,12 +524,10 @@ function buildMountainsAndOcean() {
     const z = i * 155;
     addPeak(-half - 135, z, 165 + (Math.abs(i) % 3) * 30, 260 + ((Math.abs(i) * 41) % 120), true);
     addPeak(-half - 295, z - 60, 215, 380 + ((Math.abs(i) * 47) % 130), true);
-
     addPeak(half + 135, z, 165 + (Math.abs(i) % 3) * 28, 255 + ((Math.abs(i) * 29) % 115), true);
     addPeak(half + 295, z + 60, 210, 375 + ((Math.abs(i) * 59) % 135), true);
   }
 
-  // Foothill base berm along N/W/E edges so valley feels grounded
   const bermN = new THREE.Mesh(new THREE.BoxGeometry(FARM_SIZE + 950, 36, 220), ridgeMat);
   bermN.position.set(0, 14, -half - 65); group.add(bermN);
   const bermW = new THREE.Mesh(new THREE.BoxGeometry(220, 36, FARM_SIZE + 550), ridgeMat);
@@ -464,11 +535,9 @@ function buildMountainsAndOcean() {
   const bermE = new THREE.Mesh(new THREE.BoxGeometry(220, 36, FARM_SIZE + 550), ridgeMat);
   bermE.position.set(half + 65, 14, -60); group.add(bermE);
 
-  // Sandy beach strip on South (+Z) edge
   const beach = new THREE.Mesh(new THREE.BoxGeometry(FARM_SIZE + 700, 5, 190), new THREE.MeshStandardMaterial({ color: 0xe6cc98, roughness: 0.95 }));
   beach.position.set(0, 1.5, half + 55); group.add(beach);
 
-  // Ocean on South (+Z) side
   const oceanGeom = new THREE.PlaneGeometry(FARM_SIZE + 2600, 1800, 48, 24);
   oceanGeom.rotateX(-Math.PI / 2);
   const pos = oceanGeom.attributes.position;
@@ -486,16 +555,16 @@ function buildMountainsAndOcean() {
   return group;
 }
 
-// Detailed multi-part animals (no rectangle blocks)
 function makeAnimalRig(kind, colorHex) {
   const root = new THREE.Group();
+  root.add(makeContactShadow(kind === 'chicken' ? 11 : 17));
   const bodyMat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.72 });
   const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 });
   const pinkMat = new THREE.MeshStandardMaterial({ color: 0xfda4af, roughness: 0.6 });
 
   if (kind === 'chicken') {
     const body = new THREE.Mesh(new THREE.SphereGeometry(9, 12, 10), bodyMat);
-    body.scale.set(0.95, 0.85, 1.25); body.position.set(0, 10, 0); root.add(body);
+    body.scale.set(0.95, 0.85, 1.25); body.position.set(0, 10, 0); body.castShadow = true; root.add(body);
     const head = new THREE.Mesh(new THREE.SphereGeometry(5.5, 10, 10), bodyMat);
     head.position.set(0, 18, 7); root.add(head);
     const beak = new THREE.Mesh(new THREE.ConeGeometry(2.2, 5, 6), new THREE.MeshStandardMaterial({ color: 0xf97316 }));
@@ -511,10 +580,10 @@ function makeAnimalRig(kind, colorHex) {
   const body = new THREE.Mesh(new THREE.CapsuleGeometry ? new THREE.CapsuleGeometry(8, 14, 4, 8) : new THREE.SphereGeometry(11, 12, 10), bodyMat);
   if (body.geometry.type === 'SphereGeometry') body.scale.set(0.95, 0.82, 1.45);
   else body.rotation.x = Math.PI / 2;
-  body.position.set(0, 14, 0); root.add(body);
+  body.position.set(0, 14, 0); body.castShadow = true; root.add(body);
 
   const head = new THREE.Mesh(new THREE.SphereGeometry(6.8, 12, 10), kind === 'sheep' ? darkMat : bodyMat);
-  head.position.set(0, 18, 14); root.add(head);
+  head.position.set(0, 18, 14); head.castShadow = true; root.add(head);
   const snout = new THREE.Mesh(new THREE.BoxGeometry(6.5, 4.5, 5), kind === 'cow' ? pinkMat : darkMat);
   snout.position.set(0, 16.5, 19); root.add(snout);
 
@@ -532,13 +601,8 @@ function makeAnimalRig(kind, colorHex) {
   }
 
   const legGeo = new THREE.CylinderGeometry(2.2, 1.8, 10, 6);
-  const legs = [
-    [-6.5, 5, 8], [6.5, 5, 8], [-6.5, 5, -8], [6.5, 5, -8]
-  ].map(([lx, ly, lz]) => {
-    const leg = new THREE.Mesh(legGeo, darkMat);
-    leg.position.set(lx, ly, lz);
-    root.add(leg);
-    return leg;
+  const legs = [[-6.5, 5, 8], [6.5, 5, 8], [-6.5, 5, -8], [6.5, 5, -8]].map(([lx, ly, lz]) => {
+    const leg = new THREE.Mesh(legGeo, darkMat); leg.position.set(lx, ly, lz); root.add(leg); return leg;
   });
 
   const tail = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.7, 9, 6), darkMat);
@@ -549,17 +613,18 @@ function makeAnimalRig(kind, colorHex) {
 
 function makeMobRig(name, colorHex) {
   const root = new THREE.Group();
-  const mat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.55 });
+  root.add(makeContactShadow(15));
+  const mat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.55, emissive: 0x000000 });
   if (name === 'Slime') {
     const dome = new THREE.Mesh(new THREE.SphereGeometry(13, 14, 12, 0, Math.PI * 2, 0, Math.PI * 0.65), mat);
-    dome.scale.set(1.1, 0.9, 1.1); dome.position.y = 4; root.add(dome);
+    dome.scale.set(1.1, 0.9, 1.1); dome.position.y = 4; dome.castShadow = true; root.add(dome);
     const eyeMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
     const e1 = new THREE.Mesh(new THREE.SphereGeometry(2.2, 8, 8), eyeMat); e1.position.set(-4.5, 11, 10.5); root.add(e1);
     const e2 = e1.clone(); e2.position.x = 4.5; root.add(e2);
-    return { root, core: dome };
+    return { root, core: dome, mat, baseColor: colorHex };
   }
   const body = new THREE.Mesh(new THREE.SphereGeometry(10, 12, 10), mat);
-  body.scale.set(0.85, 0.9, 1.55); body.position.set(0, 13, 0); root.add(body);
+  body.scale.set(0.85, 0.9, 1.55); body.position.set(0, 13, 0); body.castShadow = true; root.add(body);
   const head = new THREE.Mesh(new THREE.ConeGeometry(7.5, 13, 8), mat);
   head.rotation.x = Math.PI / 2; head.position.set(0, 17, 16); root.add(head);
   const earGeo = new THREE.ConeGeometry(3, 8, 6);
@@ -569,7 +634,7 @@ function makeMobRig(name, colorHex) {
   for (const [lx, lz] of [[-5.5, 8], [5.5, 8], [-5.5, -8], [5.5, -8]]) {
     const leg = new THREE.Mesh(legGeo, mat); leg.position.set(lx, 5, lz); root.add(leg);
   }
-  return { root, core: body };
+  return { root, core: body, mat, baseColor: colorHex };
 }
 
 function loadThreeJS() {
@@ -586,8 +651,8 @@ function loadThreeJS() {
 function makeGrassTexture() {
   const c = document.createElement('canvas'); c.width = 256; c.height = 256;
   const g = c.getContext('2d'); g.fillStyle = '#4d8b3b'; g.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 1600; i++) {
-    g.fillStyle = Math.random() > 0.5 ? 'rgba(134,239,172,0.16)' : 'rgba(20,83,45,0.22)';
+  for (let i = 0; i < 1800; i++) {
+    g.fillStyle = Math.random() > 0.5 ? 'rgba(134,239,172,0.18)' : 'rgba(20,83,45,0.22)';
     g.fillRect(Math.random() * 256, Math.random() * 256, 2, 6);
   }
   const tex = new THREE.CanvasTexture(c);
@@ -630,7 +695,7 @@ function makeCropMesh(cropKey, prog, withered) {
     return g;
   }
   if (cropKey === 'turnip') {
-    const bulb = new THREE.Mesh(new THREE.SphereGeometry(9 * s, 12, 10), new THREE.MeshStandardMaterial({ color: 0xf8fafc })); bulb.position.y = 6 * s; g.add(bulb);
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(9 * s, 12, 10), new THREE.MeshStandardMaterial({ color: 0xf8fafc })); bulb.position.y = 6 * s; bulb.castShadow = true; g.add(bulb);
     const cap = new THREE.Mesh(new THREE.SphereGeometry(9.2 * s, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.45), new THREE.MeshStandardMaterial({ color: 0x9333ea })); cap.position.y = 6.5 * s; g.add(cap);
     for (let i = 0; i < 4; i++) {
       const ang = (i / 4) * Math.PI * 2;
@@ -638,7 +703,7 @@ function makeCropMesh(cropKey, prog, withered) {
       lf.position.set(Math.cos(ang) * 4 * s, 18 * s, Math.sin(ang) * 4 * s); lf.rotation.z = Math.cos(ang) * 0.35; g.add(lf);
     }
   } else if (cropKey === 'strawberry') {
-    const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(11 * s, 1), darkLeafMat); bush.position.y = 9 * s; bush.scale.set(1.15, 0.75, 1.15); g.add(bush);
+    const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(11 * s, 1), darkLeafMat); bush.position.y = 9 * s; bush.scale.set(1.15, 0.75, 1.15); bush.castShadow = true; g.add(bush);
     const berryMat = new THREE.MeshStandardMaterial({ color: 0xe11d48 });
     for (let i = 0; i < 4; i++) {
       const ang = (i / 4) * Math.PI * 2 + 0.3;
@@ -646,7 +711,7 @@ function makeCropMesh(cropKey, prog, withered) {
       b.rotation.x = Math.PI; b.position.set(Math.cos(ang) * 9.5 * s, 9 * s, Math.sin(ang) * 9.5 * s); g.add(b);
     }
   } else {
-    const stem = new THREE.Mesh(new THREE.CylinderGeometry(2 * s, 2.8 * s, 28 * s, 8), darkLeafMat); stem.position.y = 14 * s; g.add(stem);
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(2 * s, 2.8 * s, 28 * s, 8), darkLeafMat); stem.position.y = 14 * s; stem.castShadow = true; g.add(stem);
     const head = new THREE.Group(); head.position.set(0, 29 * s, 2 * s); head.rotation.x = -0.35;
     const center = new THREE.Mesh(new THREE.CylinderGeometry(6.5 * s, 6.5 * s, 3 * s, 12), new THREE.MeshStandardMaterial({ color: 0x451a03 })); center.rotation.x = Math.PI / 2; head.add(center);
     const petalMat = new THREE.MeshStandardMaterial({ color: 0xfacc15 });
@@ -657,25 +722,36 @@ function makeCropMesh(cropKey, prog, withered) {
     }
     g.add(head);
   }
+  if (prog >= 1) {
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(15, 19, 18),
+      new THREE.MeshBasicMaterial({ color: 0xfde047, side: THREE.DoubleSide, transparent: true, opacity: 0.72, depthWrite: false })
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 1.5;
+    ring.userData.isReadyRing = true;
+    g.add(ring);
+  }
   return g;
 }
 
 function makeAvatarRig(colorHex, wearingDress = false) {
   const root = new THREE.Group();
+  root.add(makeContactShadow(15));
   const bodyMat = new THREE.MeshStandardMaterial({ color: wearingDress ? 0xec4899 : colorHex, roughness: 0.55 });
   const pantsMat = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.75 });
   const skinMat = new THREE.MeshStandardMaterial({ color: 0xf1c29b, roughness: 0.65 });
   const hairMat = new THREE.MeshStandardMaterial({ color: 0x3f2314, roughness: 0.85 });
   const hatMat = new THREE.MeshStandardMaterial({ color: wearingDress ? 0xfbcfe8 : 0xeab308, roughness: 0.45 });
-  const leftLeg = new THREE.Mesh(new THREE.BoxGeometry(6.5, 16, 7), pantsMat); leftLeg.position.set(-5, 8, 0); root.add(leftLeg);
-  const rightLeg = new THREE.Mesh(new THREE.BoxGeometry(6.5, 16, 7), pantsMat); rightLeg.position.set(5, 8, 0); root.add(rightLeg);
-  const torso = new THREE.Mesh(wearingDress ? new THREE.ConeGeometry(15, 27, 14) : new THREE.BoxGeometry(19, 20, 12), bodyMat); torso.position.y = wearingDress ? 19 : 25; root.add(torso);
-  const leftArm = new THREE.Mesh(new THREE.BoxGeometry(5.5, 15, 5.5), skinMat); leftArm.position.set(-12.5, 26, 0); root.add(leftArm);
-  const rightArm = new THREE.Mesh(new THREE.BoxGeometry(5.5, 15, 5.5), skinMat); rightArm.position.set(12.5, 26, 0); root.add(rightArm);
+  const leftLeg = new THREE.Mesh(new THREE.BoxGeometry(6.5, 16, 7), pantsMat); leftLeg.position.set(-5, 8, 0); leftLeg.castShadow = true; root.add(leftLeg);
+  const rightLeg = new THREE.Mesh(new THREE.BoxGeometry(6.5, 16, 7), pantsMat); rightLeg.position.set(5, 8, 0); rightLeg.castShadow = true; root.add(rightLeg);
+  const torso = new THREE.Mesh(wearingDress ? new THREE.ConeGeometry(15, 27, 14) : new THREE.BoxGeometry(19, 20, 12), bodyMat); torso.position.y = wearingDress ? 19 : 25; torso.castShadow = true; root.add(torso);
+  const leftArm = new THREE.Mesh(new THREE.BoxGeometry(5.5, 15, 5.5), skinMat); leftArm.position.set(-12.5, 26, 0); leftArm.castShadow = true; root.add(leftArm);
+  const rightArm = new THREE.Mesh(new THREE.BoxGeometry(5.5, 15, 5.5), skinMat); rightArm.position.set(12.5, 26, 0); rightArm.castShadow = true; root.add(rightArm);
   const headGroup = new THREE.Group(); headGroup.position.y = 44;
-  const head = new THREE.Mesh(new THREE.SphereGeometry(9.5, 16, 16), skinMat); headGroup.add(head);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(9.5, 16, 16), skinMat); head.castShadow = true; headGroup.add(head);
   const hair = new THREE.Mesh(new THREE.SphereGeometry(10, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.58), hairMat); hair.position.y = 1.5; headGroup.add(hair);
-  const brim = new THREE.Mesh(new THREE.CylinderGeometry(15.5, 16.5, 2.6, 18), hatMat); brim.position.y = 8; headGroup.add(brim);
+  const brim = new THREE.Mesh(new THREE.CylinderGeometry(15.5, 16.5, 2.6, 18), hatMat); brim.position.y = 8; brim.castShadow = true; headGroup.add(brim);
   const crown = new THREE.Mesh(new THREE.CylinderGeometry(7.5, 9.5, 8, 16), hatMat); crown.position.y = 13; headGroup.add(crown);
   root.add(headGroup);
   return { root, leftLeg, rightLeg, leftArm, rightArm, headGroup };
@@ -683,9 +759,10 @@ function makeAvatarRig(colorHex, wearingDress = false) {
 
 function makeTreeMesh(cx, cz) {
   const g = new THREE.Group();
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(6, 9, 44, 8), new THREE.MeshStandardMaterial({ color: 0x6b3e26 })); trunk.position.y = 22; g.add(trunk);
-  const c1 = new THREE.Mesh(new THREE.ConeGeometry(28, 42, 8), new THREE.MeshStandardMaterial({ color: 0x15803d })); c1.position.y = 54; g.add(c1);
-  const c2 = new THREE.Mesh(new THREE.ConeGeometry(21, 34, 8), new THREE.MeshStandardMaterial({ color: 0x22c55e })); c2.position.y = 74; g.add(c2);
+  g.add(makeContactShadow(24));
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(6, 9, 44, 8), new THREE.MeshStandardMaterial({ color: 0x6b3e26 })); trunk.position.y = 22; trunk.castShadow = true; g.add(trunk);
+  const c1 = new THREE.Mesh(new THREE.ConeGeometry(28, 42, 8), new THREE.MeshStandardMaterial({ color: 0x15803d })); c1.position.y = 54; c1.castShadow = true; g.add(c1);
+  const c2 = new THREE.Mesh(new THREE.ConeGeometry(21, 34, 8), new THREE.MeshStandardMaterial({ color: 0x22c55e })); c2.position.y = 74; c2.castShadow = true; g.add(c2);
   g.position.set(cx, 0, cz);
   return g;
 }
@@ -694,9 +771,25 @@ function makeBuilding3D(b, isShop) {
   const g = new THREE.Group();
   const bw = b.w * FARM_TILE, bd = b.h * FARM_TILE, bh = isShop ? 74 : 58;
   const cx = (b.tx + b.w / 2) * FARM_TILE - WORLD_OFFSET, cz = (b.ty + b.h / 2) * FARM_TILE - WORLD_OFFSET;
-  const walls = new THREE.Mesh(new THREE.BoxGeometry(bw - 8, bh, bd - 8), new THREE.MeshStandardMaterial({ color: b.wall || 0xf5e6c8, roughness: 0.82 })); walls.position.set(cx, bh / 2, cz); g.add(walls);
-  const roof = new THREE.Mesh(new THREE.ConeGeometry(Math.max(bw, bd) * 0.74, 38, 4), new THREE.MeshStandardMaterial({ color: b.roof, roughness: 0.55 })); roof.rotation.y = Math.PI / 4; roof.position.set(cx, bh + 19, cz); g.add(roof);
-  const door = new THREE.Mesh(new THREE.BoxGeometry(28, 38, 5), new THREE.MeshStandardMaterial({ color: 0x5c3422 })); door.position.set(cx, 19, cz + (bd - 8) / 2 + 1.5); g.add(door);
+  const walls = new THREE.Mesh(new THREE.BoxGeometry(bw - 8, bh, bd - 8), new THREE.MeshStandardMaterial({ color: b.wall || 0xf5e6c8, roughness: 0.82 }));
+  walls.position.set(cx, bh / 2, cz); walls.castShadow = true; walls.receiveShadow = true; g.add(walls);
+
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(Math.max(bw, bd) * 0.74, 38, 4), new THREE.MeshStandardMaterial({ color: b.roof, roughness: 0.55 }));
+  roof.rotation.y = Math.PI / 4; roof.position.set(cx, bh + 19, cz); roof.castShadow = true; g.add(roof);
+
+  const door = new THREE.Mesh(new THREE.BoxGeometry(28, 38, 5), new THREE.MeshStandardMaterial({ color: 0x5c3422 }));
+  door.position.set(cx, 19, cz + (bd - 8) / 2 + 1.5); g.add(door);
+
+  // Glowing night windows
+  const winMat = new THREE.MeshStandardMaterial({ color: 0xbae6fd, emissive: 0xfde047, emissiveIntensity: 0.05, roughness: 0.25 });
+  tWindowMats.push(winMat);
+  for (const wxOff of [-bw * 0.28, bw * 0.28]) {
+    if (Math.abs(wxOff) < 24) continue;
+    const win = new THREE.Mesh(new THREE.BoxGeometry(16, 16, 3), winMat);
+    win.position.set(cx + wxOff, 32, cz + (bd - 8) / 2 + 1.5);
+    g.add(win);
+  }
+
   if (isShop) {
     const sign = new THREE.Mesh(new THREE.PlaneGeometry(bw * 0.9, 28), new THREE.MeshBasicMaterial({ map: makeSignTexture(b.icon, b.name, '#fef3c7'), side: THREE.DoubleSide }));
     sign.position.set(cx, bh + 30, cz + (bd - 8) / 2 + 6); g.add(sign);
@@ -718,43 +811,65 @@ function build3DScene() {
   tRenderer = new THREE.WebGLRenderer({ canvas: tCanvasEl, antialias: true });
   tRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   tRenderer.setSize(window.innerWidth, window.innerHeight);
+  tRenderer.shadowMap.enabled = true;
+  tRenderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  if (THREE.ACESFilmicToneMapping) {
+    tRenderer.toneMapping = THREE.ACESFilmicToneMapping;
+    tRenderer.toneMappingExposure = 1.06;
+  }
 
-  tScene = new THREE.Scene(); tScene.background = new THREE.Color(0x7cc6fe); tScene.fog = new THREE.FogExp2(0x7cc6fe, 0.00058);
+  tScene = new THREE.Scene(); tScene.background = new THREE.Color(0x7cc6fe); tScene.fog = new THREE.FogExp2(0x7cc6fe, 0.00052);
   tCamera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 1, 4500);
-  tAmbient = new THREE.HemisphereLight(0xdff4ff, 0x3b6e35, 0.95); tScene.add(tAmbient);
-  tSun = new THREE.DirectionalLight(0xfff4d6, 1.0); tSun.position.set(480, 760, 380); tScene.add(tSun);
+  tAmbient = new THREE.HemisphereLight(0xdff4ff, 0x3b6e35, 0.92); tScene.add(tAmbient);
+  tSun = new THREE.DirectionalLight(0xfff4d6, 1.05); tSun.position.set(480, 760, 380);
+  tSun.castShadow = true;
+  tSun.shadow.mapSize.width = 1024;
+  tSun.shadow.mapSize.height = 1024;
+  tSun.shadow.camera.near = 100;
+  tSun.shadow.camera.far = 2200;
+  const sc = 900;
+  tSun.shadow.camera.left = -sc; tSun.shadow.camera.right = sc; tSun.shadow.camera.top = sc; tSun.shadow.camera.bottom = -sc;
+  tSun.shadow.bias = -0.0008;
+  tScene.add(tSun);
 
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(FARM_SIZE + 260, FARM_SIZE + 260), new THREE.MeshStandardMaterial({ map: makeGrassTexture(), roughness: 1 }));
-  ground.rotation.x = -Math.PI / 2; tScene.add(ground);
+  ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; tScene.add(ground);
 
   const pathMat = new THREE.MeshStandardMaterial({ color: 0xc9a473, roughness: 0.95 });
   const addPath = (x1, y1, x2, y2) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry((x2 - x1 + 1) * FARM_TILE, 2.2, (y2 - y1 + 1) * FARM_TILE), pathMat);
     m.position.set(((x1 + x2 + 1) / 2) * FARM_TILE - WORLD_OFFSET, 1.1, ((y1 + y2 + 1) / 2) * FARM_TILE - WORLD_OFFSET);
-    tScene.add(m);
+    m.receiveShadow = true; tScene.add(m);
   };
   addPath(4, 6, 32, 6); addPath(4, 14, 32, 14); addPath(4, 21, 32, 21); addPath(11, 6, 12, 21);
 
   tRiverCurve = getRiverCurve();
   tScene.add(buildCurvedRiverMesh(tRiverCurve));
+  tScene.add(buildPond());
+  tScene.add(buildMarketStall());
+  tScene.add(buildClouds());
   tScene.add(buildMountainsAndOcean());
 
   const rw = (RIVER_MAX_TX - RIVER_MIN_TX + 1) * FARM_TILE * 1.75;
   const bridge = new THREE.Mesh(new THREE.BoxGeometry(rw + 28, 8, (BRIDGE_MAX_TY - BRIDGE_MIN_TY + 1) * FARM_TILE), new THREE.MeshStandardMaterial({ map: makeWoodTexture('#a66f42', '#4a2e1b') }));
-  bridge.position.set(((RIVER_MIN_TX + RIVER_MAX_TX + 1) / 2) * FARM_TILE - WORLD_OFFSET + 6, 7.2, ((BRIDGE_MIN_TY + BRIDGE_MAX_TY + 1) / 2) * FARM_TILE - WORLD_OFFSET); tScene.add(bridge);
+  bridge.position.set(((RIVER_MIN_TX + RIVER_MAX_TX + 1) / 2) * FARM_TILE - WORLD_OFFSET + 6, 7.2, ((BRIDGE_MIN_TY + BRIDGE_MAX_TY + 1) / 2) * FARM_TILE - WORLD_OFFSET);
+  bridge.castShadow = true; bridge.receiveShadow = true; tScene.add(bridge);
 
   const fx = PLOT_MIN_X * FARM_TILE - WORLD_OFFSET, fz = PLOT_MIN_Y * FARM_TILE - WORLD_OFFSET;
   const fw = (PLOT_MAX_X - PLOT_MIN_X + 1) * FARM_TILE, fd = (PLOT_MAX_Y - PLOT_MIN_Y + 1) * FARM_TILE;
   const farmBase = new THREE.Mesh(new THREE.BoxGeometry(fw, 2, fd), new THREE.MeshStandardMaterial({ color: 0x5c9c49 }));
-  farmBase.position.set(fx + fw / 2, 1, fz + fd / 2); tScene.add(farmBase);
+  farmBase.position.set(fx + fw / 2, 1, fz + fd / 2); farmBase.receiveShadow = true; tScene.add(farmBase);
 
   const woodMat = new THREE.MeshStandardMaterial({ map: makeWoodTexture('#b47a44', '#45240e') });
   const addFenceSeg = (x1, z1, x2, z2) => {
     const len = Math.hypot(x2 - x1, z2 - z1), ang = Math.atan2(z2 - z1, x2 - x1);
     for (const ry of [10, 18]) {
       const r = new THREE.Mesh(new THREE.BoxGeometry(len, 4.2, 4.5), woodMat);
-      r.position.set((x1 + x2) / 2, ry, (z1 + z2) / 2); r.rotation.y = -ang; tScene.add(r);
+      r.position.set((x1 + x2) / 2, ry, (z1 + z2) / 2); r.rotation.y = -ang; r.castShadow = true; tScene.add(r);
     }
+    const postGeo = new THREE.BoxGeometry(7, 25, 7);
+    const p1 = new THREE.Mesh(postGeo, woodMat); p1.position.set(x1, 12.5, z1); p1.castShadow = true; tScene.add(p1);
+    const p2 = new THREE.Mesh(postGeo, woodMat); p2.position.set(x2, 12.5, z2); p2.castShadow = true; tScene.add(p2);
   };
   const gx1 = fx + fw / 2 - FARM_TILE, gx2 = fx + fw / 2 + FARM_TILE;
   addFenceSeg(fx, fz, gx1, fz); addFenceSeg(gx2, fz, fx + fw, fz);
@@ -783,7 +898,7 @@ function build3DScene() {
 
   tSwordArc = new THREE.Mesh(
     new THREE.RingGeometry(24, 48, 18, 1, -0.8, 1.6),
-    new THREE.MeshBasicMaterial({ color: 0xfef08a, side: THREE.DoubleSide, transparent: true, opacity: 0.75 })
+    new THREE.MeshBasicMaterial({ color: 0xfef08a, side: THREE.DoubleSide, transparent: true, opacity: 0.78 })
   );
   tSwordArc.rotation.x = -Math.PI / 2; tSwordArc.visible = false; tScene.add(tSwordArc);
 
@@ -801,8 +916,12 @@ function build3DScene() {
   });
 }
 
-function animateRiver(dt, nowSec) {
+function animateEnvironment(dt, nowSec) {
   if (tOceanMesh) tOceanMesh.position.z = FARM_SIZE / 2 + 920 + Math.sin(nowSec * 0.8) * 8;
+  for (const c of tClouds) {
+    c.mesh.position.x += c.speed * dt;
+    if (c.mesh.position.x > FARM_SIZE * 0.9) c.mesh.position.x = -FARM_SIZE * 0.9;
+  }
   if (!tRiverCurve) return;
   for (const r of tRiverRipples) {
     r.phase = (r.phase + r.speed * dt) % 1;
@@ -839,7 +958,7 @@ function sync3DFarmTiles(nowMs) {
     const cx = (tx + 0.5) * FARM_TILE - WORLD_OFFSET, cz = (ty + 0.5) * FARM_TILE - WORLD_OFFSET;
     if (!tTileMeshes[key]) {
       const soil = new THREE.Mesh(new THREE.BoxGeometry(FARM_TILE - 6, 4, FARM_TILE - 6), new THREE.MeshStandardMaterial({ color: 0x9c6b3b }));
-      soil.position.set(cx, 2, cz);
+      soil.position.set(cx, 2, cz); soil.receiveShadow = true;
       const g = new THREE.Group(); g.add(soil);
       tTileMeshes[key] = { group: g, soil, extra: null, stageKey: '' };
       tScene.add(g);
@@ -869,6 +988,9 @@ function sync3DFarmTiles(nowMs) {
         const crop = makeCropMesh(tile.crop, prog, withered);
         crop.position.set(cx, 4, cz); entry.extra = crop; entry.group.add(crop);
       }
+    }
+    if (entry.extra && tile.crop && !withered && entry.stageKey.endsWith('_4')) {
+      entry.extra.position.y = 4 + Math.sin(nowMs * 0.006 + tx + ty) * 1.4;
     }
     if (tile.lantern) {
       const pt = new THREE.PointLight(0xffb703, 1.4, 190);
@@ -1045,8 +1167,7 @@ function isBridgeWorldPos(x, y) {
 }
 
 function isNearCurvedRiver(x, y) {
-  if (!tRiverCurve) return false;
-  if (isBridgeWorldPos(x, y)) return false;
+  if (!tRiverCurve || isBridgeWorldPos(x, y)) return false;
   const wx = x - WORLD_OFFSET, wz = y - WORLD_OFFSET;
   let minD2 = Infinity;
   for (let i = 0; i <= 48; i++) {
@@ -1087,6 +1208,18 @@ function getNearbyMob() {
   }
   return null;
 }
+function getNearbyNpc() {
+  for (const n of AI_NPCS) {
+    if (Math.hypot(farmPlayer.x - n.x, farmPlayer.y - n.y) < 68) return n;
+  }
+  return null;
+}
+function getNearbyAnimal() {
+  for (const a of FARM_ANIMALS) {
+    if (Math.hypot(farmPlayer.x - a.x, farmPlayer.y - a.y) < 64) return a;
+  }
+  return null;
+}
 
 window.startFarm = async () => {
   if (window.slitherActive) window.stopSlither?.();
@@ -1100,6 +1233,8 @@ window.startFarm = async () => {
   if (farmActionBtn) farmActionBtn.textContent = FARM_TOOL_ICONS[farmTool] || '⛏️';
   updateStaminaHUD(); updateGiftBadge();
   await loadThreeJS(); build3DScene();
+  const p3 = to3D(farmPlayer.x, farmPlayer.y);
+  camCurrentPos = { x: p3.wx + 120, y: 200, z: p3.wz + 220 };
   tCanvasEl.style.display = 'block'; tHudCanvas.style.display = 'block';
   farmLastTime = performance.now(); farmLastSync = 0; farmLoop(performance.now());
 };
@@ -1135,11 +1270,15 @@ function useFarmTool() {
     swordSwingUntil = performance.now() + 260;
     farmPlayer.angle = Math.atan2(mob.y - farmPlayer.y, mob.x - farmPlayer.x);
     mob.hp -= 20;
+    mob.hitUntil = performance.now() + 200;
+    const m3 = to3D(mob.x, mob.y);
+    addFloatingText(m3.wx, 38, m3.wz, '-20', '#f87171');
     if (mob.hp <= 0) {
       mob.deadAt = Date.now();
       const loot = 14; farmGold += loot;
       if (farmGoldEl) farmGoldEl.textContent = String(farmGold);
       window.syncFarmGold?.(farmGold);
+      addFloatingText(m3.wx, 56, m3.wz, `+${loot}g`, '#fde047');
       showToastSafe(`Defeated ${mob.name}! +${loot}g`, 1600);
     } else showToastSafe(`${mob.name} HP: ${mob.hp}/${mob.maxHp}`, 1000);
     if (!isRoomActiveSafe()) saveFarmLocal();
@@ -1153,14 +1292,42 @@ function useFarmTool() {
     swordSwingUntil = performance.now() + 220;
     farmPlayer.angle = Math.atan2((tree.ty + 0.5) * FARM_TILE - farmPlayer.y, (tree.tx + 0.5) * FARM_TILE - farmPlayer.x);
     tree.hp -= 1;
+    tree.shakeUntil = performance.now() + 260;
+    const t3 = to3D((tree.tx + 0.5) * FARM_TILE, (tree.ty + 0.5) * FARM_TILE);
     if (tree.hp <= 0) {
       tree.cutAt = Date.now();
       const gained = 2 + Math.floor(Math.random() * 2);
       farmLogs += gained;
+      addFloatingText(t3.wx, 52, t3.wz, `+${gained} 🪵`, '#fcd34d');
       showToastSafe(`Chopped tree! +${gained} Logs`, 1500);
       renderCategoryDock();
-    } else showToastSafe(`Tree HP: ${tree.hp}/${tree.maxHp}`, 900);
+    } else {
+      addFloatingText(t3.wx, 48, t3.wz, 'Chop!', '#e2e8f0');
+      showToastSafe(`Tree HP: ${tree.hp}/${tree.maxHp}`, 900);
+    }
     if (!isRoomActiveSafe()) saveFarmLocal();
+    return;
+  }
+
+  const npc = getNearbyNpc();
+  if (npc) {
+    const line = npc.lines[npc.lineIdx % npc.lines.length];
+    npc.lineIdx = (npc.lineIdx + 1) % npc.lines.length;
+    showToastSafe(`${npc.name}: "${line}"`, 2200);
+    return;
+  }
+
+  const animal = getNearbyAnimal();
+  if (animal) {
+    const now = performance.now();
+    if (now - animal.petAt > 4000) {
+      animal.petAt = now;
+      farmStamina = Math.min(100, farmStamina + 5);
+      updateStaminaHUD();
+      const a3 = to3D(animal.x, animal.y);
+      addFloatingText(a3.wx, 34, a3.wz, `❤️ ${animal.sound}`, '#fda4af');
+      showToastSafe(`${animal.icon} ${animal.sound} (+5 stamina)`, 1300);
+    } else showToastSafe(`${animal.icon} ${animal.sound}`, 900);
     return;
   }
 
@@ -1169,13 +1336,17 @@ function useFarmTool() {
   if (!isFarmPlotTile(tx, ty) && farmTool !== 'lantern') { showToastSafe('Walk inside the fenced farm plot', 1100); return; }
   const tiles = window.farmTiles, tile = { ...(tiles[key] || {}) }, now = Date.now();
   const withered = isCropWithered(tile, now);
+  const tc = to3D((tx + 0.5) * FARM_TILE, (ty + 0.5) * FARM_TILE);
 
   if (farmTool === 'hoe') {
     if (withered) {
       tile.crop = null; tile.plantedAt = null; tile.watered = false; tile.withered = false;
-      tiles[key] = tile; window.syncFarmTile?.(key, tile); showToastSafe('Cleared withered crop', 1000);
+      tiles[key] = tile; window.syncFarmTile?.(key, tile);
+      addFloatingText(tc.wx, 26, tc.wz, 'Cleared', '#cbd5e1');
+      showToastSafe('Cleared withered crop', 1000);
     } else if (!tile.lantern && !tile.tilled && consumeStamina(4)) {
       tile.tilled = true; tiles[key] = tile; window.syncFarmTile?.(key, tile);
+      addFloatingText(tc.wx, 24, tc.wz, 'Tilled', '#fde68a');
     }
   } else if (CROPS[farmTool]) {
     const def = CROPS[farmTool];
@@ -1183,18 +1354,21 @@ function useFarmTool() {
     farmGold -= def.cost; if (farmGoldEl) farmGoldEl.textContent = String(farmGold);
     tile.crop = farmTool; tile.plantedAt = now; tile.lastWateredAt = now; tile.withered = false;
     tiles[key] = tile; window.syncFarmGold?.(farmGold); window.syncFarmTile?.(key, tile);
+    addFloatingText(tc.wx, 28, tc.wz, `-${def.cost}g ${def.icon}`, '#86efac');
   } else if (farmTool === 'water' || farmTool === 'rain_charm') {
     if (!tile.tilled) return;
     if (withered) {
       if ((ownedGear.rainCharm || 0) <= 0) { showToastSafe('Need Rain Charm to revive withered crop', 1300); return; }
       ownedGear.rainCharm--;
       tile.watered = true; tile.lastWateredAt = now; tile.plantedAt = now; tile.withered = false;
+      addFloatingText(tc.wx, 34, tc.wz, 'Revived! 🚿', '#38bdf8');
       showToastSafe('Rain Charm revived withered crop!', 1400);
       renderCategoryDock();
     } else {
       if (!consumeStamina(3)) return;
       tile.watered = true; tile.lastWateredAt = now;
       if (tile.crop && !tile.plantedAt) tile.plantedAt = now;
+      addFloatingText(tc.wx, 28, tc.wz, '💧', '#38bdf8');
     }
     tiles[key] = tile; window.syncFarmTile?.(key, tile);
   } else if (farmTool === 'harvest') {
@@ -1207,13 +1381,16 @@ function useFarmTool() {
     if (now - (tile.plantedAt || now) < def.growMs || !consumeStamina(5)) return;
     farmGold += def.sell; if (farmGoldEl) farmGoldEl.textContent = String(farmGold);
     tile.crop = null; tile.plantedAt = null; tile.watered = false; tile.withered = false;
-    tiles[key] = tile; window.syncFarmGold?.(farmGold); window.syncFarmTile?.(key, tile); showToastSafe(`+${def.sell}g`, 1000);
+    tiles[key] = tile; window.syncFarmGold?.(farmGold); window.syncFarmTile?.(key, tile);
+    addFloatingText(tc.wx, 38, tc.wz, `+${def.sell}g`, '#fde047');
+    showToastSafe(`+${def.sell}g`, 1000);
   } else if (farmTool === 'lantern') {
     if (tile.lantern) { tile.lantern = false; tiles[key] = tile; window.syncFarmTile?.(key, tile); return; }
     if (farmGold < 18 || !consumeStamina(6)) return;
     farmGold -= 18; if (farmGoldEl) farmGoldEl.textContent = String(farmGold);
     tile.lantern = true; tile.crop = null; tiles[key] = tile;
     window.syncFarmGold?.(farmGold); window.syncFarmTile?.(key, tile);
+    addFloatingText(tc.wx, 38, tc.wz, '🏮 Placed', '#fde047');
   }
   if (!isRoomActiveSafe()) saveFarmLocal();
 }
@@ -1233,7 +1410,11 @@ function stepFarm(dt) {
 
   for (const tr of villageTrees) {
     if (tr.hp <= 0 && nowEpoch - tr.cutAt > tr.respawnMs) tr.hp = tr.maxHp;
-    if (tr.mesh) tr.mesh.visible = tr.hp > 0;
+    if (tr.mesh) {
+      tr.mesh.visible = tr.hp > 0;
+      if (now < tr.shakeUntil) tr.mesh.rotation.z = Math.sin(now * 0.08) * 0.1;
+      else tr.mesh.rotation.z = 0;
+    }
   }
   for (const m of FOREST_MOBS) {
     if (m.hp <= 0 && nowEpoch - m.deadAt > 35000) { m.hp = m.maxHp; m.x = m.hx; m.y = m.hy; }
@@ -1241,7 +1422,9 @@ function stepFarm(dt) {
     const rig = tMobRigs[m.id];
     if (rig) {
       rig.root.visible = m.hp > 0;
-      rig.root.position.set(m.x - WORLD_OFFSET, Math.abs(Math.sin(m.bob)) * 4, m.y - WORLD_OFFSET);
+      const isHit = now < m.hitUntil;
+      rig.mat.emissive.setHex(isHit ? 0xef4444 : 0x000000);
+      rig.root.position.set(m.x - WORLD_OFFSET, Math.abs(Math.sin(m.bob)) * 4 + (isHit ? 6 : 0), m.y - WORLD_OFFSET);
     }
   }
   for (const a of FARM_ANIMALS) {
@@ -1297,13 +1480,15 @@ function stepFarm(dt) {
     } else farmPlayer.moving = false;
   } else farmPlayer.moving = false;
 
-  animateRiver(dt, now / 1000);
+  animateEnvironment(dt, now / 1000);
 
-  const shop = getNearbyShop(), tree = getNearbyTree(), mob = getNearbyMob();
+  const shop = getNearbyShop(), tree = getNearbyTree(), mob = getNearbyMob(), npc = getNearbyNpc(), animal = getNearbyAnimal();
   if (farmZoneEl) {
     if (shop) farmZoneEl.textContent = `${shop.icon} ${shop.name}`;
     else if (mob) farmZoneEl.textContent = `${mob.icon} ${mob.name} (${mob.hp}HP)`;
     else if (tree) farmZoneEl.textContent = `🌲 Tree (${tree.hp}HP)`;
+    else if (npc) farmZoneEl.textContent = `💬 ${npc.name}`;
+    else if (animal) farmZoneEl.textContent = `${animal.icon} Pet ${animal.kind}`;
     else farmZoneEl.textContent = `🪵 ${farmLogs} | 🏘️ Village`;
   }
 }
@@ -1315,6 +1500,29 @@ function drawHudOverlay(vw, vh) {
     tHudCanvas.width = vw * dpr; tHudCanvas.height = vh * dpr;
   }
   tHudCtx.setTransform(dpr, 0, 0, dpr, 0, 0); tHudCtx.clearRect(0, 0, vw, vh);
+
+  // Floating 3D-projected feedback popups
+  const nowPerf = performance.now();
+  floatingTexts = floatingTexts.filter(ft => nowPerf - ft.born < ft.ttl);
+  if (tCamera && floatingTexts.length) {
+    tHudCtx.font = '800 13px sans-serif';
+    tHudCtx.textAlign = 'center';
+    for (const ft of floatingTexts) {
+      const p = (nowPerf - ft.born) / ft.ttl;
+      const v = new THREE.Vector3(ft.wx, ft.wy + p * 34, ft.wz).project(tCamera);
+      if (v.z > 1) continue;
+      const sx = (v.x * 0.5 + 0.5) * vw;
+      const sy = (-v.y * 0.5 + 0.5) * vh;
+      tHudCtx.globalAlpha = Math.max(0, 1 - p * p);
+      tHudCtx.fillStyle = '#0f172a';
+      tHudCtx.fillText(ft.text, sx + 1, sy + 1);
+      tHudCtx.fillStyle = ft.color;
+      tHudCtx.fillText(ft.text, sx, sy);
+    }
+    tHudCtx.globalAlpha = 1;
+  }
+
+  // Minimap
   const mapSize = Math.min(126, Math.max(92, Math.round(vw * 0.24))), mx = vw - mapSize - 12, my = 12, scale = mapSize / FARM_SIZE;
   tHudCtx.fillStyle = 'rgba(15, 28, 18, 0.88)'; tHudCtx.strokeStyle = '#d4a373'; tHudCtx.lineWidth = 2.5;
   tHudCtx.beginPath(); tHudCtx.roundRect(mx, my, mapSize, mapSize, 10); tHudCtx.fill(); tHudCtx.stroke();
@@ -1356,10 +1564,23 @@ function drawHudOverlay(vw, vh) {
 window.renderFarm = () => {
   if (!tRenderer || !tScene || !tCamera) return;
   const vw = window.innerWidth, vh = window.innerHeight, nowMs = Date.now();
-  const cycle = (nowMs % 120000) / 120000, nightAmt = Math.max(0, Math.sin((cycle - 0.5) * Math.PI * 2));
-  const skyColor = nightAmt > 0.35 ? 0x0f172a : 0x7cc6fe;
-  tScene.background.setHex(skyColor); tScene.fog.color.setHex(skyColor);
-  tAmbient.intensity = 0.95 - nightAmt * 0.55; tSun.intensity = 1.0 - nightAmt * 0.7;
+  const cycle = (nowMs % 120000) / 120000;
+  const sunAng = cycle * Math.PI * 2;
+  const nightAmt = Math.max(0, Math.min(1, (-Math.sin(sunAng) + 0.15) * 1.15));
+
+  const daySky = new THREE.Color(0x7cc6fe);
+  const duskSky = new THREE.Color(0xfb923c);
+  const nightSky = new THREE.Color(0x0f172a);
+  const curSky = daySky.clone();
+  if (nightAmt < 0.5) curSky.lerp(duskSky, nightAmt * 1.15);
+  else curSky.copy(duskSky).lerp(nightSky, (nightAmt - 0.5) * 2);
+
+  tScene.background.copy(curSky);
+  tScene.fog.color.copy(curSky);
+  tAmbient.intensity = 0.92 - nightAmt * 0.52;
+  tSun.intensity = 1.05 - nightAmt * 0.72;
+  tSun.position.set(Math.cos(sunAng) * 650, Math.max(120, Math.sin(sunAng) * 760 + 220), 380);
+  for (const wm of tWindowMats) wm.emissiveIntensity = 0.05 + nightAmt * 0.95;
 
   const p3 = to3D(farmPlayer.x, farmPlayer.y);
   tPlayerRig.root.position.set(p3.wx, 0, p3.wz);
@@ -1417,11 +1638,13 @@ window.renderFarm = () => {
   sync3DFarmTiles(nowMs);
 
   const horiz = Math.cos(camOrbit.pitch) * camOrbit.dist;
-  tCamera.position.set(
-    p3.wx + Math.sin(camOrbit.yaw) * horiz,
-    Math.max(48, Math.sin(camOrbit.pitch) * camOrbit.dist),
-    p3.wz + Math.cos(camOrbit.yaw) * horiz
-  );
+  const targetCamX = p3.wx + Math.sin(camOrbit.yaw) * horiz;
+  const targetCamY = Math.max(48, Math.sin(camOrbit.pitch) * camOrbit.dist);
+  const targetCamZ = p3.wz + Math.cos(camOrbit.yaw) * horiz;
+  camCurrentPos.x += (targetCamX - camCurrentPos.x) * 0.16;
+  camCurrentPos.y += (targetCamY - camCurrentPos.y) * 0.16;
+  camCurrentPos.z += (targetCamZ - camCurrentPos.z) * 0.16;
+  tCamera.position.set(camCurrentPos.x, camCurrentPos.y, camCurrentPos.z);
   tCamera.lookAt(p3.wx, 28, p3.wz);
   tRenderer.setSize(vw, vh, false); tCamera.aspect = vw / vh; tCamera.updateProjectionMatrix();
   tRenderer.render(tScene, tCamera); drawHudOverlay(vw, vh);
