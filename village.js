@@ -1283,12 +1283,24 @@ function isCropWithered(tile, nowMs) {
   return !tile.watered && (nowMs - lastWater > WITHER_MS);
 }
 
+// Filters out-of-fence legacy save data & orphan lamps so room joins stay clean
 function sync3DFarmTiles(nowMs) {
   if (!tScene) return;
   for (const l of tLanternLights) tScene.remove(l);
   tLanternLights = [];
-  for (const [key, tile] of Object.entries(window.farmTiles)) {
-    const [tx, ty] = key.split('_').map(Number);
+
+  const validKeys = new Set();
+  for (const [key, tile] of Object.entries(window.farmTiles || {})) {
+    const parts = key.split('_');
+    if (parts.length !== 2) continue;
+    const tx = Number(parts[0]), ty = Number(parts[1]);
+    if (!Number.isInteger(tx) || !Number.isInteger(ty)) continue;
+
+    const inPlot = isFarmPlotTile(tx, ty);
+    const isValidLantern = !!tile?.lantern && inPlot;
+    if (!inPlot && !isValidLantern) continue;
+
+    validKeys.add(key);
     const cx = (tx + 0.5) * FARM_TILE - WORLD_OFFSET, cz = (ty + 0.5) * FARM_TILE - WORLD_OFFSET;
     if (!tTileMeshes[key]) {
       const soil = new THREE.Mesh(new THREE.BoxGeometry(FARM_TILE - 6, 4, FARM_TILE - 6), new THREE.MeshStandardMaterial({ color: 0x9c6b3b }));
@@ -1299,12 +1311,12 @@ function sync3DFarmTiles(nowMs) {
     const entry = tTileMeshes[key];
     const withered = isCropWithered(tile, nowMs);
     if (withered && !tile.withered) tile.withered = true;
-    entry.soil.visible = !!tile.tilled;
+    entry.soil.visible = inPlot && !!tile.tilled;
     entry.soil.material.color.setHex(tile.watered ? 0x5c3a21 : 0x9c6b3b);
 
     let nextStage = 'none';
     if (tile.lantern) nextStage = 'lantern';
-    else if (tile.crop) {
+    else if (inPlot && tile.crop && CROPS[tile.crop]) {
       const def = CROPS[tile.crop];
       const prog = tile.watered ? Math.min(1, (nowMs - (tile.plantedAt || nowMs)) / def.growMs) : 0.12;
       nextStage = withered ? 'withered' : `${tile.crop}_${Math.round(prog * 4)}`;
@@ -1315,7 +1327,7 @@ function sync3DFarmTiles(nowMs) {
       if (tile.lantern) {
         const lamp = new THREE.Mesh(new THREE.SphereGeometry(9, 12, 12), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
         lamp.position.set(cx, 24, cz); entry.extra = lamp; entry.group.add(lamp);
-      } else if (tile.crop) {
+      } else if (inPlot && tile.crop && CROPS[tile.crop]) {
         const def = CROPS[tile.crop];
         const prog = tile.watered ? Math.min(1, (nowMs - (tile.plantedAt || nowMs)) / def.growMs) : 0.12;
         const crop = makeCropMesh(tile.crop, prog, withered);
@@ -1325,12 +1337,34 @@ function sync3DFarmTiles(nowMs) {
     if (entry.extra && tile.crop && !withered && entry.stageKey.endsWith('_4')) {
       entry.extra.position.y = 4 + Math.sin(nowMs * 0.006 + tx + ty) * 1.4;
     }
-    if (tile.lantern) {
+    if (tile.lantern && tLanternLights.length < 12) {
       const pt = new THREE.PointLight(0xffb703, 1.4, 190);
       pt.position.set(cx, 28, cz); tScene.add(pt); tLanternLights.push(pt);
     }
   }
+
+  for (const key of Object.keys(tTileMeshes)) {
+    if (!validKeys.has(key)) {
+      tScene.remove(tTileMeshes[key].group);
+      delete tTileMeshes[key];
+    }
+  }
 }
+
+window.cleanLegacyFarmTiles = () => {
+  const cleaned = {};
+  for (const [k, t] of Object.entries(window.farmTiles || {})) {
+    const [tx, ty] = k.split('_').map(Number);
+    if (isFarmPlotTile(tx, ty)) {
+      cleaned[k] = { ...t, lantern: false };
+      window.syncFarmTile?.(k, cleaned[k]);
+    } else {
+      window.syncFarmTile?.(k, null);
+    }
+  }
+  window.farmTiles = cleaned;
+  saveFarmLocal();
+};
 
 window.setFarmGoldRemote = g => {
   farmGold = g; if (farmGoldEl) farmGoldEl.textContent = String(g);
@@ -2135,18 +2169,18 @@ function drawHudOverlay(vw, vh) {
   }
 }
 
+// Exact right-handed Three.js X-rotation for local seat (sx, -ropeLen, 0)
 function computeSwingPoseTransform(seatKey) {
   if (!tSwingSpot || !tSwingGroup) return null;
   const swAng = tSwingGroup.rotation.x;
   const sx = tSwingSpot.seats[seatKey] ?? tSwingSpot.seats.left;
-  // Rotate seat vector around local X axis by swAng
   const localY = -tSwingSpot.ropeLen;
-  const rotY = localY * Math.cos(swAng);
-  const rotZ = -localY * Math.sin(swAng);
+  const worldY = tSwingSpot.pivotY + localY * Math.cos(swAng);
+  const worldZ = tSwingSpot.pivotZ + localY * Math.sin(swAng);
   return {
     x: tSwingSpot.pivotX + sx,
-    y: tSwingSpot.pivotY + rotY - 26,
-    z: tSwingSpot.pivotZ + rotZ,
+    y: worldY + 2,
+    z: worldZ,
     rotY: 0,
     legX: -Math.PI / 2.3 + swAng * 0.35,
     armX: -0.45
