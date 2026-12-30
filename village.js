@@ -130,7 +130,7 @@ function suppressLegacyLowerDock(enable) {
     if (cs.position !== 'fixed' && cs.position !== 'sticky') continue;
     const rect = el.getBoundingClientRect();
     const nearBottom = rect.bottom >= window.innerHeight - 110 && rect.height <= 115 && rect.width >= 140;
-    const looksLikeToolbar = /tool|dock|hotbar|bar|dock|palette|slot|farm-bar|toolbar/i.test(
+    const looksLikeToolbar = /tool|dock|hotbar|bar|palette|slot|farm-bar|toolbar/i.test(
       `${el.id || ''} ${typeof el.className === 'string' ? el.className : ''}`
     );
     if (nearBottom && looksLikeToolbar && cs.display !== 'none') {
@@ -394,10 +394,8 @@ function buildCurvedRiverMesh(curve) {
     transparent: true,
     opacity: 0.92
   });
-  const waterMesh = new THREE.Mesh(geom, waterMat);
-  group.add(waterMesh);
+  group.add(new THREE.Mesh(geom, waterMat));
 
-  // Subtle shoreline bank
   const bankMat = new THREE.MeshStandardMaterial({ color: 0xb89664, roughness: 0.95 });
   const bankGeom = geom.clone();
   bankGeom.scale(1.14, 0.45, 1);
@@ -405,7 +403,6 @@ function buildCurvedRiverMesh(curve) {
   bankMesh.position.y = -0.35;
   group.add(bankMesh);
 
-  // Animated foam/ripple rings along curve
   tRiverRipples = [];
   const rippleMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.42, side: THREE.DoubleSide });
   for (let i = 0; i < 18; i++) {
@@ -418,19 +415,22 @@ function buildCurvedRiverMesh(curve) {
     tRiverRipples.push({ mesh: seg, phase, speed: 0.035 + (i % 3) * 0.01 });
   }
 
-  // Swimming fish / duck swimmers inside the curved river
+  // Three.js r128-safe swimmers (fish & ducks)
   tRiverSwimmers = [];
   for (let i = 0; i < 6; i++) {
     const swimmer = new THREE.Group();
     const isDuck = i % 2 === 0;
     const body = new THREE.Mesh(
-      new THREE.CapsuleGeometry ? new THREE.CapsuleGeometry(4, 10, 4, 8) : new THREE.BoxGeometry(8, 6, 16),
+      new THREE.CylinderGeometry(4, 3.2, 14, 8),
       new THREE.MeshStandardMaterial({ color: isDuck ? 0xfef08a : 0xf97316, roughness: 0.4 })
     );
     body.rotation.x = Math.PI / 2;
     swimmer.add(body);
     if (isDuck) {
-      const head = new THREE.Mesh(new THREE.SphereGeometry(4.2, 8, 8), new THREE.MeshStandardMaterial({ color: 0xffffff }));
+      const head = new THREE.Mesh(
+        new THREE.SphereGeometry(4.2, 8, 8),
+        new THREE.MeshStandardMaterial({ color: 0xffffff })
+      );
       head.position.set(0, 5, 5);
       swimmer.add(head);
     }
