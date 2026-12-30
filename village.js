@@ -161,7 +161,6 @@ function addFloatingText(wx, wy, wz, text, color = '#fde047') {
   floatingTexts.push({ wx, wy, wz, text, color, born: performance.now(), ttl: 1100 });
 }
 
-// Suppress any legacy/false lower toolbar rendered outside #villageCategoryDock
 let hiddenLegacyEls = [];
 function suppressLegacyLowerDock(enable) {
   if (!enable) {
@@ -189,7 +188,6 @@ function suppressLegacyLowerDock(enable) {
   }
 }
 
-// 2-tier lower UI
 let dockEl = null, dockSubEl = null, dockCatsRow = null, dockCollapsed = false;
 
 function ensureCategoryDock() {
@@ -348,7 +346,6 @@ function renderCategoryDock() {
   dockSubEl.replaceChildren(frag);
 }
 
-// Three.js state
 let threeLoading = null;
 let tRenderer = null, tScene = null, tCamera = null, tSun = null, tAmbient = null;
 let tRiverCurve = null, tRiverRipples = [], tRiverSwimmers = [], tOceanMesh = null, tClouds = [], tWindowMats = [];
@@ -713,14 +710,12 @@ function buildPark() {
   tFountainWater = new THREE.Mesh(new THREE.ConeGeometry(12, 34, 10), new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.72 }));
   tFountainWater.position.set(cx, 30, cz); g.add(tFountainWater);
 
-  // Couple Picnic Blanket in the park
   const blanket = new THREE.Mesh(new THREE.BoxGeometry(66, 1.6, 52), new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.85 }));
   blanket.position.set(cx - 115, 2.4, cz + 115); blanket.receiveShadow = true; g.add(blanket);
   const basket = new THREE.Mesh(new THREE.BoxGeometry(16, 12, 12), new THREE.MeshStandardMaterial({ color: 0xb45309 }));
   basket.position.set(cx - 115, 8, cz + 96); g.add(basket);
   tPicnicSpot = { x: cx - 115 + WORLD_OFFSET, y: cz + 115 + WORLD_OFFSET };
 
-  // Interactable Benches with exact seat coordinates & facing angles
   tParkBenches = [];
   const wood = new THREE.MeshStandardMaterial({ color: 0x78350f });
   for (const [bx, bz, ry, faceAngle] of [
@@ -752,7 +747,6 @@ function buildPlayground() {
   const sand = new THREE.Mesh(new THREE.BoxGeometry(pw, 1.8, pd), new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 1 }));
   sand.position.set(cx, 0.9, cz); sand.receiveShadow = true; g.add(sand);
 
-  // Slide (interactable, world-space Z clamped to chute)
   const sMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.4 });
   const plat = new THREE.Mesh(new THREE.BoxGeometry(28, 4, 28), sMat);
   plat.position.set(cx - 85, 38, cz - 20); g.add(plat);
@@ -762,14 +756,8 @@ function buildPlayground() {
   }
   const chute = new THREE.Mesh(new THREE.BoxGeometry(22, 4, 62), new THREE.MeshStandardMaterial({ color: 0x3b82f6, roughness: 0.3 }));
   chute.position.set(cx - 85, 20, cz + 18); chute.rotation.x = 0.58; chute.castShadow = true; g.add(chute);
-  tSlideSpot = {
-    x: cx - 85 + WORLD_OFFSET,
-    y: cz - 14 + WORLD_OFFSET,
-    startZ: cz - 14,
-    endZ: cz + 38
-  };
+  tSlideSpot = { x: cx - 85 + WORLD_OFFSET, y: cz - 14 + WORLD_OFFSET, startZ: cz - 14, endZ: cz + 38 };
 
-  // Twin Couple Swing Set (2 seats: left & right, both can swing simultaneously)
   const metal = new THREE.MeshStandardMaterial({ color: 0x0f766e });
   const bar = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.2, 104, 8), metal);
   bar.rotation.z = Math.PI / 2; bar.position.set(cx + 55, 58, cz - 25); g.add(bar);
@@ -789,17 +777,8 @@ function buildPlayground() {
     seat.position.set(sx, -ropeLen, 0); seat.castShadow = true; tSwingGroup.add(seat);
   }
   g.add(tSwingGroup);
-  tSwingSpot = {
-    x: cx + 55 + WORLD_OFFSET,
-    y: cz - 25 + WORLD_OFFSET,
-    pivotX: cx + 55,
-    pivotY: 58,
-    pivotZ: cz - 25,
-    ropeLen,
-    seats: { left: -20, right: 20 }
-  };
+  tSwingSpot = { x: cx + 55 + WORLD_OFFSET, y: cz - 25 + WORLD_OFFSET, pivotX: cx + 55, pivotY: 58, pivotZ: cz - 25, ropeLen, seats: { left: -20, right: 20 } };
 
-  // Seesaw
   const pivot = new THREE.Mesh(new THREE.ConeGeometry(10, 14, 6), metal);
   pivot.position.set(cx + 10, 7, cz + 65); g.add(pivot);
   const plank = new THREE.Mesh(new THREE.BoxGeometry(74, 4, 14), new THREE.MeshStandardMaterial({ color: 0x8b5cf6 }));
@@ -1081,7 +1060,6 @@ function makeAvatarRig(colorHex, wearingDress = false, hatHex = 0xeab308) {
   const head = new THREE.Mesh(new THREE.SphereGeometry(9.5, 16, 16), skinMat); head.castShadow = true; headGroup.add(head);
   const hair = new THREE.Mesh(new THREE.SphereGeometry(10, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.58), hairMat); hair.position.y = 1.5; headGroup.add(hair);
 
-  // Proper face on front (+Z) of head
   const eyeWhiteMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
   const pupilMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
   const browMat = new THREE.MeshBasicMaterial({ color: 0x3f2314 });
@@ -1272,7 +1250,6 @@ function build3DScene() {
   });
 }
 
-// Strict allowlist: sirf local player, AI NPCs, aur active online remote players hi avatar-type rigs rahenge
 function enforceAllowedAvatarsOnly() {
   if (!tScene) return;
   const allowedRoots = new Set();
@@ -1377,7 +1354,6 @@ function isCropWithered(tile, nowMs) {
   return !tile.watered && (nowMs - lastWater > WITHER_MS);
 }
 
-// Filters out-of-fence legacy save data & orphan lamps so room joins stay clean
 function sync3DFarmTiles(nowMs) {
   if (!tScene) return;
   for (const l of tLanternLights) tScene.remove(l);
@@ -1820,22 +1796,42 @@ function syncActionButtonIcon(force = false) {
 
 window.startFarm = async () => {
   if (window.slitherActive) window.stopSlither?.();
-  if (window.farmActive) return;
-  window.farmActive = true; document.body.classList.add('farm-active');
-  if (btnOpenShopEl) { prevShopBtnDisplay = btnOpenShopEl.style.display; btnOpenShopEl.style.display = 'none'; }
+  if (window.farmActive && tRenderer) return;
+  window.farmActive = true;
+  document.body.classList.add('farm-active');
+  if (btnOpenShopEl) {
+    prevShopBtnDisplay = btnOpenShopEl.style.display;
+    btnOpenShopEl.style.display = 'none';
+  }
   if (!isRoomActiveSafe()) loadFarmLocal();
   suppressLegacyLowerDock(true);
-  ensureCategoryDock(); dockCollapsed = false; dockEl.style.display = 'flex'; renderCategoryDock();
+  ensureCategoryDock();
+  dockCollapsed = false;
+  if (dockEl) dockEl.style.display = 'flex';
+  renderCategoryDock();
   if (farmGoldEl) farmGoldEl.textContent = String(farmGold);
   syncActionButtonIcon(true);
-  updateStaminaHUD(); updateGiftBadge();
-  await loadThreeJS(); build3DScene();
-  window.cleanLegacyFarmTiles?.();
-  window.purgeStuckFarmModels?.();
-  const p3 = to3D(farmPlayer.x, farmPlayer.y);
-  camCurrentPos = { x: p3.wx + 120, y: 220, z: p3.wz + 220 };
-  tCanvasEl.style.display = 'block'; tHudCanvas.style.display = 'block';
-  farmLastTime = performance.now(); farmLastSync = 0; farmLoop(performance.now());
+  updateStaminaHUD();
+  updateGiftBadge();
+
+  try {
+    await loadThreeJS();
+    build3DScene();
+    window.cleanLegacyFarmTiles?.();
+    window.purgeStuckFarmModels?.();
+    const p3 = to3D(farmPlayer.x, farmPlayer.y);
+    camCurrentPos = { x: p3.wx + 120, y: 220, z: p3.wz + 220 };
+    if (tCanvasEl) tCanvasEl.style.display = 'block';
+    if (tHudCanvas) tHudCanvas.style.display = 'block';
+    farmLastTime = performance.now();
+    farmLastSync = 0;
+    window.renderFarm?.();
+    farmLoop(performance.now());
+  } catch (err) {
+    window.farmActive = false;
+    document.body.classList.remove('farm-active');
+    showToastSafe(`Village launch failed: ${err?.message || err}`, 2600);
+  }
 };
 
 window.stopFarm = () => {
@@ -2218,7 +2214,6 @@ function drawHudOverlay(vw, vh) {
     tHudCtx.globalAlpha = 1;
   }
 
-  // Minimap
   const mapSize = Math.min(134, Math.max(96, Math.round(vw * 0.25))), mx = vw - mapSize - 12, my = 12, scale = mapSize / FARM_SIZE;
   tHudCtx.fillStyle = 'rgba(15, 28, 18, 0.88)'; tHudCtx.strokeStyle = '#d4a373'; tHudCtx.lineWidth = 2.5;
   tHudCtx.beginPath(); tHudCtx.roundRect(mx, my, mapSize, mapSize, 10); tHudCtx.fill(); tHudCtx.stroke();
@@ -2266,7 +2261,6 @@ function drawHudOverlay(vw, vh) {
   }
 }
 
-// Exact right-handed Three.js X-rotation for local seat (sx, -ropeLen, 0)
 function computeSwingPoseTransform(seatKey) {
   if (!tSwingSpot || !tSwingGroup) return null;
   const swAng = tSwingGroup.rotation.x;
@@ -2274,38 +2268,17 @@ function computeSwingPoseTransform(seatKey) {
   const localY = -tSwingSpot.ropeLen;
   const worldY = tSwingSpot.pivotY + localY * Math.cos(swAng);
   const worldZ = tSwingSpot.pivotZ + localY * Math.sin(swAng);
-  return {
-    x: tSwingSpot.pivotX + sx,
-    y: worldY + 2,
-    z: worldZ,
-    rotY: 0,
-    legX: -Math.PI / 2.3 + swAng * 0.35,
-    armX: -0.45
-  };
+  return { x: tSwingSpot.pivotX + sx, y: worldY + 2, z: worldZ, rotY: 0, legX: -Math.PI / 2.3 + swAng * 0.35, armX: -0.45 };
 }
 
 function syncRemotePlayers3D(nowPerf) {
   if (!tScene) return;
   const remotes = window.farmRemotePlayers || {};
-  const nowEpoch = Date.now();
-  const myId = window.myPlayerId || window.canvasState?.myId || window.currentUserId || null;
+  const myId = window.myPlayerId || window.canvasState?.CLIENT_ID || null;
 
   for (const [id, rp] of Object.entries(remotes)) {
-    const ts = Number(rp?.updatedAt || rp?.ts || 0);
-    if (ts > 0 && nowEpoch - ts > 12000) {
-      if (tRemoteRigs[id]) {
-        tScene.remove(tRemoteRigs[id].rig.root);
-        delete tRemoteRigs[id];
-      }
-      delete remotes[id];
-      continue;
-    }
-
-    if (myId && id === myId) {
-      if (tRemoteRigs[id]) {
-        tScene.remove(tRemoteRigs[id].rig.root);
-        delete tRemoteRigs[id];
-      }
+    if (!id || (myId && id === myId)) {
+      if (tRemoteRigs[id]) { tScene.remove(tRemoteRigs[id].rig.root); delete tRemoteRigs[id]; }
       continue;
     }
     if (!rp || typeof rp.x !== 'number' || typeof rp.y !== 'number') continue;
@@ -2325,7 +2298,7 @@ function syncRemotePlayers3D(nowPerf) {
         lastRawX: rp.x,
         lastRawY: rp.y,
         lastRawAngle: rp.angle || 0,
-        lastRawTs: ts,
+        lastRawTs: Number(rp.updatedAt || 0),
         lastActivePerf: nowPerf,
         walkPhase: 0,
         lastSeen: nowPerf
@@ -2333,6 +2306,7 @@ function syncRemotePlayers3D(nowPerf) {
       tRemoteRigs[id] = entry;
     }
 
+    const ts = Number(rp.updatedAt || 0);
     const changed =
       Math.abs(rp.x - entry.lastRawX) > 0.2 ||
       Math.abs(rp.y - entry.lastRawY) > 0.2 ||
@@ -2345,7 +2319,7 @@ function syncRemotePlayers3D(nowPerf) {
       entry.lastRawAngle = rp.angle || 0;
       entry.lastRawTs = ts;
       entry.lastActivePerf = nowPerf;
-    } else if (nowPerf - entry.lastActivePerf > 6500 && !rp.poseType) {
+    } else if (nowPerf - entry.lastActivePerf > 18000 && !rp.poseType) {
       tScene.remove(entry.rig.root);
       delete tRemoteRigs[id];
       continue;
@@ -2359,20 +2333,15 @@ function syncRemotePlayers3D(nowPerf) {
       if (sp) {
         rRig.root.position.set(sp.x, sp.y, sp.z);
         rRig.root.rotation.y = sp.rotY;
-        rRig.leftLeg.rotation.x = sp.legX;
-        rRig.rightLeg.rotation.x = sp.legX;
-        rRig.leftArm.rotation.x = sp.armX;
-        rRig.rightArm.rotation.x = sp.armX;
+        rRig.leftLeg.rotation.x = sp.legX; rRig.rightLeg.rotation.x = sp.legX;
+        rRig.leftArm.rotation.x = sp.armX; rRig.rightArm.rotation.x = sp.armX;
         continue;
       }
     }
 
-    const dx = rp.x - entry.interpX;
-    const dy = rp.y - entry.interpY;
-    const dist = Math.hypot(dx, dy);
+    const dx = rp.x - entry.interpX, dy = rp.y - entry.interpY, dist = Math.hypot(dx, dy);
     const alpha = dist > 260 ? 1 : 0.24;
-    entry.interpX += dx * alpha;
-    entry.interpY += dy * alpha;
+    entry.interpX += dx * alpha; entry.interpY += dy * alpha;
 
     let diffAng = (rp.angle || 0) - entry.interpAngle;
     while (diffAng > Math.PI) diffAng -= Math.PI * 2;
@@ -2386,14 +2355,12 @@ function syncRemotePlayers3D(nowPerf) {
     const r3 = to3D(entry.interpX, entry.interpY);
     rRig.root.position.set(r3.wx, 0, r3.wz);
     rRig.root.rotation.y = -entry.interpAngle + Math.PI / 2;
-    rRig.leftLeg.rotation.x = swing;
-    rRig.rightLeg.rotation.x = -swing;
-    rRig.leftArm.rotation.x = -swing * 0.8;
-    rRig.rightArm.rotation.x = swing * 0.8;
+    rRig.leftLeg.rotation.x = swing; rRig.rightLeg.rotation.x = -swing;
+    rRig.leftArm.rotation.x = -swing * 0.8; rRig.rightArm.rotation.x = swing * 0.8;
   }
 
   for (const id of Object.keys(tRemoteRigs)) {
-    if (!remotes[id] || nowPerf - tRemoteRigs[id].lastSeen > 8000) {
+    if (!remotes[id]) {
       tScene.remove(tRemoteRigs[id].rig.root);
       delete tRemoteRigs[id];
     }
@@ -2422,32 +2389,20 @@ window.renderFarm = () => {
 
   const p3 = to3D(farmPlayer.x, farmPlayer.y);
   let drawX = p3.wx, drawY = 0, drawZ = p3.wz, drawRotY = -farmPlayer.angle + Math.PI / 2;
-  let legX = 0, armX = 0;
-  let seatedPose = false;
+  let legX = 0, armX = 0, seatedPose = false;
 
   if (nowPerf < playerPose.until) {
     const pose3 = to3D(playerPose.x, playerPose.y);
     if (playerPose.type === 'bench') {
-      drawX = pose3.wx; drawZ = pose3.wz; drawY = 10;
-      drawRotY = -playerPose.angle + Math.PI / 2;
-      legX = -Math.PI / 2.2; armX = -0.35; seatedPose = true;
+      drawX = pose3.wx; drawZ = pose3.wz; drawY = 10; drawRotY = -playerPose.angle + Math.PI / 2; legX = -Math.PI / 2.2; armX = -0.35; seatedPose = true;
     } else if (playerPose.type === 'picnic') {
-      drawX = pose3.wx; drawZ = pose3.wz; drawY = 3;
-      drawRotY = 0;
-      legX = -Math.PI / 2.1; armX = -0.4; seatedPose = true;
+      drawX = pose3.wx; drawZ = pose3.wz; drawY = 3; drawRotY = 0; legX = -Math.PI / 2.1; armX = -0.4; seatedPose = true;
     } else if (playerPose.type === 'swing' && tSwingSpot) {
       const sp = computeSwingPoseTransform(playerPose.seat);
-      if (sp) {
-        drawX = sp.x; drawY = sp.y; drawZ = sp.z; drawRotY = sp.rotY;
-        legX = sp.legX; armX = sp.armX; seatedPose = true;
-      }
+      if (sp) { drawX = sp.x; drawY = sp.y; drawZ = sp.z; drawRotY = sp.rotY; legX = sp.legX; armX = sp.armX; seatedPose = true; }
     } else if (playerPose.type === 'slide' && tSlideSpot) {
       const tProg = 1 - Math.max(0, (playerPose.until - nowPerf) / 1400);
-      drawX = tSlideSpot.x - WORLD_OFFSET;
-      drawZ = tSlideSpot.startZ + (tSlideSpot.endZ - tSlideSpot.startZ) * tProg;
-      drawY = 32 * (1 - tProg) + 4;
-      drawRotY = 0;
-      legX = -0.65; armX = -0.6;
+      drawX = tSlideSpot.x - WORLD_OFFSET; drawZ = tSlideSpot.startZ + (tSlideSpot.endZ - tSlideSpot.startZ) * tProg; drawY = 32 * (1 - tProg) + 4; drawRotY = 0; legX = -0.65; armX = -0.6;
     } else if (playerPose.type === 'fish') {
       drawY = 6; legX = -0.25; armX = -1.15 + Math.sin(nowPerf * 0.01) * 0.18;
     }
@@ -2497,7 +2452,6 @@ window.renderFarm = () => {
   });
   sync3DFarmTiles(nowMs);
 
-  // Clamp camera height & focus so sliding or swinging never clips into sky/ocean
   const focusY = Math.max(22, Math.min(48, drawY + 26));
   const horiz = Math.cos(camOrbit.pitch) * camOrbit.dist;
   const targetCamX = drawX + Math.sin(camOrbit.yaw) * horiz;
