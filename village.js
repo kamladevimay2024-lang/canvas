@@ -27,7 +27,7 @@ const SHOP_GEAR = {
 };
 const FARM_TOOL_ICONS = {
   hoe: '⛏️', water: '💧', harvest: '🧺', axe: '🪓', sword: '⚔️', lantern: '🏮',
-  turnip: '🥬', strawberry: '🍓', sunflower: '🌻'
+  rain_charm: '🚿', turnip: '🥬', strawberry: '🍓', sunflower: '🌻'
 };
 const OUTFIT_COLORS = [0x2563eb, 0xdc2626, 0x16a34a, 0x9333ea];
 
@@ -112,19 +112,35 @@ function isRoomActiveSafe() {
   return !!window.canvasState?.roomActive;
 }
 
-// Floating 3-category dock injected cleanly for village mode
-let dockEl = null, dockSubEl = null;
+// Reworked 2-tier lower UI: Row 1 = tactile tool/crop/gear slots, Row 2 = category tabs + quick hide toggle
+let dockEl = null, dockSubEl = null, dockCatsRow = null, dockCollapsed = false;
+
 function ensureCategoryDock() {
   if (dockEl) return;
   dockEl = document.createElement('div');
   dockEl.id = 'villageCategoryDock';
-  dockEl.style.cssText = 'position:fixed;left:50%;bottom:12px;transform:translateX(-50%);z-index:25;display:none;flex-direction:column;align-items:center;gap:6px;pointer-events:auto;';
+  dockEl.style.cssText = [
+    'position:fixed;left:50%;bottom:10px;transform:translateX(-50%);z-index:25;',
+    'display:none;flex-direction:column;align-items:center;gap:6px;pointer-events:auto;',
+    'max-width:calc(100vw - 16px);user-select:none;-webkit-tap-highlight-color:transparent;'
+  ].join('');
 
+  // Tier 1: Item / Action Slot Bar
   dockSubEl = document.createElement('div');
-  dockSubEl.style.cssText = 'display:flex;gap:6px;padding:6px 10px;border-radius:14px;background:rgba(15,23,42,0.88);border:1px solid rgba(255,255,255,0.16);backdrop-filter:blur(6px);';
+  dockSubEl.style.cssText = [
+    'display:flex;align-items:center;gap:6px;padding:6px 8px;border-radius:16px;',
+    'background:linear-gradient(180deg,rgba(15,23,42,0.92),rgba(2,6,23,0.96));',
+    'border:1px solid rgba(255,255,255,0.16);box-shadow:0 8px 24px rgba(0,0,0,0.45);',
+    'backdrop-filter:blur(8px);overflow-x:auto;max-width:100%;scrollbar-width:none;'
+  ].join('');
 
-  const catsRow = document.createElement('div');
-  catsRow.style.cssText = 'display:flex;gap:8px;padding:4px 8px;border-radius:999px;background:rgba(2,6,23,0.92);border:1px solid rgba(253,224,71,0.35);';
+  // Tier 2: Category Switcher + Collapse Pill
+  dockCatsRow = document.createElement('div');
+  dockCatsRow.style.cssText = [
+    'display:flex;align-items:center;gap:5px;padding:4px 6px;border-radius:999px;',
+    'background:rgba(2,6,23,0.94);border:1px solid rgba(250,204,21,0.38);',
+    'box-shadow:0 4px 16px rgba(0,0,0,0.4);'
+  ].join('');
 
   const defs = [
     ['tools', '🛠️ Tools'],
@@ -133,15 +149,21 @@ function ensureCategoryDock() {
   ];
   for (const [id, label] of defs) {
     const b = document.createElement('button');
+    b.type = 'button';
     b.dataset.cat = id;
     b.textContent = label;
-    b.style.cssText = 'border:none;border-radius:999px;padding:6px 14px;font-weight:700;font-size:12px;cursor:pointer;background:transparent;color:#e2e8f0;';
+    b.style.cssText = [
+      'border:none;border-radius:999px;padding:5px 12px;font-weight:800;font-size:11.5px;',
+      'letter-spacing:0.02em;cursor:pointer;background:transparent;color:#cbd5e1;transition:all 0.14s ease;white-space:nowrap;'
+    ].join('');
     b.onclick = () => {
+      dockCollapsed = false;
       farmCategory = id;
       if (id === 'gear') {
-        if (ownedGear.axe && farmTool !== 'sword') farmTool = 'axe';
-        else if (ownedGear.sword && farmTool !== 'axe') farmTool = 'sword';
-      } else if (id === 'tools' && (farmTool === 'axe' || farmTool === 'sword' || CROPS[farmTool])) {
+        if (ownedGear.axe) farmTool = 'axe';
+        else if (ownedGear.sword) farmTool = 'sword';
+        else if ((ownedGear.rainCharm || 0) > 0) farmTool = 'rain_charm';
+      } else if (id === 'tools' && (farmTool === 'axe' || farmTool === 'sword' || farmTool === 'rain_charm' || CROPS[farmTool])) {
         farmTool = 'hoe';
       } else if (id === 'crops' && !CROPS[farmTool]) {
         farmTool = 'turnip';
@@ -149,64 +171,136 @@ function ensureCategoryDock() {
       if (farmActionBtn) farmActionBtn.textContent = FARM_TOOL_ICONS[farmTool] || '⛏️';
       renderCategoryDock();
     };
-    catsRow.appendChild(b);
+    dockCatsRow.appendChild(b);
   }
+
+  const toggleBtn = document.createElement('button');
+  toggleBtn.type = 'button';
+  toggleBtn.dataset.role = 'toggleDock';
+  toggleBtn.title = 'Toggle slot bar';
+  toggleBtn.style.cssText = [
+    'border:1px solid rgba(255,255,255,0.16);border-radius:999px;padding:4px 9px;',
+    'font-weight:800;font-size:11px;cursor:pointer;background:rgba(30,41,59,0.9);color:#f8fafc;'
+  ].join('');
+  toggleBtn.onclick = () => {
+    dockCollapsed = !dockCollapsed;
+    renderCategoryDock();
+  };
+  dockCatsRow.appendChild(toggleBtn);
+
   dockEl.appendChild(dockSubEl);
-  dockEl.appendChild(catsRow);
+  dockEl.appendChild(dockCatsRow);
   document.body.appendChild(dockEl);
 }
 
-function makeDockBtn(toolId, label, disabled = false) {
+function makeDockSlot({ id, icon, label, sub = '', badge = '', active = false, disabled = false, accent = '#22c55e', onClick }) {
   const b = document.createElement('button');
-  const active = farmTool === toolId;
-  b.textContent = label;
+  b.type = 'button';
   b.disabled = disabled;
-  b.style.cssText = `border:none;border-radius:10px;padding:6px 10px;font-size:12px;font-weight:700;cursor:${disabled ? 'not-allowed' : 'pointer'};background:${active ? '#16a34a' : 'rgba(255,255,255,0.1)'};color:#fff;opacity:${disabled ? '0.5' : '1'};`;
+  b.style.cssText = [
+    'position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;',
+    'min-width:58px;height:54px;padding:4px 7px;border-radius:12px;flex-shrink:0;',
+    `border:1.5px solid ${active ? '#fde047' : 'rgba(255,255,255,0.12)'};`,
+    `background:${active ? `linear-gradient(180deg,${accent},rgba(15,23,42,0.95))` : 'rgba(30,41,59,0.72)'};`,
+    `color:#fff;cursor:${disabled ? 'not-allowed' : 'pointer'};opacity:${disabled ? '0.45' : '1'};`,
+    `transform:${active ? 'translateY(-2px)' : 'none'};box-shadow:${active ? '0 4px 12px rgba(0,0,0,0.35)' : 'none'};`,
+    'transition:transform 0.12s ease,border-color 0.12s ease,background 0.12s ease;'
+  ].join('');
+
+  const ic = document.createElement('span');
+  ic.textContent = icon;
+  ic.style.cssText = 'font-size:17px;line-height:1.1;';
+
+  const lb = document.createElement('span');
+  lb.textContent = label;
+  lb.style.cssText = 'font-size:10px;font-weight:800;letter-spacing:0.01em;margin-top:2px;white-space:nowrap;';
+
+  b.appendChild(ic);
+  b.appendChild(lb);
+
+  if (sub) {
+    const sb = document.createElement('span');
+    sb.textContent = sub;
+    sb.style.cssText = 'font-size:9px;font-weight:700;color:#fde68a;line-height:1;margin-top:1px;';
+    b.appendChild(sb);
+  }
+  if (badge) {
+    const bd = document.createElement('span');
+    bd.textContent = badge;
+    bd.style.cssText = [
+      'position:absolute;top:-5px;right:-4px;padding:1px 5px;border-radius:999px;',
+      'font-size:9px;font-weight:900;background:#0f172a;color:#fde047;border:1px solid rgba(250,204,21,0.55);'
+    ].join('');
+    b.appendChild(bd);
+  }
+
   b.onclick = () => {
     if (disabled) return;
-    farmTool = toolId;
-    if (farmActionBtn) farmActionBtn.textContent = FARM_TOOL_ICONS[toolId] || '⛏️';
+    if (id) {
+      farmTool = id;
+      if (farmActionBtn) farmActionBtn.textContent = FARM_TOOL_ICONS[farmTool] || '⛏️';
+    }
+    onClick?.();
     renderCategoryDock();
   };
   return b;
 }
 
 function renderCategoryDock() {
-  if (!dockEl || !dockSubEl) return;
-  dockEl.querySelectorAll('button[data-cat]').forEach(b => {
+  if (!dockEl || !dockSubEl || !dockCatsRow) return;
+
+  dockCatsRow.querySelectorAll('button[data-cat]').forEach(b => {
     const on = b.dataset.cat === farmCategory;
     b.style.background = on ? '#eab308' : 'transparent';
-    b.style.color = on ? '#0f172a' : '#e2e8f0';
+    b.style.color = on ? '#0f172a' : '#cbd5e1';
   });
+
+  const toggleBtn = dockCatsRow.querySelector('button[data-role="toggleDock"]');
+  if (toggleBtn) toggleBtn.textContent = dockCollapsed ? '▲ Slots' : '▼ Hide';
+
+  dockSubEl.style.display = dockCollapsed ? 'none' : 'flex';
+  if (dockCollapsed) return;
+
   const frag = document.createDocumentFragment();
+
   if (farmCategory === 'tools') {
-    frag.appendChild(makeDockBtn('hoe', '⛏️ Hoe'));
-    frag.appendChild(makeDockBtn('water', '💧 Water'));
-    frag.appendChild(makeDockBtn('harvest', '🧺 Harvest'));
-    frag.appendChild(makeDockBtn('lantern', '🏮 Lamp 18g'));
+    frag.appendChild(makeDockSlot({ id: 'hoe', icon: '⛏️', label: 'Hoe', sub: 'Till / Clear', active: farmTool === 'hoe', accent: '#15803d' }));
+    frag.appendChild(makeDockSlot({ id: 'water', icon: '💧', label: 'Water', sub: '3 stam', active: farmTool === 'water', accent: '#0284c7' }));
+    frag.appendChild(makeDockSlot({ id: 'harvest', icon: '🧺', label: 'Harvest', sub: '5 stam', active: farmTool === 'harvest', accent: '#d97706' }));
+    frag.appendChild(makeDockSlot({ id: 'lantern', icon: '🏮', label: 'Lamp', sub: '18g', active: farmTool === 'lantern', accent: '#ca8a04' }));
   } else if (farmCategory === 'crops') {
-    frag.appendChild(makeDockBtn('turnip', '🥬 Turnip 5g'));
-    frag.appendChild(makeDockBtn('strawberry', '🍓 Berry 14g'));
-    frag.appendChild(makeDockBtn('sunflower', '🌻 Flower 26g'));
+    frag.appendChild(makeDockSlot({ id: 'turnip', icon: '🥬', label: 'Turnip', sub: '5g→11g', active: farmTool === 'turnip', accent: '#16a34a' }));
+    frag.appendChild(makeDockSlot({ id: 'strawberry', icon: '🍓', label: 'Berry', sub: '14g→29g', active: farmTool === 'strawberry', accent: '#e11d48' }));
+    frag.appendChild(makeDockSlot({ id: 'sunflower', icon: '🌻', label: 'Flower', sub: '26g→54g', active: farmTool === 'sunflower', accent: '#ca8a04' }));
   } else {
-    frag.appendChild(makeDockBtn('axe', ownedGear.axe ? '🪓 Axe' : '🔒 Axe', !ownedGear.axe));
-    frag.appendChild(makeDockBtn('sword', ownedGear.sword ? '⚔️ Sword' : '🔒 Sword', !ownedGear.sword));
-    const sellLogs = document.createElement('button');
-    sellLogs.textContent = `🪵 Sell Logs (${farmLogs})`;
-    sellLogs.disabled = farmLogs <= 0;
-    sellLogs.style.cssText = 'border:none;border-radius:10px;padding:6px 10px;font-size:12px;font-weight:700;cursor:pointer;background:#b45309;color:#fff;opacity:' + (farmLogs > 0 ? '1' : '0.45');
-    sellLogs.onclick = () => {
-      if (farmLogs <= 0) return;
-      const earn = farmLogs * 8;
-      farmLogs = 0; farmGold += earn;
-      if (farmGoldEl) farmGoldEl.textContent = String(farmGold);
-      window.syncFarmGold?.(farmGold);
-      showToastSafe(`Sold logs for +${earn}g!`, 1500);
-      if (!isRoomActiveSafe()) saveFarmLocal();
-      renderCategoryDock();
-    };
-    frag.appendChild(sellLogs);
+    frag.appendChild(makeDockSlot({
+      id: 'axe', icon: ownedGear.axe ? '🪓' : '🔒', label: 'Axe',
+      sub: ownedGear.axe ? '5 stam' : 'Shop', active: farmTool === 'axe', disabled: !ownedGear.axe, accent: '#b45309'
+    }));
+    frag.appendChild(makeDockSlot({
+      id: 'sword', icon: ownedGear.sword ? '⚔️' : '🔒', label: 'Sword',
+      sub: ownedGear.sword ? '6 stam' : 'Shop', active: farmTool === 'sword', disabled: !ownedGear.sword, accent: '#dc2626'
+    }));
+    const charms = ownedGear.rainCharm || 0;
+    frag.appendChild(makeDockSlot({
+      id: 'rain_charm', icon: '🚿', label: 'Charm', sub: 'Revive',
+      badge: charms > 0 ? `×${charms}` : '', active: farmTool === 'rain_charm', disabled: charms <= 0, accent: '#0369a1'
+    }));
+    frag.appendChild(makeDockSlot({
+      id: null, icon: '🪵', label: 'Sell Logs', sub: `+${farmLogs * 8}g`,
+      badge: farmLogs > 0 ? `${farmLogs}` : '', disabled: farmLogs <= 0, accent: '#92400e',
+      onClick: () => {
+        if (farmLogs <= 0) return;
+        const earn = farmLogs * 8;
+        farmLogs = 0; farmGold += earn;
+        if (farmGoldEl) farmGoldEl.textContent = String(farmGold);
+        window.syncFarmGold?.(farmGold);
+        showToastSafe(`Sold logs for +${earn}g!`, 1500);
+        if (!isRoomActiveSafe()) saveFarmLocal();
+      }
+    }));
   }
+
   dockSubEl.replaceChildren(frag);
 }
 
@@ -566,7 +660,7 @@ function renderShopModal() {
         farmGold -= item.price;
         if (id === 'axe') { ownedGear.axe = true; farmTool = 'axe'; }
         else if (id === 'sword') { ownedGear.sword = true; farmTool = 'sword'; }
-        else ownedGear.rainCharm = (ownedGear.rainCharm || 0) + 1;
+        else { ownedGear.rainCharm = (ownedGear.rainCharm || 0) + 1; farmTool = 'rain_charm'; }
         if (farmActionBtn) farmActionBtn.textContent = FARM_TOOL_ICONS[farmTool] || '⛏️';
         window.syncFarmGold?.(farmGold);
         if (!isRoomActiveSafe()) saveFarmLocal();
@@ -696,7 +790,7 @@ window.startFarm = async () => {
   window.farmActive = true; document.body.classList.add('farm-active');
   if (btnOpenShopEl) { prevShopBtnDisplay = btnOpenShopEl.style.display; btnOpenShopEl.style.display = 'none'; }
   if (!isRoomActiveSafe()) loadFarmLocal();
-  ensureCategoryDock(); dockEl.style.display = 'flex'; renderCategoryDock();
+  ensureCategoryDock(); dockCollapsed = false; dockEl.style.display = 'flex'; renderCategoryDock();
   if (farmGoldEl) farmGoldEl.textContent = String(farmGold);
   if (farmActionBtn) farmActionBtn.textContent = FARM_TOOL_ICONS[farmTool] || '⛏️';
   updateStaminaHUD(); updateGiftBadge();
@@ -783,13 +877,16 @@ function useFarmTool() {
     farmGold -= def.cost; if (farmGoldEl) farmGoldEl.textContent = String(farmGold);
     tile.crop = farmTool; tile.plantedAt = now; tile.lastWateredAt = now; tile.withered = false;
     tiles[key] = tile; window.syncFarmGold?.(farmGold); window.syncFarmTile?.(key, tile);
-  } else if (farmTool === 'water') {
-    if (!tile.tilled || !consumeStamina(3)) return;
-    if (withered && (ownedGear.rainCharm || 0) > 0) {
+  } else if (farmTool === 'water' || farmTool === 'rain_charm') {
+    if (!tile.tilled) return;
+    if (withered) {
+      if ((ownedGear.rainCharm || 0) <= 0) { showToastSafe('Need Rain Charm to revive withered crop', 1300); return; }
       ownedGear.rainCharm--;
       tile.watered = true; tile.lastWateredAt = now; tile.plantedAt = now; tile.withered = false;
       showToastSafe('Rain Charm revived withered crop!', 1400);
+      renderCategoryDock();
     } else {
+      if (!consumeStamina(3)) return;
       tile.watered = true; tile.lastWateredAt = now;
       if (tile.crop && !tile.plantedAt) tile.plantedAt = now;
     }
@@ -872,7 +969,6 @@ function stepFarm(dt) {
     if (mag > 0.08) {
       const nxInput = rawX / Math.max(1, Math.hypot(rawX, rawY));
       const nyInput = rawY / Math.max(1, Math.hypot(rawX, rawY));
-      // Camera looks from (+sin(yaw), +cos(yaw)) toward origin: forward = (-sin(yaw), -cos(yaw)), right = (cos(yaw), -sin(yaw))
       const fwdX = -Math.sin(camOrbit.yaw), fwdZ = -Math.cos(camOrbit.yaw);
       const rightX = Math.cos(camOrbit.yaw), rightZ = -Math.sin(camOrbit.yaw);
       const dirX = rightX * nxInput - fwdX * nyInput;
@@ -964,7 +1060,6 @@ window.renderFarm = () => {
     } else tTargetBox.visible = false;
   }
 
-  // Sync remote players
   const remotes = window.farmRemotePlayers || {};
   for (const [id, rp] of Object.entries(remotes)) {
     if (!tRemoteRigs[id]) {
