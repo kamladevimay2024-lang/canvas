@@ -78,7 +78,6 @@ const POND_RECT = { tx: 29, ty: 11, w: 3, h: 3 };
 const PIER_RECT = { tx: 25, ty: 53, w: 3, h: 5 };
 
 const RIVER_MIN_TX = 36, RIVER_MAX_TX = 38;
-// Every east-west path crossing the river now gets a long aligned bridge
 const BRIDGE_TYS = [10, 19.5, 29, 36.5];
 
 const TREE_SPOTS = [
@@ -110,11 +109,11 @@ let ownedGear = { axe: false, sword: false, rainCharm: 0 };
 let ownedOutfits = { pink: false, royal: false, emerald: false };
 let activeOutfit = null;
 let giftBag = {}, foodBag = {}, receivedGifts = [], sentGifts = {}, shopTab = 'gifts';
-let farmPlayer = { x: 14 * FARM_TILE, y: 26 * FARM_TILE, angle: -Math.PI / 2, paletteIdx: 0, walkPhase: 0, moving: false };
+let farmPlayer = { x: 14 * FARM_TILE, y: 26 * FARM_TILE, angle: -Math.PI / 2, paletteIdx: 0, walkPhase: 0, moving: false, poseType: null, swingSeat: null };
 let swordSwingUntil = 0;
 let floatingTexts = [];
-let interactionCooldowns = { bell: 0, board: 0, fish: 0, camp: 0, bench: 0, slide: 0, swing: 0 };
-let playerPose = { type: null, until: 0, x: 0, y: 0, angle: 0, startTime: 0 };
+let interactionCooldowns = { bell: 0, board: 0, fish: 0, camp: 0, bench: 0, slide: 0, swing: 0, picnic: 0, gift: 0 };
+let playerPose = { type: null, until: 0, x: 0, y: 0, angle: 0, startTime: 0, seat: 'left' };
 let lastActionIcon = '';
 
 let farmJoystick = { active: false, pointerId: null, originX: 0, originY: 0, knobX: 0, knobY: 0, radius: 54, dx: 0, dy: 0 };
@@ -124,10 +123,10 @@ let camCurrentPos = { x: 0, y: 220, z: 220 };
 const AI_NPCS = [
   { id: 'aarav', name: 'Aarav', x: 15 * FARM_TILE, y: 10 * FARM_TILE, homeX: 15 * FARM_TILE, homeY: 10 * FARM_TILE, tx: 18 * FARM_TILE, ty: 10 * FARM_TILE, angle: 0, walkPhase: 0, moving: false, pauseAt: 0, lineIdx: 0, paletteIdx: 2, lines: ['Dry crops wither! Keep watering.', 'Try walking right inside the Dress Shop!', 'Visit the Well in the plaza for fresh water.'] },
   { id: 'meera', name: 'Meera', x: 24.5 * FARM_TILE, y: 28 * FARM_TILE, homeX: 24.5 * FARM_TILE, homeY: 28 * FARM_TILE, tx: 22 * FARM_TILE, ty: 28 * FARM_TILE, angle: Math.PI, walkPhase: 0, moving: false, pauseAt: 0, lineIdx: 0, paletteIdx: 3, lines: ['The mannequins inside the Dress Shop have new gowns!', 'All 4 bridges cross the river now.', 'Logs sell great in Gear Shop!'] },
-  { id: 'kabir', name: 'Kabir', x: 28 * FARM_TILE, y: 21 * FARM_TILE, homeX: 28 * FARM_TILE, homeY: 21 * FARM_TILE, tx: 25 * FARM_TILE, ty: 21 * FARM_TILE, angle: Math.PI, walkPhase: 0, moving: false, pauseAt: 0, lineIdx: 0, paletteIdx: 1, lines: ['Food Shop door is right here!', 'The park benches and playground swings are interactable.', 'Watch out for wolves past the bridges.'] },
+  { id: 'kabir', name: 'Kabir', x: 28 * FARM_TILE, y: 21 * FARM_TILE, homeX: 28 * FARM_TILE, homeY: 21 * FARM_TILE, tx: 25 * FARM_TILE, ty: 21 * FARM_TILE, angle: Math.PI, walkPhase: 0, moving: false, pauseAt: 0, lineIdx: 0, paletteIdx: 1, lines: ['Food Shop door is right here!', 'Both swings work at once for couples!', 'Watch out for wolves past the bridges.'] },
   { id: 'pujari', name: 'Pandit ji', x: 46.5 * FARM_TILE, y: 10.2 * FARM_TILE, homeX: 46.5 * FARM_TILE, homeY: 10.2 * FARM_TILE, tx: 46.5 * FARM_TILE, ty: 10.2 * FARM_TILE, angle: Math.PI / 2, walkPhase: 0, moving: false, pauseAt: 999999999, lineIdx: 0, paletteIdx: 1, lines: ['Blessings to your farm and village!', 'Ring the temple bell for good fortune.'] },
   { id: 'rohan', name: 'Rohan', x: 26 * FARM_TILE, y: 51.5 * FARM_TILE, homeX: 26 * FARM_TILE, homeY: 51.5 * FARM_TILE, tx: 26 * FARM_TILE, ty: 54 * FARM_TILE, angle: Math.PI / 2, walkPhase: 0, moving: false, pauseAt: 0, lineIdx: 0, paletteIdx: 0, lines: ['Walk out on the pier and press Action to fish!', 'Ocean breeze feels awesome today.'] },
-  { id: 'sunita', name: 'Sunita', x: 14 * FARM_TILE, y: 40 * FARM_TILE, homeX: 14 * FARM_TILE, homeY: 40 * FARM_TILE, tx: 16 * FARM_TILE, ty: 42 * FARM_TILE, angle: 0, walkPhase: 0, moving: false, pauseAt: 0, lineIdx: 0, paletteIdx: 3, lines: ['Sit on the park benches to restore stamina!', 'I love the fountain in the center.'] }
+  { id: 'sunita', name: 'Sunita', x: 14 * FARM_TILE, y: 40 * FARM_TILE, homeX: 14 * FARM_TILE, homeY: 40 * FARM_TILE, tx: 16 * FARM_TILE, ty: 42 * FARM_TILE, angle: 0, walkPhase: 0, moving: false, pauseAt: 0, lineIdx: 0, paletteIdx: 3, lines: ['Sit on the park benches or picnic blanket together!', 'I love the fountain in the center.'] }
 ];
 
 const FARM_ANIMALS = [
@@ -357,7 +356,7 @@ let tPlayerRig = null, tRemoteRigs = {}, tNpcRigs = {}, tAnimalRigs = [], tMobRi
 let tTileMeshes = {}, tLanternLights = [], tSwordArc = null;
 let tTargetBox = null, tCanvasEl = null, tHudCanvas = null, tHudCtx = null;
 let tDressRoof = null, tMannequins = [], tWindmillBlades = null, tFountainWater = null;
-let tBridgeRects = [], tParkBenches = [], tSlideSpot = null, tSwingSpot = null, tSwingGroup = null, tCampFlame = null;
+let tBridgeRects = [], tParkBenches = [], tPicnicSpot = null, tSlideSpot = null, tSwingSpot = null, tSwingGroup = null, tCampFlame = null;
 let lastVW = 0, lastVH = 0;
 const WORLD_OFFSET = FARM_SIZE / 2;
 
@@ -385,7 +384,6 @@ function getRiverCurve() {
   return new THREE.CatmullRomCurve3(pts);
 }
 
-// Find exact river X coordinate at a given world Z coordinate
 function getRiverXAtZ(targetZ) {
   if (!tRiverCurve) return ((RIVER_MIN_TX + RIVER_MAX_TX + 1) / 2) * FARM_TILE - WORLD_OFFSET;
   let bestX = 0, bestDist = Infinity;
@@ -706,6 +704,13 @@ function buildPark() {
   tFountainWater = new THREE.Mesh(new THREE.ConeGeometry(12, 34, 10), new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.72 }));
   tFountainWater.position.set(cx, 30, cz); g.add(tFountainWater);
 
+  // Couple Picnic Blanket in the park
+  const blanket = new THREE.Mesh(new THREE.BoxGeometry(66, 1.6, 52), new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.85 }));
+  blanket.position.set(cx - 115, 2.4, cz + 115); blanket.receiveShadow = true; g.add(blanket);
+  const basket = new THREE.Mesh(new THREE.BoxGeometry(16, 12, 12), new THREE.MeshStandardMaterial({ color: 0xb45309 }));
+  basket.position.set(cx - 115, 8, cz + 96); g.add(basket);
+  tPicnicSpot = { x: cx - 115 + WORLD_OFFSET, y: cz + 115 + WORLD_OFFSET };
+
   // Interactable Benches with exact seat coordinates & facing angles
   tParkBenches = [];
   const wood = new THREE.MeshStandardMaterial({ color: 0x78350f });
@@ -738,7 +743,7 @@ function buildPlayground() {
   const sand = new THREE.Mesh(new THREE.BoxGeometry(pw, 1.8, pd), new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 1 }));
   sand.position.set(cx, 0.9, cz); sand.receiveShadow = true; g.add(sand);
 
-  // Slide (interactable)
+  // Slide (interactable, world-space Z clamped to chute)
   const sMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.4 });
   const plat = new THREE.Mesh(new THREE.BoxGeometry(28, 4, 28), sMat);
   plat.position.set(cx - 85, 38, cz - 20); g.add(plat);
@@ -748,26 +753,42 @@ function buildPlayground() {
   }
   const chute = new THREE.Mesh(new THREE.BoxGeometry(22, 4, 62), new THREE.MeshStandardMaterial({ color: 0x3b82f6, roughness: 0.3 }));
   chute.position.set(cx - 85, 20, cz + 18); chute.rotation.x = 0.58; chute.castShadow = true; g.add(chute);
-  tSlideSpot = { x: cx - 85 + WORLD_OFFSET, y: cz - 20 + WORLD_OFFSET, endY: cz + 42 + WORLD_OFFSET };
+  tSlideSpot = {
+    x: cx - 85 + WORLD_OFFSET,
+    y: cz - 14 + WORLD_OFFSET,
+    startZ: cz - 14,
+    endZ: cz + 38
+  };
 
-  // Swing set frame (animated & interactable)
+  // Twin Couple Swing Set (2 seats: left & right, both can swing simultaneously)
   const metal = new THREE.MeshStandardMaterial({ color: 0x0f766e });
-  const bar = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.2, 86, 8), metal);
+  const bar = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.2, 104, 8), metal);
   bar.rotation.z = Math.PI / 2; bar.position.set(cx + 55, 58, cz - 25); g.add(bar);
-  for (const ox of [-40, 40]) {
+  for (const ox of [-48, 48]) {
     const leg = new THREE.Mesh(new THREE.CylinderGeometry(3, 3, 62, 8), metal);
     leg.position.set(cx + 55 + ox, 29, cz - 25); g.add(leg);
   }
   tSwingGroup = new THREE.Group();
   tSwingGroup.position.set(cx + 55, 58, cz - 25);
-  for (const sx of [-16, 16]) {
-    const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 42, 6), metal);
-    rope.position.set(sx, -21, 0); tSwingGroup.add(rope);
-    const seat = new THREE.Mesh(new THREE.BoxGeometry(16, 3, 12), new THREE.MeshStandardMaterial({ color: 0xf59e0b }));
-    seat.position.set(sx, -42, 0); tSwingGroup.add(seat);
+  const ropeLen = 42;
+  for (const sx of [-20, 20]) {
+    for (const ro of [-5, 5]) {
+      const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, ropeLen, 6), metal);
+      rope.position.set(sx + ro, -ropeLen / 2, 0); tSwingGroup.add(rope);
+    }
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(18, 3.2, 14), new THREE.MeshStandardMaterial({ color: 0xf59e0b }));
+    seat.position.set(sx, -ropeLen, 0); seat.castShadow = true; tSwingGroup.add(seat);
   }
   g.add(tSwingGroup);
-  tSwingSpot = { x: cx + 55 + WORLD_OFFSET, y: cz - 25 + WORLD_OFFSET, pivotX: cx + 55, pivotY: 58, pivotZ: cz - 25 };
+  tSwingSpot = {
+    x: cx + 55 + WORLD_OFFSET,
+    y: cz - 25 + WORLD_OFFSET,
+    pivotX: cx + 55,
+    pivotY: 58,
+    pivotZ: cz - 25,
+    ropeLen,
+    seats: { left: -20, right: 20 }
+  };
 
   // Seesaw
   const pivot = new THREE.Mesh(new THREE.ConeGeometry(10, 14, 6), metal);
@@ -1228,7 +1249,7 @@ function animateEnvironment(dt, nowSec) {
     tFountainWater.scale.set(1, s, 1);
   }
   const swingingNow = performance.now() < playerPose.until && playerPose.type === 'swing';
-  if (tSwingGroup) tSwingGroup.rotation.x = Math.sin(nowSec * 2.4) * (swingingNow ? 0.58 : 0.14);
+  if (tSwingGroup) tSwingGroup.rotation.x = Math.sin(nowSec * 2.4) * (swingingNow ? 0.52 : 0.12);
   if (tCampFlame) {
     const f = 0.9 + Math.sin(nowSec * 12) * 0.2;
     tCampFlame.scale.set(f, 0.85 + Math.cos(nowSec * 9) * 0.25, f);
@@ -1554,6 +1575,13 @@ function getNearbyMannequin() {
   }
   return null;
 }
+function getNearbyRemotePartner() {
+  const remotes = window.farmRemotePlayers || {};
+  for (const [id, rp] of Object.entries(remotes)) {
+    if (Math.hypot(farmPlayer.x - (rp.x || 0), farmPlayer.y - (rp.y || 0)) < 74) return { id, rp };
+  }
+  return null;
+}
 function getNearbyWell() {
   return Math.hypot(farmPlayer.x - (VILLAGE_WELL.tx + 0.5) * FARM_TILE, farmPlayer.y - (VILLAGE_WELL.ty + 0.5) * FARM_TILE) < 76;
 }
@@ -1563,11 +1591,25 @@ function getNearbyBench() {
   }
   return null;
 }
+function getNearbyPicnic() {
+  return tPicnicSpot && Math.hypot(farmPlayer.x - tPicnicSpot.x, farmPlayer.y - tPicnicSpot.y) < 68;
+}
 function getNearbySlide() {
-  return tSlideSpot && Math.hypot(farmPlayer.x - tSlideSpot.x, farmPlayer.y - tSlideSpot.y) < 64;
+  return tSlideSpot && Math.hypot(farmPlayer.x - tSlideSpot.x, farmPlayer.y - tSlideSpot.y) < 68;
 }
 function getNearbySwing() {
-  return tSwingSpot && Math.hypot(farmPlayer.x - tSwingSpot.x, farmPlayer.y - tSwingSpot.y) < 64;
+  return tSwingSpot && Math.hypot(farmPlayer.x - tSwingSpot.x, farmPlayer.y - tSwingSpot.y) < 72;
+}
+function pickFreeSwingSeat() {
+  const remotes = Object.values(window.farmRemotePlayers || {});
+  const remoteLeft = remotes.some(r => r.poseType === 'swing' && r.swingSeat === 'left');
+  const remoteRight = remotes.some(r => r.poseType === 'swing' && r.swingSeat === 'right');
+  const px = farmPlayer.x - WORLD_OFFSET;
+  const swingCenterX = tSwingSpot ? tSwingSpot.pivotX : px;
+  if (!remoteLeft && !remoteRight) return px <= swingCenterX ? 'left' : 'right';
+  if (!remoteLeft) return 'left';
+  if (!remoteRight) return 'right';
+  return 'left';
 }
 function getNearbyCampfire() {
   return Math.hypot(farmPlayer.x - (CAMPFIRE_POS.tx + 0.5) * FARM_TILE, farmPlayer.y - (CAMPFIRE_POS.ty + 0.5) * FARM_TILE) < 68;
@@ -1605,10 +1647,10 @@ function getNearbyAnimal() {
   return null;
 }
 
-// Contextual action button icon (fixes hoe showing for every action)
 function getContextualActionIcon() {
   if (performance.now() < playerPose.until) {
     if (playerPose.type === 'bench') return '🪑';
+    if (playerPose.type === 'picnic') return '🧺';
     if (playerPose.type === 'swing') return '🎈';
     if (playerPose.type === 'slide') return '🛝';
     if (playerPose.type === 'fish') return '🐟';
@@ -1617,12 +1659,15 @@ function getContextualActionIcon() {
   if (man || isInsideDressShop(farmPlayer.x, farmPlayer.y)) return '👗';
   if (getNearbySlide()) return '🛝';
   if (getNearbySwing()) return '🎈';
+  if (getNearbyPicnic()) return '🧺';
   if (getNearbyBench()) return '🪑';
   if (getNearbyCampfire()) return '🔥';
   if (getNearbyTempleBell()) return '🔔';
   if (getNearbyNoticeBoard()) return '📋';
   if (isOnPierEnd()) return '🎣';
   if (getNearbyWell()) return '💧';
+  const partner = getNearbyRemotePartner();
+  if (partner && Object.values(giftBag).some(c => c > 0)) return '💝';
   const shop = getNearbyShop();
   if (shop) return shop.icon;
   const mob = getNearbyMob();
@@ -1666,7 +1711,7 @@ window.startFarm = async () => {
 window.stopFarm = () => {
   if (!window.farmActive) return;
   window.farmActive = false; farmJoystick.active = false; camOrbit.active = false;
-  playerPose.until = 0;
+  playerPose.until = 0; farmPlayer.poseType = null; farmPlayer.swingSeat = null;
   document.body.classList.remove('farm-active'); shopOverlay?.classList.remove('open');
   suppressLegacyLowerDock(false);
   if (dockEl) dockEl.style.display = 'none';
@@ -1687,9 +1732,8 @@ function useFarmTool() {
   if (!window.farmActive) return;
   const nowMs = Date.now(), nowPerf = performance.now(), p3 = to3D(farmPlayer.x, farmPlayer.y);
 
-  // Tap action again while in a pose to stand up early
   if (nowPerf < playerPose.until && playerPose.type !== 'slide') {
-    playerPose.until = 0;
+    playerPose.until = 0; farmPlayer.poseType = null; farmPlayer.swingSeat = null;
     showToastSafe('Stood up', 800);
     syncActionButtonIcon(true);
     return;
@@ -1701,29 +1745,58 @@ function useFarmTool() {
   const slide = getNearbySlide();
   if (slide) {
     if (nowMs < interactionCooldowns.slide) return;
-    interactionCooldowns.slide = nowMs + 2500;
+    interactionCooldowns.slide = nowMs + 2200;
     farmStamina = Math.min(100, farmStamina + 10); updateStaminaHUD();
-    playerPose = { type: 'slide', until: nowPerf + 1400, x: slide.x, y: slide.y, angle: Math.PI / 2, startTime: nowPerf };
+    playerPose = { type: 'slide', until: nowPerf + 1400, x: slide.x, y: slide.y, angle: Math.PI / 2, startTime: nowPerf, seat: 'left' };
+    farmPlayer.poseType = 'slide';
     addFloatingText(p3.wx, 52, p3.wz, 'Wheeee! 🛝', '#38bdf8');
-    showToastSafe('Sliding down the slide! +10 Stamina', 1400); return;
+    showToastSafe('Sliding down! +10 Stamina', 1400); return;
   }
   const swingSpot = getNearbySwing();
   if (swingSpot) {
     if (nowMs < interactionCooldowns.swing) return;
-    interactionCooldowns.swing = nowMs + 2000;
+    interactionCooldowns.swing = nowMs + 1600;
+    const seat = pickFreeSwingSeat();
     farmStamina = Math.min(100, farmStamina + 12); updateStaminaHUD();
-    playerPose = { type: 'swing', until: nowPerf + 7000, x: swingSpot.x, y: swingSpot.y, angle: Math.PI / 2, startTime: nowPerf };
-    addFloatingText(p3.wx, 52, p3.wz, 'Swinging! 🎈', '#fde047');
-    showToastSafe('Sitting on the swing! Move to stand up', 1600); return;
+    playerPose = { type: 'swing', until: nowPerf + 9000, x: swingSpot.x, y: swingSpot.y, angle: Math.PI / 2, startTime: nowPerf, seat };
+    farmPlayer.poseType = 'swing'; farmPlayer.swingSeat = seat;
+    addFloatingText(p3.wx, 52, p3.wz, `Swinging (${seat})! 🎈`, '#fde047');
+    showToastSafe(`Sitting on ${seat} swing! Both seats work for couples`, 1700); return;
+  }
+  const picnic = getNearbyPicnic();
+  if (picnic) {
+    if (nowMs < interactionCooldowns.picnic) return;
+    interactionCooldowns.picnic = nowMs + 2000;
+    farmStamina = Math.min(100, farmStamina + 25); updateStaminaHUD();
+    playerPose = { type: 'picnic', until: nowPerf + 9000, x: picnic.x - 14, y: picnic.y, angle: 0, startTime: nowPerf, seat: 'left' };
+    farmPlayer.poseType = 'picnic';
+    addFloatingText(p3.wx, 48, p3.wz, '❤️ Picnic +25', '#fda4af');
+    showToastSafe('Picnic date! +25 Stamina', 1500); return;
   }
   const bench = getNearbyBench();
   if (bench) {
     if (nowMs < interactionCooldowns.bench) return;
     interactionCooldowns.bench = nowMs + 2000;
     farmStamina = Math.min(100, farmStamina + 20); updateStaminaHUD();
-    playerPose = { type: 'bench', until: nowPerf + 8000, x: bench.x, y: bench.y, angle: bench.faceAngle, startTime: nowPerf };
+    playerPose = { type: 'bench', until: nowPerf + 8000, x: bench.x, y: bench.y, angle: bench.faceAngle, startTime: nowPerf, seat: 'left' };
+    farmPlayer.poseType = 'bench';
     addFloatingText(p3.wx, 46, p3.wz, '+20 Stamina 🪑', '#86efac');
     showToastSafe('Sitting on the bench! Move to stand up', 1600); return;
+  }
+  const partner = getNearbyRemotePartner();
+  if (partner && nowMs > interactionCooldowns.gift) {
+    const giftEntry = Object.entries(giftBag).find(([, c]) => c > 0);
+    if (giftEntry) {
+      const [gid] = giftEntry;
+      giftBag[gid]--;
+      sentGifts[gid] = (sentGifts[gid] || 0) + 1;
+      interactionCooldowns.gift = nowMs + 2500;
+      const gDef = SHOP_GIFTS[gid];
+      addFloatingText(p3.wx, 58, p3.wz, `💝 Sent ${gDef?.icon || '🎁'}`, '#fda4af');
+      showToastSafe(`Sent ${gDef?.name || 'gift'}!`, 1600);
+      if (!isRoomActiveSafe()) saveFarmLocal();
+      return;
+    }
   }
   if (getNearbyCampfire()) {
     if (nowMs < interactionCooldowns.camp) return;
@@ -1751,7 +1824,8 @@ function useFarmTool() {
   if (isOnPierEnd()) {
     if (nowMs < interactionCooldowns.fish) return;
     interactionCooldowns.fish = nowMs + 3200;
-    playerPose = { type: 'fish', until: nowPerf + 2200, x: farmPlayer.x, y: farmPlayer.y, angle: Math.PI / 2, startTime: nowPerf };
+    playerPose = { type: 'fish', until: nowPerf + 2200, x: farmPlayer.x, y: farmPlayer.y, angle: Math.PI / 2, startTime: nowPerf, seat: 'left' };
+    farmPlayer.poseType = 'fish';
     const reward = 8 + Math.floor(Math.random() * 14);
     farmGold += reward; if (farmGoldEl) farmGoldEl.textContent = String(farmGold);
     window.syncFarmGold?.(farmGold);
@@ -1881,7 +1955,13 @@ if (farmActionBtn) farmActionBtn.onclick = useFarmTool;
 
 function stepFarm(dt) {
   const now = performance.now(), nowEpoch = Date.now();
-  if (farmStamina < 100) { farmStamina = Math.min(100, farmStamina + dt * 1.2); updateStaminaHUD(); }
+  if (farmStamina < 100) {
+    const regen = (now < playerPose.until && playerPose.type === 'picnic') ? 3.5 : 1.2;
+    farmStamina = Math.min(100, farmStamina + dt * regen); updateStaminaHUD();
+  }
+  if (now >= playerPose.until && farmPlayer.poseType) {
+    farmPlayer.poseType = null; farmPlayer.swingSeat = null;
+  }
 
   for (const tr of villageTrees) {
     if (tr.hp <= 0 && nowEpoch - tr.cutAt > tr.respawnMs) tr.hp = tr.maxHp;
@@ -1931,8 +2011,9 @@ function stepFarm(dt) {
     const rawX = farmJoystick.dx / farmJoystick.radius, rawY = farmJoystick.dy / farmJoystick.radius;
     const mag = Math.min(1, Math.hypot(rawX, rawY));
     if (mag > 0.08) {
-      // Moving cancels any sitting / swinging / fishing pose
-      if (now < playerPose.until && playerPose.type !== 'slide') playerPose.until = 0;
+      if (now < playerPose.until && playerPose.type !== 'slide') {
+        playerPose.until = 0; farmPlayer.poseType = null; farmPlayer.swingSeat = null;
+      }
       const nxInput = rawX / Math.max(1, Math.hypot(rawX, rawY)), nyInput = rawY / Math.max(1, Math.hypot(rawX, rawY));
       const fwdX = -Math.sin(camOrbit.yaw), fwdZ = -Math.cos(camOrbit.yaw);
       const rightX = Math.cos(camOrbit.yaw), rightZ = -Math.sin(camOrbit.yaw);
@@ -1959,12 +2040,14 @@ function stepFarm(dt) {
   const man = getNearbyMannequin(), shop = getNearbyShop(), tree = getNearbyTree(), mob = getNearbyMob(), npc = getNearbyNpc(), animal = getNearbyAnimal();
   if (farmZoneEl) {
     if (now < playerPose.until && playerPose.type === 'bench') farmZoneEl.textContent = '🪑 Sitting on Bench';
-    else if (now < playerPose.until && playerPose.type === 'swing') farmZoneEl.textContent = '🎈 Swinging';
+    else if (now < playerPose.until && playerPose.type === 'picnic') farmZoneEl.textContent = '🧺 Couple Picnic';
+    else if (now < playerPose.until && playerPose.type === 'swing') farmZoneEl.textContent = `🎈 Swinging (${playerPose.seat})`;
     else if (now < playerPose.until && playerPose.type === 'slide') farmZoneEl.textContent = '🛝 Sliding';
     else if (man) farmZoneEl.textContent = `👗 ${man.outfit.name} (${man.outfit.price}g)`;
     else if (isInsideDressShop(farmPlayer.x, farmPlayer.y)) farmZoneEl.textContent = '👗 Dress Boutique';
     else if (getNearbySlide()) farmZoneEl.textContent = '🛝 Slide (Action)';
-    else if (getNearbySwing()) farmZoneEl.textContent = '🎈 Swings (Action)';
+    else if (getNearbySwing()) farmZoneEl.textContent = '🎈 Twin Swings (2P)';
+    else if (getNearbyPicnic()) farmZoneEl.textContent = '🧺 Picnic (+25)';
     else if (getNearbyBench()) farmZoneEl.textContent = '🪑 Park Bench (+20)';
     else if (getNearbyCampfire()) farmZoneEl.textContent = '🔥 Campfire (+25)';
     else if (getNearbyTempleBell()) farmZoneEl.textContent = '🛕 Ring Bell (+10g)';
@@ -2052,6 +2135,24 @@ function drawHudOverlay(vw, vh) {
   }
 }
 
+function computeSwingPoseTransform(seatKey) {
+  if (!tSwingSpot || !tSwingGroup) return null;
+  const swAng = tSwingGroup.rotation.x;
+  const sx = tSwingSpot.seats[seatKey] ?? tSwingSpot.seats.left;
+  // Rotate seat vector around local X axis by swAng
+  const localY = -tSwingSpot.ropeLen;
+  const rotY = localY * Math.cos(swAng);
+  const rotZ = -localY * Math.sin(swAng);
+  return {
+    x: tSwingSpot.pivotX + sx,
+    y: tSwingSpot.pivotY + rotY - 26,
+    z: tSwingSpot.pivotZ + rotZ,
+    rotY: 0,
+    legX: -Math.PI / 2.3 + swAng * 0.35,
+    armX: -0.45
+  };
+}
+
 window.renderFarm = () => {
   if (!tRenderer || !tScene || !tCamera) return;
   const vw = window.innerWidth, vh = window.innerHeight, nowMs = Date.now(), nowPerf = performance.now();
@@ -2074,29 +2175,31 @@ window.renderFarm = () => {
   const p3 = to3D(farmPlayer.x, farmPlayer.y);
   let drawX = p3.wx, drawY = 0, drawZ = p3.wz, drawRotY = -farmPlayer.angle + Math.PI / 2;
   let legX = 0, armX = 0;
+  let seatedPose = false;
 
   if (nowPerf < playerPose.until) {
     const pose3 = to3D(playerPose.x, playerPose.y);
     if (playerPose.type === 'bench') {
       drawX = pose3.wx; drawZ = pose3.wz; drawY = 10;
       drawRotY = -playerPose.angle + Math.PI / 2;
-      legX = -Math.PI / 2.2; armX = -0.35;
-    } else if (playerPose.type === 'swing' && tSwingSpot) {
-      const swAng = tSwingGroup ? tSwingGroup.rotation.x : 0;
-      const ropeLen = 42;
-      drawX = tSwingSpot.pivotX;
-      drawY = tSwingSpot.pivotY - Math.cos(swAng) * ropeLen - 26;
-      drawZ = tSwingSpot.pivotZ + Math.sin(swAng) * ropeLen;
+      legX = -Math.PI / 2.2; armX = -0.35; seatedPose = true;
+    } else if (playerPose.type === 'picnic') {
+      drawX = pose3.wx; drawZ = pose3.wz; drawY = 3;
       drawRotY = 0;
-      legX = -Math.PI / 2.3 + swAng * 0.4; armX = -0.45;
+      legX = -Math.PI / 2.1; armX = -0.4; seatedPose = true;
+    } else if (playerPose.type === 'swing' && tSwingSpot) {
+      const sp = computeSwingPoseTransform(playerPose.seat);
+      if (sp) {
+        drawX = sp.x; drawY = sp.y; drawZ = sp.z; drawRotY = sp.rotY;
+        legX = sp.legX; armX = sp.armX; seatedPose = true;
+      }
     } else if (playerPose.type === 'slide' && tSlideSpot) {
       const tProg = 1 - Math.max(0, (playerPose.until - nowPerf) / 1400);
-      const end3 = to3D(tSlideSpot.x, tSlideSpot.endY);
-      drawX = pose3.wx;
-      drawZ = pose3.wz + (end3.wz - pose3.wz) * tProg;
-      drawY = 34 * (1 - tProg) + 4;
+      drawX = tSlideSpot.x - WORLD_OFFSET;
+      drawZ = tSlideSpot.startZ + (tSlideSpot.endZ - tSlideSpot.startZ) * tProg;
+      drawY = 32 * (1 - tProg) + 4;
       drawRotY = 0;
-      legX = -0.55; armX = -0.6;
+      legX = -0.65; armX = -0.6;
     } else if (playerPose.type === 'fish') {
       drawY = 6; legX = -0.25; armX = -1.15 + Math.sin(nowPerf * 0.01) * 0.18;
     }
@@ -2107,7 +2210,7 @@ window.renderFarm = () => {
 
   tPlayerRig.root.position.set(drawX, drawY, drawZ);
   tPlayerRig.root.rotation.y = drawRotY;
-  if (nowPerf < playerPose.until && (playerPose.type === 'bench' || playerPose.type === 'swing')) {
+  if (seatedPose) {
     tPlayerRig.leftLeg.rotation.x = legX; tPlayerRig.rightLeg.rotation.x = legX;
     tPlayerRig.leftArm.rotation.x = armX; tPlayerRig.rightArm.rotation.x = armX;
   } else {
@@ -2135,9 +2238,22 @@ window.renderFarm = () => {
       const rig = makeAvatarRig(OUTFIT_COLORS[(rp.paletteIdx || 1) % OUTFIT_COLORS.length], !!rp.wearingDress);
       tRemoteRigs[id] = rig; tScene.add(rig.root);
     }
+    const rRig = tRemoteRigs[id];
+    if (rp.poseType === 'swing' && tSwingSpot) {
+      const sp = computeSwingPoseTransform(rp.swingSeat === 'left' ? 'left' : 'right');
+      if (sp) {
+        rRig.root.position.set(sp.x, sp.y, sp.z);
+        rRig.root.rotation.y = sp.rotY;
+        rRig.leftLeg.rotation.x = sp.legX; rRig.rightLeg.rotation.x = sp.legX;
+        rRig.leftArm.rotation.x = sp.armX; rRig.rightArm.rotation.x = sp.armX;
+        continue;
+      }
+    }
     const r3 = to3D(rp.x || 0, rp.y || 0);
-    tRemoteRigs[id].root.position.set(r3.wx, 0, r3.wz);
-    tRemoteRigs[id].root.rotation.y = -(rp.angle || 0) + Math.PI / 2;
+    rRig.root.position.set(r3.wx, 0, r3.wz);
+    rRig.root.rotation.y = -(rp.angle || 0) + Math.PI / 2;
+    rRig.leftLeg.rotation.x = 0; rRig.rightLeg.rotation.x = 0;
+    rRig.leftArm.rotation.x = 0; rRig.rightArm.rotation.x = 0;
   }
   for (const id of Object.keys(tRemoteRigs)) {
     if (!remotes[id]) { tScene.remove(tRemoteRigs[id].root); delete tRemoteRigs[id]; }
@@ -2158,15 +2274,17 @@ window.renderFarm = () => {
   });
   sync3DFarmTiles(nowMs);
 
+  // Clamp camera height & focus so sliding or swinging never clips into sky/ocean
+  const focusY = Math.max(22, Math.min(48, drawY + 26));
   const horiz = Math.cos(camOrbit.pitch) * camOrbit.dist;
   const targetCamX = drawX + Math.sin(camOrbit.yaw) * horiz;
-  const targetCamY = Math.max(48, Math.sin(camOrbit.pitch) * camOrbit.dist);
+  const targetCamY = Math.max(62, Math.min(540, Math.sin(camOrbit.pitch) * camOrbit.dist + drawY * 0.35));
   const targetCamZ = drawZ + Math.cos(camOrbit.yaw) * horiz;
   camCurrentPos.x += (targetCamX - camCurrentPos.x) * 0.16;
   camCurrentPos.y += (targetCamY - camCurrentPos.y) * 0.16;
   camCurrentPos.z += (targetCamZ - camCurrentPos.z) * 0.16;
   tCamera.position.set(camCurrentPos.x, camCurrentPos.y, camCurrentPos.z);
-  tCamera.lookAt(drawX, 28, drawZ);
+  tCamera.lookAt(drawX, focusY, drawZ);
   tRenderer.render(tScene, tCamera); drawHudOverlay(vw, vh);
 };
 
