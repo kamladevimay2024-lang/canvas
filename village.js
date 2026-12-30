@@ -22,15 +22,15 @@ const FARM_TOOL_ICONS = { hoe: '⛏️', turnip: '🌱', strawberry: '🍓', sun
 const OUTFIT_COLORS = [0x2563eb, 0xdc2626, 0x16a34a, 0x9333ea];
 
 const VILLAGE_HOUSES = [
-  { tx: 2, ty: 2, w: 3, h: 2, roof: 0xb91c1c },
-  { tx: 8, ty: 2, w: 3, h: 2, roof: 0x0f766e },
-  { tx: 20, ty: 2, w: 3, h: 2, roof: 0x1d4ed8 },
-  { tx: 2, ty: 11, w: 3, h: 2, roof: 0x7c2d12 },
-  { tx: 2, ty: 22, w: 3, h: 2, roof: 0x047857 },
-  { tx: 10, ty: 22, w: 3, h: 2, roof: 0x6d28d9 },
-  { tx: 20, ty: 22, w: 3, h: 2, roof: 0x9a3412 },
-  { tx: 31, ty: 6, w: 3, h: 2, roof: 0xbe123c },
-  { tx: 31, ty: 26, w: 3, h: 2, roof: 0x0369a1 }
+  { tx: 2, ty: 2, w: 3, h: 2, roof: 0xb91c1c, wall: 0xf8fafc },
+  { tx: 8, ty: 2, w: 3, h: 2, roof: 0x0f766e, wall: 0xfef3c7 },
+  { tx: 20, ty: 2, w: 3, h: 2, roof: 0x1d4ed8, wall: 0xf1f5f9 },
+  { tx: 2, ty: 11, w: 3, h: 2, roof: 0x7c2d12, wall: 0xfde68a },
+  { tx: 2, ty: 22, w: 3, h: 2, roof: 0x047857, wall: 0xecfdf5 },
+  { tx: 10, ty: 22, w: 3, h: 2, roof: 0x6d28d9, wall: 0xf3e8ff },
+  { tx: 20, ty: 22, w: 3, h: 2, roof: 0x9a3412, wall: 0xffedd5 },
+  { tx: 31, ty: 6, w: 3, h: 2, roof: 0xbe123c, wall: 0xffe4e6 },
+  { tx: 31, ty: 26, w: 3, h: 2, roof: 0x0369a1, wall: 0xe0f2fe }
 ];
 const VILLAGE_SHOPS = [
   { id: 'gifts', name: 'GIFT SHOP', icon: '🎁', tx: 14, ty: 2, w: 4, h: 2, roof: 0xb83b5e, doorX: 16 },
@@ -53,10 +53,13 @@ let farmRAF = null, farmLastTime = 0, farmLastSync = 0;
 let farmTool = 'hoe', farmGold = 10, farmStamina = 100, lastMarketTipAt = 0;
 let giftBag = {}, foodBag = {}, receivedGifts = [], sentGifts = {}, shopTab = 'gifts';
 let farmPlayer = { x: 11.5 * FARM_TILE, y: 14 * FARM_TILE, angle: -Math.PI / 2, paletteIdx: 0, walkPhase: 0, moving: false };
-let farmJoystick = { active: false, pointerId: null, originX: 0, originY: 0, knobX: 0, knobY: 0, radius: 52, dx: 0, dy: 0 };
+
+// Dual-control input: left joystick + right camera orbit
+let farmJoystick = { active: false, pointerId: null, originX: 0, originY: 0, knobX: 0, knobY: 0, radius: 54, dx: 0, dy: 0 };
+let camOrbit = { active: false, pointerId: null, lastX: 0, lastY: 0, yaw: 0.35, pitch: 0.68, dist: 310 };
 
 const AI_NPCS = [
-  { id: 'aarav', name: 'Aarav', x: 12 * FARM_TILE, y: 7 * FARM_TILE, homeX: 12 * FARM_TILE, homeY: 7 * FARM_TILE, tx: 14 * FARM_TILE, ty: 7 * FARM_TILE, angle: 0, walkPhase: 0, moving: false, pauseAt: 0, paletteIdx: 2, lines: ['Full 3D village looks awesome!', 'Cross the wooden bridge east.', 'Cows graze near the south meadow.'] },
+  { id: 'aarav', name: 'Aarav', x: 12 * FARM_TILE, y: 7 * FARM_TILE, homeX: 12 * FARM_TILE, homeY: 7 * FARM_TILE, tx: 14 * FARM_TILE, ty: 7 * FARM_TILE, angle: 0, walkPhase: 0, moving: false, pauseAt: 0, paletteIdx: 2, lines: ['Drag the right side to orbit camera!', 'Cross the wooden bridge east.', 'Cows graze near the south meadow.'] },
   { id: 'meera', name: 'Meera', x: 16 * FARM_TILE, y: 5 * FARM_TILE, homeX: 16 * FARM_TILE, homeY: 5 * FARM_TILE, tx: 13 * FARM_TILE, ty: 6 * FARM_TILE, angle: Math.PI, walkPhase: 0, moving: false, pauseAt: 0, paletteIdx: 3, lines: ['Walk up to the Gift Shop door!', 'Watered crops grow fastest.', 'Lanterns light up the night.'] },
   { id: 'kabir', name: 'Kabir', x: 21 * FARM_TILE, y: 17 * FARM_TILE, homeX: 21 * FARM_TILE, homeY: 17 * FARM_TILE, tx: 19 * FARM_TILE, ty: 17 * FARM_TILE, angle: Math.PI, walkPhase: 0, moving: false, pauseAt: 0, paletteIdx: 1, lines: ['Food Shop door is right here!', 'Chai restores +60 stamina.', 'Royal Thali refills to 100.'] },
   { id: 'diya', name: 'Diya', x: 30 * FARM_TILE, y: 14 * FARM_TILE, homeX: 30 * FARM_TILE, homeY: 14 * FARM_TILE, tx: 32 * FARM_TILE, ty: 16 * FARM_TILE, angle: 0, walkPhase: 0, moving: false, pauseAt: 0, paletteIdx: 0, lines: ['Nice view across the river!', 'More cottages on this bank.', 'Watch the mini-map for friends.'] }
@@ -85,93 +88,171 @@ const btnOpenShopEl = document.getElementById('btnOpenShop');
 let prevShopBtnDisplay = '';
 
 // Three.js state
-let threeLoaded = false, threeLoading = false;
-let tRenderer = null, tScene = null, tCamera = null, tSun = null, tAmbient = null;
-let tPlayerMesh = null, tRemoteMeshes = {}, tNpcMeshes = {}, tAnimalMeshes = [], tTileMeshes = {};
+let threeLoading = null;
+let tRenderer = null, tScene = null, tCamera = null, tSun = null, tAmbient = null, tRiverMesh = null;
+let tPlayerRig = null, tRemoteRigs = {}, tNpcRigs = {}, tAnimalMeshes = [], tTileMeshes = {}, tLanternLights = [];
 let tCanvasEl = null, tHudCanvas = null, tHudCtx = null;
 const WORLD_OFFSET = FARM_SIZE / 2;
 
 function to3D(x, y) { return { wx: x - WORLD_OFFSET, wz: y - WORLD_OFFSET }; }
 
 function loadThreeJS() {
-  if (window.THREE) { threeLoaded = true; return Promise.resolve(); }
+  if (window.THREE) return Promise.resolve();
   if (threeLoading) return threeLoading;
   threeLoading = new Promise((resolve, reject) => {
     const s = document.createElement('script');
     s.src = 'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';
-    s.onload = () => { threeLoaded = true; resolve(); };
+    s.onload = resolve;
     s.onerror = reject;
     document.head.appendChild(s);
   });
   return threeLoading;
 }
 
-function makeAvatar3D(colorHex, wearingDress = false) {
-  const g = new THREE.Group();
-  const bodyMat = new THREE.MeshStandardMaterial({ color: wearingDress ? 0xec4899 : colorHex, roughness: 0.6 });
-  const skinMat = new THREE.MeshStandardMaterial({ color: 0xf1c29b, roughness: 0.7 });
-  const hatMat = new THREE.MeshStandardMaterial({ color: wearingDress ? 0xfbcfe8 : 0xeab308, roughness: 0.5 });
-
-  const legs = new THREE.Mesh(new THREE.BoxGeometry(14, 16, 10), new THREE.MeshStandardMaterial({ color: 0x1e3a8a }));
-  legs.position.y = 8; legs.castShadow = true; g.add(legs);
-
-  const torso = new THREE.Mesh(wearingDress ? new THREE.ConeGeometry(16, 28, 12) : new THREE.BoxGeometry(20, 22, 14), bodyMat);
-  torso.position.y = wearingDress ? 18 : 25; torso.castShadow = true; g.add(torso);
-
-  const head = new THREE.Mesh(new THREE.SphereGeometry(10, 14, 14), skinMat);
-  head.position.y = 44; head.castShadow = true; g.add(head);
-
-  const hat = new THREE.Mesh(new THREE.CylinderGeometry(14, 16, 5, 14), hatMat);
-  hat.position.y = 53; g.add(hat);
-  const hatTop = new THREE.Mesh(new THREE.CylinderGeometry(8, 9, 8, 12), hatMat);
-  hatTop.position.y = 58; g.add(hatTop);
-
-  return g;
+// Procedural Canvas Textures
+function makeGrassTexture() {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = '#4d8b3b'; g.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 1800; i++) {
+    const x = Math.random() * 256, y = Math.random() * 256;
+    g.fillStyle = Math.random() > 0.5 ? 'rgba(134,239,172,0.16)' : 'rgba(20,83,45,0.22)';
+    g.fillRect(x, y, 2, 6);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(22, 22);
+  return tex;
 }
 
-function makeAnimal3D(a) {
+function makeWoodTexture(base = '#9a6133', plank = '#5c3422') {
+  const c = document.createElement('canvas'); c.width = 128; c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = base; g.fillRect(0, 0, 128, 128);
+  g.fillStyle = plank;
+  for (let y = 0; y < 128; y += 16) g.fillRect(0, y, 128, 2);
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(3, 3);
+  return tex;
+}
+
+function makeSignTexture(icon, title, bg) {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = '#3b2414'; g.fillRect(0, 0, 512, 128);
+  g.strokeStyle = '#eab308'; g.lineWidth = 8; g.strokeRect(6, 6, 500, 116);
+  g.fillStyle = bg; g.fillRect(14, 14, 484, 100);
+  g.fillStyle = '#1e1b18'; g.font = 'bold 54px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(`${icon} ${title}`, 256, 68);
+  return new THREE.CanvasTexture(c);
+}
+
+// Detailed Character Rig
+function makeAvatarRig(colorHex, wearingDress = false) {
+  const root = new THREE.Group();
+  const bodyMat = new THREE.MeshStandardMaterial({ color: wearingDress ? 0xec4899 : colorHex, roughness: 0.55 });
+  const pantsMat = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.75 });
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xf1c29b, roughness: 0.65 });
+  const hairMat = new THREE.MeshStandardMaterial({ color: 0x3f2314, roughness: 0.85 });
+  const hatMat = new THREE.MeshStandardMaterial({ color: wearingDress ? 0xfbcfe8 : 0xeab308, roughness: 0.45 });
+
+  const leftLeg = new THREE.Mesh(new THREE.BoxGeometry(6.5, 16, 7), pantsMat);
+  leftLeg.position.set(-5, 8, 0); leftLeg.castShadow = true; root.add(leftLeg);
+  const rightLeg = new THREE.Mesh(new THREE.BoxGeometry(6.5, 16, 7), pantsMat);
+  rightLeg.position.set(5, 8, 0); rightLeg.castShadow = true; root.add(rightLeg);
+
+  const torso = new THREE.Mesh(
+    wearingDress ? new THREE.ConeGeometry(15, 27, 14) : new THREE.BoxGeometry(19, 20, 12),
+    bodyMat
+  );
+  torso.position.y = wearingDress ? 19 : 25; torso.castShadow = true; root.add(torso);
+
+  const leftArm = new THREE.Mesh(new THREE.BoxGeometry(5.5, 15, 5.5), skinMat);
+  leftArm.position.set(-12.5, 26, 0); leftArm.castShadow = true; root.add(leftArm);
+  const rightArm = new THREE.Mesh(new THREE.BoxGeometry(5.5, 15, 5.5), skinMat);
+  rightArm.position.set(12.5, 26, 0); rightArm.castShadow = true; root.add(rightArm);
+
+  const headGroup = new THREE.Group();
+  headGroup.position.y = 44;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(9.5, 16, 16), skinMat);
+  head.castShadow = true; headGroup.add(head);
+
+  const hair = new THREE.Mesh(new THREE.SphereGeometry(10, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.58), hairMat);
+  hair.position.y = 1.5; headGroup.add(hair);
+
+  const brim = new THREE.Mesh(new THREE.CylinderGeometry(15.5, 16.5, 2.6, 18), hatMat);
+  brim.position.y = 8; brim.castShadow = true; headGroup.add(brim);
+  const crown = new THREE.Mesh(new THREE.CylinderGeometry(7.5, 9.5, 8, 16), hatMat);
+  crown.position.y = 13; crown.castShadow = true; headGroup.add(crown);
+
+  root.add(headGroup);
+  return { root, leftLeg, rightLeg, leftArm, rightArm, headGroup };
+}
+
+// Detailed Animal Mesh
+function makeAnimalMesh(a) {
   const g = new THREE.Group();
-  const mat = new THREE.MeshStandardMaterial({ color: a.color, roughness: 0.8 });
-  const s = a.kind === 'chicken' ? 0.55 : (a.kind === 'sheep' ? 0.85 : 1.1);
-  const body = new THREE.Mesh(new THREE.BoxGeometry(22 * s, 14 * s, 14 * s), mat);
+  const mat = new THREE.MeshStandardMaterial({ color: a.color, roughness: 0.78 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x292524, roughness: 0.8 });
+  const s = a.kind === 'chicken' ? 0.58 : (a.kind === 'sheep' ? 0.88 : 1.15);
+
+  const body = new THREE.Mesh(new THREE.BoxGeometry(24 * s, 14 * s, 15 * s), mat);
   body.position.y = 12 * s; body.castShadow = true; g.add(body);
-  const head = new THREE.Mesh(new THREE.BoxGeometry(10 * s, 10 * s, 10 * s), mat);
-  head.position.set(13 * s, 18 * s, 0); g.add(head);
+
+  const head = new THREE.Mesh(new THREE.BoxGeometry(10 * s, 10 * s, 11 * s), mat);
+  head.position.set(14 * s, 18 * s, 0); head.castShadow = true; g.add(head);
+
+  if (a.kind === 'cow') {
+    const spot = new THREE.Mesh(new THREE.BoxGeometry(10 * s, 14.4 * s, 8 * s), darkMat);
+    spot.position.set(-2 * s, 12 * s, 0); g.add(spot);
+    const horn = new THREE.Mesh(new THREE.ConeGeometry(2 * s, 6 * s, 6), new THREE.MeshStandardMaterial({ color: 0xfef3c7 }));
+    horn.position.set(14 * s, 25 * s, 4 * s); g.add(horn);
+  } else if (a.kind === 'chicken') {
+    const comb = new THREE.Mesh(new THREE.BoxGeometry(5 * s, 5 * s, 3 * s), new THREE.MeshStandardMaterial({ color: 0xdc2626 }));
+    comb.position.set(14 * s, 25 * s, 0); g.add(comb);
+  }
+
+  for (const lx of [-8 * s, 8 * s]) for (const lz of [-5 * s, 5 * s]) {
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(1.8 * s, 1.8 * s, 8 * s, 6), darkMat);
+    leg.position.set(lx, 4 * s, lz); g.add(leg);
+  }
   return g;
 }
 
+// Detailed Building + Signboard
 function makeBuilding3D(b, isShop) {
   const g = new THREE.Group();
-  const bw = b.w * FARM_TILE, bd = b.h * FARM_TILE, bh = isShop ? 68 : 54;
+  const bw = b.w * FARM_TILE, bd = b.h * FARM_TILE, bh = isShop ? 74 : 58;
   const cx = (b.tx + b.w / 2) * FARM_TILE - WORLD_OFFSET;
   const cz = (b.ty + b.h / 2) * FARM_TILE - WORLD_OFFSET;
 
   const walls = new THREE.Mesh(
-    new THREE.BoxGeometry(bw - 6, bh, bd - 6),
-    new THREE.MeshStandardMaterial({ color: isShop ? 0xf5e6c8 : 0xe2e8f0, roughness: 0.8 })
+    new THREE.BoxGeometry(bw - 8, bh, bd - 8),
+    new THREE.MeshStandardMaterial({ color: b.wall || 0xf5e6c8, roughness: 0.82 })
   );
   walls.position.set(cx, bh / 2, cz); walls.castShadow = true; walls.receiveShadow = true; g.add(walls);
 
   const roof = new THREE.Mesh(
-    new THREE.ConeGeometry(Math.max(bw, bd) * 0.72, 34, 4),
-    new THREE.MeshStandardMaterial({ color: b.roof, roughness: 0.6 })
+    new THREE.ConeGeometry(Math.max(bw, bd) * 0.74, 38, 4),
+    new THREE.MeshStandardMaterial({ color: b.roof, roughness: 0.55 })
   );
-  roof.rotation.y = Math.PI / 4;
-  roof.position.set(cx, bh + 17, cz); roof.castShadow = true; g.add(roof);
+  roof.rotation.y = Math.PI / 4; roof.position.set(cx, bh + 19, cz); roof.castShadow = true; g.add(roof);
 
-  // Door
-  const door = new THREE.Mesh(
-    new THREE.BoxGeometry(26, 36, 4),
-    new THREE.MeshStandardMaterial({ color: 0x5c3422 })
-  );
-  door.position.set(cx, 18, cz + (bd - 6) / 2 + 1); g.add(door);
+  const door = new THREE.Mesh(new THREE.BoxGeometry(28, 38, 5), new THREE.MeshStandardMaterial({ color: 0x5c3422 }));
+  door.position.set(cx, 19, cz + (bd - 8) / 2 + 1.5); g.add(door);
+
+  const winMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xf59e0b, emissiveIntensity: 0.25 });
+  for (const wx of [-bw * 0.28, bw * 0.28]) {
+    const win = new THREE.Mesh(new THREE.BoxGeometry(22, 18, 4), winMat);
+    win.position.set(cx + wx, 38, cz + (bd - 8) / 2 + 1); g.add(win);
+  }
 
   if (isShop) {
-    const awning = new THREE.Mesh(
-      new THREE.BoxGeometry(bw - 2, 6, 22),
-      new THREE.MeshStandardMaterial({ color: b.roof })
-    );
-    awning.position.set(cx, 44, cz + (bd - 6) / 2 + 10); g.add(awning);
+    const awning = new THREE.Mesh(new THREE.BoxGeometry(bw - 2, 7, 26), new THREE.MeshStandardMaterial({ color: b.roof }));
+    awning.position.set(cx, 48, cz + (bd - 8) / 2 + 12); awning.castShadow = true; g.add(awning);
+
+    const signTex = makeSignTexture(b.icon, b.name, '#fef3c7');
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(bw * 0.88, 28), new THREE.MeshBasicMaterial({ map: signTex, side: THREE.DoubleSide }));
+    sign.position.set(cx, bh + 30, cz + (bd - 8) / 2 + 6); g.add(sign);
   }
   return g;
 }
@@ -179,12 +260,10 @@ function makeBuilding3D(b, isShop) {
 function build3DScene() {
   if (tRenderer) return;
   tCanvasEl = document.createElement('canvas');
-  tCanvasEl.id = 'village3dCanvas';
   tCanvasEl.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;z-index:1;pointer-events:none;display:block;';
   document.body.appendChild(tCanvasEl);
 
   tHudCanvas = document.createElement('canvas');
-  tHudCanvas.id = 'villageHudOverlay';
   tHudCanvas.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;z-index:2;pointer-events:none;display:block;';
   document.body.appendChild(tHudCanvas);
   tHudCtx = tHudCanvas.getContext('2d');
@@ -195,64 +274,63 @@ function build3DScene() {
   tRenderer.shadowMap.enabled = true;
 
   tScene = new THREE.Scene();
-  tScene.background = new THREE.Color(0x87ceeb);
-  tScene.fog = new THREE.Fog(0x87ceeb, 700, 1900);
+  tScene.background = new THREE.Color(0x7cc6fe);
+  tScene.fog = new THREE.FogExp2(0x7cc6fe, 0.00072);
 
-  tCamera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 1, 3000);
+  tCamera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 1, 3200);
 
-  tAmbient = new THREE.HemisphereLight(0xffffff, 0x3b6e35, 0.85);
+  tAmbient = new THREE.HemisphereLight(0xdff4ff, 0x3b6e35, 0.9);
   tScene.add(tAmbient);
-  tSun = new THREE.DirectionalLight(0xfff4d6, 0.9);
-  tSun.position.set(450, 700, 350);
+  tSun = new THREE.DirectionalLight(0xfff4d6, 0.95);
+  tSun.position.set(480, 760, 380);
   tSun.castShadow = true;
   tScene.add(tSun);
 
-  // Base Grass Ground
   const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(FARM_SIZE + 800, FARM_SIZE + 800),
-    new THREE.MeshStandardMaterial({ color: 0x48813a, roughness: 1 })
+    new THREE.PlaneGeometry(FARM_SIZE + 1000, FARM_SIZE + 1000),
+    new THREE.MeshStandardMaterial({ map: makeGrassTexture(), roughness: 1 })
   );
   ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; tScene.add(ground);
 
-  // Paths
   const pathMat = new THREE.MeshStandardMaterial({ color: 0xc9a473, roughness: 0.95 });
   const addPath = (x1, y1, x2, y2) => {
     const w = (x2 - x1 + 1) * FARM_TILE, d = (y2 - y1 + 1) * FARM_TILE;
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, 2, d), pathMat);
-    m.position.set(((x1 + x2 + 1) / 2) * FARM_TILE - WORLD_OFFSET, 1, ((y1 + y2 + 1) / 2) * FARM_TILE - WORLD_OFFSET);
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, 2.2, d), pathMat);
+    m.position.set(((x1 + x2 + 1) / 2) * FARM_TILE - WORLD_OFFSET, 1.1, ((y1 + y2 + 1) / 2) * FARM_TILE - WORLD_OFFSET);
     m.receiveShadow = true; tScene.add(m);
   };
   addPath(4, 6, 32, 6); addPath(4, 14, 32, 14); addPath(4, 21, 32, 21); addPath(11, 6, 12, 21);
 
-  // River & Wooden Bridge
+  // River & Wood-Plank Bridge
   const rw = (RIVER_MAX_TX - RIVER_MIN_TX + 1) * FARM_TILE;
-  const river = new THREE.Mesh(new THREE.BoxGeometry(rw, 4, FARM_SIZE), new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.25, metalness: 0.2 }));
-  river.position.set(((RIVER_MIN_TX + RIVER_MAX_TX + 1) / 2) * FARM_TILE - WORLD_OFFSET, 1.5, 0);
-  tScene.add(river);
+  tRiverMesh = new THREE.Mesh(new THREE.BoxGeometry(rw, 4, FARM_SIZE), new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.2, metalness: 0.25 }));
+  tRiverMesh.position.set(((RIVER_MIN_TX + RIVER_MAX_TX + 1) / 2) * FARM_TILE - WORLD_OFFSET, 1.2, 0);
+  tScene.add(tRiverMesh);
+
   const bd = (BRIDGE_MAX_TY - BRIDGE_MIN_TY + 1) * FARM_TILE;
-  const bridge = new THREE.Mesh(new THREE.BoxGeometry(rw + 14, 8, bd), new THREE.MeshStandardMaterial({ color: 0x9a6133, roughness: 0.85 }));
+  const bridgeTex = makeWoodTexture('#a66f42', '#4a2e1b');
+  const bridge = new THREE.Mesh(new THREE.BoxGeometry(rw + 16, 8, bd), new THREE.MeshStandardMaterial({ map: bridgeTex, roughness: 0.8 }));
   bridge.position.set(((RIVER_MIN_TX + RIVER_MAX_TX + 1) / 2) * FARM_TILE - WORLD_OFFSET, 6, ((BRIDGE_MIN_TY + BRIDGE_MAX_TY + 1) / 2) * FARM_TILE - WORLD_OFFSET);
-  tScene.add(bridge);
+  bridge.castShadow = true; bridge.receiveShadow = true; tScene.add(bridge);
 
   // Pond
-  const pond = new THREE.Mesh(
-    new THREE.BoxGeometry(POND_RECT.w * FARM_TILE, 4, POND_RECT.h * FARM_TILE),
-    new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.2 })
-  );
-  pond.position.set((POND_RECT.tx + POND_RECT.w / 2) * FARM_TILE - WORLD_OFFSET, 1.5, (POND_RECT.ty + POND_RECT.h / 2) * FARM_TILE - WORLD_OFFSET);
+  const pond = new THREE.Mesh(new THREE.CylinderGeometry(FARM_TILE * 1.45, FARM_TILE * 1.55, 4, 20), new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.18 }));
+  pond.position.set((POND_RECT.tx + POND_RECT.w / 2) * FARM_TILE - WORLD_OFFSET, 1.6, (POND_RECT.ty + POND_RECT.h / 2) * FARM_TILE - WORLD_OFFSET);
   tScene.add(pond);
 
-  // Farm Plot Base + 3D Wood Plank Fence
+  // Compact Fenced Farm Plot
   const fx = PLOT_MIN_X * FARM_TILE - WORLD_OFFSET, fz = PLOT_MIN_Y * FARM_TILE - WORLD_OFFSET;
   const fw = (PLOT_MAX_X - PLOT_MIN_X + 1) * FARM_TILE, fd = (PLOT_MAX_Y - PLOT_MIN_Y + 1) * FARM_TILE;
   const farmBase = new THREE.Mesh(new THREE.BoxGeometry(fw, 2, fd), new THREE.MeshStandardMaterial({ color: 0x5c9c49, roughness: 1 }));
   farmBase.position.set(fx + fw / 2, 1, fz + fd / 2); farmBase.receiveShadow = true; tScene.add(farmBase);
 
-  const woodMat = new THREE.MeshStandardMaterial({ color: 0x9a6133, roughness: 0.8 });
+  const woodMat = new THREE.MeshStandardMaterial({ map: makeWoodTexture('#b47a44', '#45240e'), roughness: 0.78 });
   const addFenceSeg = (x1, z1, x2, z2) => {
     const len = Math.hypot(x2 - x1, z2 - z1), ang = Math.atan2(z2 - z1, x2 - x1);
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(len, 6, 5), woodMat);
-    rail.position.set((x1 + x2) / 2, 14, (z1 + z2) / 2); rail.rotation.y = -ang; rail.castShadow = true; tScene.add(rail);
+    for (const ry of [10, 18]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(len, 4.2, 4.5), woodMat);
+      rail.position.set((x1 + x2) / 2, ry, (z1 + z2) / 2); rail.rotation.y = -ang; rail.castShadow = true; tScene.add(rail);
+    }
   };
   const gx1 = fx + fw / 2 - FARM_TILE, gx2 = fx + fw / 2 + FARM_TILE;
   addFenceSeg(fx, fz, gx1, fz); addFenceSeg(gx2, fz, fx + fw, fz);
@@ -262,46 +340,57 @@ function build3DScene() {
   for (let px = fx; px <= fx + fw; px += FARM_TILE) {
     if (px <= gx1 || px >= gx2) {
       for (const pz of [fz, fz + fd]) {
-        const post = new THREE.Mesh(new THREE.BoxGeometry(9, 26, 9), woodMat);
-        post.position.set(px, 13, pz); post.castShadow = true; tScene.add(post);
+        const post = new THREE.Mesh(new THREE.BoxGeometry(9, 27, 9), woodMat);
+        post.position.set(px, 13.5, pz); post.castShadow = true; tScene.add(post);
       }
     }
   }
   for (let pz = fz + FARM_TILE; pz < fz + fd; pz += FARM_TILE) {
     for (const px of [fx, fx + fw]) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(9, 26, 9), woodMat);
-      post.position.set(px, 13, pz); post.castShadow = true; tScene.add(post);
+      const post = new THREE.Mesh(new THREE.BoxGeometry(9, 27, 9), woodMat);
+      post.position.set(px, 13.5, pz); post.castShadow = true; tScene.add(post);
     }
   }
 
-  // Buildings & Shops
   for (const h of VILLAGE_HOUSES) tScene.add(makeBuilding3D(h, false));
   for (const s of VILLAGE_SHOPS) tScene.add(makeBuilding3D(s, true));
 
-  // Trees
-  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6b3e26 });
-  const leafMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.9 });
+  // Layered Trees
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6b3e26, roughness: 0.9 });
+  const leafA = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.85 });
+  const leafB = new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.85 });
   for (const [ttx, tty] of VILLAGE_TREES) {
     const cx = (ttx + 0.5) * FARM_TILE - WORLD_OFFSET, cz = (tty + 0.5) * FARM_TILE - WORLD_OFFSET;
-    const tr = new THREE.Mesh(new THREE.CylinderGeometry(6, 8, 42, 7), trunkMat);
-    tr.position.set(cx, 21, cz); tr.castShadow = true; tScene.add(tr);
-    const lf = new THREE.Mesh(new THREE.DodecahedronGeometry(26), leafMat);
-    lf.position.set(cx, 54, cz); lf.castShadow = true; tScene.add(lf);
+    const tr = new THREE.Mesh(new THREE.CylinderGeometry(6, 9, 44, 8), trunkMat);
+    tr.position.set(cx, 22, cz); tr.castShadow = true; tScene.add(tr);
+    const c1 = new THREE.Mesh(new THREE.ConeGeometry(28, 42, 8), leafA);
+    c1.position.set(cx, 54, cz); c1.castShadow = true; tScene.add(c1);
+    const c2 = new THREE.Mesh(new THREE.ConeGeometry(21, 34, 8), leafB);
+    c2.position.set(cx, 74, cz); c2.castShadow = true; tScene.add(c2);
   }
 
-  // Player, NPCs & Animals
-  tPlayerMesh = makeAvatar3D(OUTFIT_COLORS[farmPlayer.paletteIdx % OUTFIT_COLORS.length], window.farmWearingDress);
-  tScene.add(tPlayerMesh);
+  tPlayerRig = makeAvatarRig(OUTFIT_COLORS[farmPlayer.paletteIdx % OUTFIT_COLORS.length], window.farmWearingDress);
+  tScene.add(tPlayerRig.root);
 
   for (const n of AI_NPCS) {
-    const m = makeAvatar3D(OUTFIT_COLORS[n.paletteIdx % OUTFIT_COLORS.length], false);
-    tNpcMeshes[n.id] = m; tScene.add(m);
+    const rig = makeAvatarRig(OUTFIT_COLORS[n.paletteIdx % OUTFIT_COLORS.length], false);
+    tNpcRigs[n.id] = rig; tScene.add(rig.root);
   }
-  tAnimalMeshes = FARM_ANIMALS.map(a => { const m = makeAnimal3D(a); tScene.add(m); return m; });
+  tAnimalMeshes = FARM_ANIMALS.map(a => { const m = makeAnimalMesh(a); tScene.add(m); return m; });
+}
+
+function animateRig(rig, p, timeSec) {
+  const s = p.moving ? Math.sin(p.walkPhase || timeSec * 10) * 0.65 : 0;
+  rig.leftLeg.rotation.x = s; rig.rightLeg.rotation.x = -s;
+  rig.leftArm.rotation.x = -s * 0.8; rig.rightArm.rotation.x = s * 0.8;
+  rig.headGroup.rotation.y = Math.sin(timeSec * 2) * 0.08;
 }
 
 function sync3DFarmTiles(nowMs) {
   if (!tScene) return;
+  for (const l of tLanternLights) tScene.remove(l);
+  tLanternLights = [];
+
   for (const [key, tile] of Object.entries(window.farmTiles)) {
     const [tx, ty] = key.split('_').map(Number);
     const cx = (tx + 0.5) * FARM_TILE - WORLD_OFFSET, cz = (ty + 0.5) * FARM_TILE - WORLD_OFFSET;
@@ -316,13 +405,15 @@ function sync3DFarmTiles(nowMs) {
 
     if (entry.extra) { entry.group.remove(entry.extra); entry.extra = null; }
     if (tile.lantern) {
-      const lamp = new THREE.Mesh(new THREE.SphereGeometry(10, 10, 10), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
-      lamp.position.set(cx, 20, cz); entry.extra = lamp; entry.group.add(lamp);
+      const lamp = new THREE.Mesh(new THREE.SphereGeometry(9, 12, 12), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+      lamp.position.set(cx, 24, cz); entry.extra = lamp; entry.group.add(lamp);
+      const pt = new THREE.PointLight(0xffb703, 1.4, 190);
+      pt.position.set(cx, 28, cz); tScene.add(pt); tLanternLights.push(pt);
     } else if (tile.crop) {
       const def = CROPS[tile.crop];
-      const prog = tile.watered ? Math.min(1, (nowMs - (tile.plantedAt || nowMs)) / def.growMs) : 0.1;
-      const h = 8 + prog * 22;
-      const crop = new THREE.Mesh(new THREE.CylinderGeometry(prog >= 1 ? 12 : 4, 6, h, 8), new THREE.MeshStandardMaterial({ color: prog >= 1 ? def.color : 0x22c55e }));
+      const prog = tile.watered ? Math.min(1, (nowMs - (tile.plantedAt || nowMs)) / def.growMs) : 0.12;
+      const h = 8 + prog * 24;
+      const crop = new THREE.Mesh(new THREE.ConeGeometry(prog >= 1 ? 12 : 5, h, 7), new THREE.MeshStandardMaterial({ color: prog >= 1 ? def.color : 0x22c55e }));
       crop.position.set(cx, 4 + h / 2, cz); entry.extra = crop; entry.group.add(crop);
     }
   }
@@ -331,8 +422,8 @@ function sync3DFarmTiles(nowMs) {
 window.setFarmGoldRemote = g => { farmGold = g; farmGoldEl.textContent = String(g); if (shopOverlay.classList.contains('open')) renderShopModal(); };
 function updateStaminaHUD() { const pct = Math.max(0, Math.min(100, Math.round(farmStamina))); staminaFillEl.style.width = `${pct}%`; staminaFillEl.style.background = pct > 45 ? '#22c55e' : (pct > 20 ? '#f59e0b' : '#ef4444'); staminaTextEl.textContent = String(pct); if (shopStaminaEl) shopStaminaEl.textContent = String(pct); }
 function consumeStamina(cost) { if (farmStamina < cost) { window.canvasState.showToast('Low stamina! Buy food at Food Shop', 1500); return false; } farmStamina = Math.max(0, farmStamina - cost); updateStaminaHUD(); return true; }
-function saveFarmLocal() { try { localStorage.setItem('canvas_farm_local_v6', JSON.stringify({ gold: farmGold, stamina: farmStamina, tiles: window.farmTiles, bag: giftBag, foodBag, wearingDress: window.farmWearingDress })); } catch (e) {} }
-function loadFarmLocal() { try { const raw = localStorage.getItem('canvas_farm_local_v6'); if (!raw) return; const d = JSON.parse(raw); if (Number.isFinite(d.gold)) farmGold = d.gold; if (Number.isFinite(d.stamina)) farmStamina = d.stamina; if (d.tiles) window.farmTiles = d.tiles; if (d.bag) giftBag = d.bag; if (d.foodBag) foodBag = d.foodBag; window.farmWearingDress = !!d.wearingDress; } catch (e) {} }
+function saveFarmLocal() { try { localStorage.setItem('canvas_farm_local_v7', JSON.stringify({ gold: farmGold, stamina: farmStamina, tiles: window.farmTiles, bag: giftBag, foodBag, wearingDress: window.farmWearingDress })); } catch (e) {} }
+function loadFarmLocal() { try { const raw = localStorage.getItem('canvas_farm_local_v7'); if (!raw) return; const d = JSON.parse(raw); if (Number.isFinite(d.gold)) farmGold = d.gold; if (Number.isFinite(d.stamina)) farmStamina = d.stamina; if (d.tiles) window.farmTiles = d.tiles; if (d.bag) giftBag = d.bag; if (d.foodBag) foodBag = d.foodBag; window.farmWearingDress = !!d.wearingDress; } catch (e) {} }
 function updateGiftBadge() { giftBadgeEl.textContent = String(receivedGifts.filter(g => g.status !== 'used').length); }
 
 function renderShopModal() {
@@ -375,7 +466,7 @@ function renderShopModal() {
       const actions = document.createElement('div'); actions.style.display = 'flex'; actions.style.gap = '6px';
       if (id === 'dress') {
         const wBtn = document.createElement('button'); wBtn.className = 'shop-buy alt'; wBtn.textContent = window.farmWearingDress ? 'Take Off' : 'Wear';
-        wBtn.onclick = () => { window.farmWearingDress = !window.farmWearingDress; if (tPlayerMesh && tScene) { tScene.remove(tPlayerMesh); tPlayerMesh = makeAvatar3D(OUTFIT_COLORS[farmPlayer.paletteIdx % OUTFIT_COLORS.length], window.farmWearingDress); tScene.add(tPlayerMesh); } if (!window.canvasState.roomActive) saveFarmLocal(); window.syncFarmPlayer?.(farmPlayer, farmTool); renderShopModal(); };
+        wBtn.onclick = () => { window.farmWearingDress = !window.farmWearingDress; if (tPlayerRig && tScene) { tScene.remove(tPlayerRig.root); tPlayerRig = makeAvatarRig(OUTFIT_COLORS[farmPlayer.paletteIdx % OUTFIT_COLORS.length], window.farmWearingDress); tScene.add(tPlayerRig.root); } if (!window.canvasState.roomActive) saveFarmLocal(); window.syncFarmPlayer?.(farmPlayer, farmTool); renderShopModal(); };
         actions.appendChild(wBtn);
       }
       const sBtn = document.createElement('button'); sBtn.className = 'shop-buy'; sBtn.textContent = peers.length ? 'Gift' : 'No Friend'; sBtn.disabled = !peers.length || !window.canvasState.roomActive;
@@ -452,7 +543,7 @@ window.startFarm = async () => {
 
 window.stopFarm = () => {
   if (!window.farmActive) return;
-  window.farmActive = false; farmJoystick.active = false; window.farmRemotePlayers = {};
+  window.farmActive = false; farmJoystick.active = false; camOrbit.active = false; window.farmRemotePlayers = {};
   document.body.classList.remove('farm-active'); shopOverlay.classList.remove('open');
   if (btnOpenShopEl) btnOpenShopEl.style.display = prevShopBtnDisplay;
   if (tCanvasEl) tCanvasEl.style.display = 'none';
@@ -489,29 +580,39 @@ farmActionBtn.onclick = useFarmTool;
 function stepFarm(dt) {
   const now = performance.now();
   if (farmStamina < 100) { farmStamina = Math.min(100, farmStamina + dt * 1.2); updateStaminaHUD(); }
+
   for (const n of AI_NPCS) {
     if (now < n.pauseAt) { n.moving = false; continue; }
     const dx = n.tx - n.x, dy = n.ty - n.y, dist = Math.hypot(dx, dy);
     if (dist < 10) { n.moving = false; n.pauseAt = now + 1800 + Math.random() * 2400; const ang = Math.random() * Math.PI * 2, rad = 90 + Math.random() * 120; n.tx = Math.max(FARM_TILE * 2, Math.min(FARM_SIZE - FARM_TILE * 2, n.homeX + Math.cos(ang) * rad)); n.ty = Math.max(FARM_TILE * 2, Math.min(FARM_SIZE - FARM_TILE * 2, n.homeY + Math.sin(ang) * rad)); continue; }
     const step = Math.min(dist, 56 * dt), nx = n.x + (dx / dist) * step, ny = n.y + (dy / dist) * step;
-    if (!isSolidVillageTile(Math.floor(nx / FARM_TILE), Math.floor(ny / FARM_TILE))) { n.x = nx; n.y = ny; n.angle = Math.atan2(dy, dx); n.moving = true; } else { n.tx = n.homeX; n.ty = n.homeY; }
+    if (!isSolidVillageTile(Math.floor(nx / FARM_TILE), Math.floor(ny / FARM_TILE))) { n.x = nx; n.y = ny; n.angle = Math.atan2(dy, dx); n.moving = true; n.walkPhase += dt * 9; } else { n.tx = n.homeX; n.ty = n.homeY; }
   }
+
   for (const a of FARM_ANIMALS) {
-    a.bob += dt * 4;
+    a.bob += dt * 4.5;
     if (now < a.pauseAt) continue;
     const dx = a.tx - a.x, dy = a.ty - a.y, dist = Math.hypot(dx, dy);
     if (dist < 8) { a.pauseAt = now + 2200 + Math.random() * 3200; const ang = Math.random() * Math.PI * 2, rad = 60 + Math.random() * 110; a.tx = Math.max(FARM_TILE * 2, Math.min(FARM_SIZE - FARM_TILE * 2, a.hx + Math.cos(ang) * rad)); a.ty = Math.max(FARM_TILE * 2, Math.min(FARM_SIZE - FARM_TILE * 2, a.hy + Math.sin(ang) * rad)); continue; }
     const step = Math.min(dist, 34 * dt), nx = a.x + (dx / dist) * step, ny = a.y + (dy / dist) * step;
     if (!isSolidVillageTile(Math.floor(nx / FARM_TILE), Math.floor(ny / FARM_TILE)) && !isFarmPlotTile(Math.floor(nx / FARM_TILE), Math.floor(ny / FARM_TILE))) { a.x = nx; a.y = ny; } else { a.tx = a.hx; a.ty = a.hy; }
   }
+
   for (const [cid, rp] of Object.entries(window.farmRemotePlayers)) {
-    if (!rp || now - (rp.lastSeen || now) > 8000) { delete window.farmRemotePlayers[cid]; if (tRemoteMeshes[cid]) { tScene.remove(tRemoteMeshes[cid]); delete tRemoteMeshes[cid]; } continue; }
+    if (!rp || now - (rp.lastSeen || now) > 8000) { delete window.farmRemotePlayers[cid]; if (tRemoteRigs[cid]) { tScene.remove(tRemoteRigs[cid].root); delete tRemoteRigs[cid]; } continue; }
     const a = Math.min(1, dt * 14); rp.x += ((rp.tx ?? rp.x) - rp.x) * a; rp.y += ((rp.ty ?? rp.y) - rp.y) * a;
   }
+
+  // Camera-relative movement
   if (farmJoystick.active && (farmJoystick.dx || farmJoystick.dy)) {
-    const mag = Math.min(1, Math.hypot(farmJoystick.dx, farmJoystick.dy) / farmJoystick.radius), ang = Math.atan2(farmJoystick.dy, farmJoystick.dx);
-    farmPlayer.angle = ang; farmPlayer.moving = mag > 0.12;
-    const speed = 190 * mag, nx = Math.max(18, Math.min(FARM_SIZE - 18, farmPlayer.x + Math.cos(ang) * speed * dt)), ny = Math.max(18, Math.min(FARM_SIZE - 18, farmPlayer.y + Math.sin(ang) * speed * dt));
+    const mag = Math.min(1, Math.hypot(farmJoystick.dx, farmJoystick.dy) / farmJoystick.radius);
+    const joyAng = Math.atan2(farmJoystick.dy, farmJoystick.dx);
+    const moveAng = joyAng + camOrbit.yaw - Math.PI / 2;
+    farmPlayer.angle = moveAng; farmPlayer.moving = mag > 0.12;
+    if (farmPlayer.moving) farmPlayer.walkPhase += dt * 11 * mag;
+    const speed = 195 * mag;
+    const nx = Math.max(18, Math.min(FARM_SIZE - 18, farmPlayer.x + Math.cos(moveAng) * speed * dt));
+    const ny = Math.max(18, Math.min(FARM_SIZE - 18, farmPlayer.y + Math.sin(moveAng) * speed * dt));
     if (!isSolidVillageTile(Math.floor(nx / FARM_TILE), Math.floor(farmPlayer.y / FARM_TILE))) farmPlayer.x = nx;
     if (!isSolidVillageTile(Math.floor(farmPlayer.x / FARM_TILE), Math.floor(ny / FARM_TILE))) farmPlayer.y = ny;
   } else farmPlayer.moving = false;
@@ -530,7 +631,6 @@ function drawHudOverlay(vw, vh) {
   if (tHudCanvas.width !== vw * dpr || tHudCanvas.height !== vh * dpr) { tHudCanvas.width = vw * dpr; tHudCanvas.height = vh * dpr; }
   tHudCtx.setTransform(dpr, 0, 0, dpr, 0, 0); tHudCtx.clearRect(0, 0, vw, vh);
 
-  // Corner mini-map
   const mapSize = Math.min(132, Math.max(96, Math.round(vw * 0.25))), mx = vw - mapSize - 12, my = 12, scale = mapSize / FARM_SIZE;
   tHudCtx.fillStyle = 'rgba(15, 28, 18, 0.88)'; tHudCtx.strokeStyle = '#d4a373'; tHudCtx.lineWidth = 2.5;
   tHudCtx.beginPath(); tHudCtx.roundRect(mx, my, mapSize, mapSize, 10); tHudCtx.fill(); tHudCtx.stroke();
@@ -547,35 +647,53 @@ function drawHudOverlay(vw, vh) {
   tHudCtx.restore();
 
   if (farmJoystick.active) {
-    tHudCtx.strokeStyle = 'rgba(255,255,255,0.4)'; tHudCtx.beginPath(); tHudCtx.arc(farmJoystick.originX, farmJoystick.originY, farmJoystick.radius, 0, Math.PI * 2); tHudCtx.stroke();
-    tHudCtx.fillStyle = 'rgba(22, 163, 74, 0.85)'; tHudCtx.beginPath(); tHudCtx.arc(farmJoystick.knobX, farmJoystick.knobY, 20, 0, Math.PI * 2); tHudCtx.fill();
+    tHudCtx.strokeStyle = 'rgba(255,255,255,0.42)'; tHudCtx.lineWidth = 2;
+    tHudCtx.beginPath(); tHudCtx.arc(farmJoystick.originX, farmJoystick.originY, farmJoystick.radius, 0, Math.PI * 2); tHudCtx.stroke();
+    tHudCtx.fillStyle = 'rgba(22, 163, 74, 0.88)';
+    tHudCtx.beginPath(); tHudCtx.arc(farmJoystick.knobX, farmJoystick.knobY, 21, 0, Math.PI * 2); tHudCtx.fill();
   }
 }
 
 window.renderFarm = () => {
   if (!tRenderer || !tScene || !tCamera) return;
-  const vw = window.innerWidth, vh = window.innerHeight, nowMs = Date.now();
+  const vw = window.innerWidth, vh = window.innerHeight, nowMs = Date.now(), timeSec = nowMs * 0.001;
   const cycle = (nowMs % 120000) / 120000, nightAmt = Math.max(0, Math.sin((cycle - 0.5) * Math.PI * 2));
-  const skyColor = nightAmt > 0.35 ? 0x0f172a : 0x87ceeb;
+  const skyColor = nightAmt > 0.35 ? 0x0f172a : 0x7cc6fe;
   tScene.background.setHex(skyColor); tScene.fog.color.setHex(skyColor);
-  tAmbient.intensity = 0.9 - nightAmt * 0.5; tSun.intensity = 0.95 - nightAmt * 0.65;
+  tAmbient.intensity = 0.92 - nightAmt * 0.55; tSun.intensity = 0.98 - nightAmt * 0.7;
 
   const p3 = to3D(farmPlayer.x, farmPlayer.y);
-  tPlayerMesh.position.set(p3.wx, 0, p3.wz); tPlayerMesh.rotation.y = -farmPlayer.angle + Math.PI / 2;
+  tPlayerRig.root.position.set(p3.wx, 0, p3.wz);
+  tPlayerRig.root.rotation.y = -farmPlayer.angle + Math.PI / 2;
+  animateRig(tPlayerRig, farmPlayer, timeSec);
 
-  for (const n of AI_NPCS) { const n3 = to3D(n.x, n.y); tNpcMeshes[n.id].position.set(n3.wx, 0, n3.wz); tNpcMeshes[n.id].rotation.y = -n.angle + Math.PI / 2; }
-  FARM_ANIMALS.forEach((a, i) => { const a3 = to3D(a.x, a.y); tAnimalMeshes[i].position.set(a3.wx, Math.abs(Math.sin(a.bob)) * 3, a3.wz); });
+  for (const n of AI_NPCS) {
+    const n3 = to3D(n.x, n.y), rig = tNpcRigs[n.id];
+    rig.root.position.set(n3.wx, 0, n3.wz); rig.root.rotation.y = -n.angle + Math.PI / 2;
+    animateRig(rig, n, timeSec);
+  }
+  FARM_ANIMALS.forEach((a, i) => {
+    const a3 = to3D(a.x, a.y), m = tAnimalMeshes[i];
+    m.position.set(a3.wx, Math.abs(Math.sin(a.bob)) * 3.5, a3.wz);
+    m.rotation.y = -Math.atan2(a.ty - a.y, a.tx - a.x);
+  });
 
   for (const [cid, rp] of Object.entries(window.farmRemotePlayers)) {
-    if (!tRemoteMeshes[cid]) { tRemoteMeshes[cid] = makeAvatar3D(0xf472b6, !!rp.wearingDress); tScene.add(tRemoteMeshes[cid]); }
-    const r3 = to3D(rp.x, rp.y); tRemoteMeshes[cid].position.set(r3.wx, 0, r3.wz);
+    if (!tRemoteRigs[cid]) { const rig = makeAvatarRig(0xf472b6, !!rp.wearingDress); tRemoteRigs[cid] = rig; tScene.add(rig.root); }
+    const r3 = to3D(rp.x, rp.y); tRemoteRigs[cid].root.position.set(r3.wx, 0, r3.wz);
+    animateRig(tRemoteRigs[cid], rp, timeSec);
   }
 
   sync3DFarmTiles(nowMs);
 
-  // Smooth third-person angled 3D follow camera
-  tCamera.position.set(p3.wx, 250, p3.wz + 290);
-  tCamera.lookAt(p3.wx, 20, p3.wz);
+  // Orbiting third-person camera
+  const horiz = Math.cos(camOrbit.pitch) * camOrbit.dist;
+  const cx = p3.wx + Math.sin(camOrbit.yaw) * horiz;
+  const cz = p3.wz + Math.cos(camOrbit.yaw) * horiz;
+  const cy = Math.max(48, Math.sin(camOrbit.pitch) * camOrbit.dist);
+  tCamera.position.set(cx, cy, cz);
+  tCamera.lookAt(p3.wx, 28, p3.wz);
+
   tRenderer.setSize(vw, vh, false);
   tCamera.aspect = vw / vh; tCamera.updateProjectionMatrix();
   tRenderer.render(tScene, tCamera);
@@ -583,7 +701,32 @@ window.renderFarm = () => {
 };
 
 function farmLoop(now) { if (!window.farmActive) return; const dt = Math.min(0.05, Math.max(0.001, (now - farmLastTime) / 1000)); farmLastTime = now; stepFarm(dt); window.renderFarm(); if (now - farmLastSync > 90) { farmLastSync = now; window.syncFarmPlayer?.(farmPlayer, farmTool); } farmRAF = requestAnimationFrame(farmLoop); }
-function updateFarmJoystick(sx, sy) { const dx = sx - farmJoystick.originX, dy = sy - farmJoystick.originY, dist = Math.hypot(dx, dy); farmJoystick.dx = dx; farmJoystick.dy = dy; if (dist > 4) { const c = Math.min(dist, farmJoystick.radius); farmJoystick.knobX = farmJoystick.originX + (dx / dist) * c; farmJoystick.knobY = farmJoystick.originY + (dy / dist) * c; } }
-window.farmPointerDown = e => { canvas.setPointerCapture(e.pointerId); farmJoystick = { active: true, pointerId: e.pointerId, originX: e.clientX, originY: e.clientY, knobX: e.clientX, knobY: e.clientY, radius: 52, dx: 0, dy: 0 }; };
-window.farmPointerMove = e => { if (farmJoystick.active && farmJoystick.pointerId === e.pointerId) updateFarmJoystick(e.clientX, e.clientY); };
-window.farmPointerUp = e => { if (farmJoystick.pointerId === e.pointerId) { farmJoystick.active = false; farmJoystick.dx = farmJoystick.dy = 0; } };
+
+function updateFarmJoystick(sx, sy) {
+  const dx = sx - farmJoystick.originX, dy = sy - farmJoystick.originY, dist = Math.hypot(dx, dy);
+  farmJoystick.dx = dx; farmJoystick.dy = dy;
+  if (dist > 4) { const c = Math.min(dist, farmJoystick.radius); farmJoystick.knobX = farmJoystick.originX + (dx / dist) * c; farmJoystick.knobY = farmJoystick.originY + (dy / dist) * c; }
+}
+
+// Left side = Joystick, Right side = Camera Orbit
+window.farmPointerDown = e => {
+  canvas.setPointerCapture(e.pointerId);
+  if (e.clientX < window.innerWidth * 0.5 && !farmJoystick.active) {
+    farmJoystick = { active: true, pointerId: e.pointerId, originX: e.clientX, originY: e.clientY, knobX: e.clientX, knobY: e.clientY, radius: 54, dx: 0, dy: 0 };
+  } else if (!camOrbit.active) {
+    camOrbit = { ...camOrbit, active: true, pointerId: e.pointerId, lastX: e.clientX, lastY: e.clientY };
+  }
+};
+window.farmPointerMove = e => {
+  if (farmJoystick.active && farmJoystick.pointerId === e.pointerId) updateFarmJoystick(e.clientX, e.clientY);
+  if (camOrbit.active && camOrbit.pointerId === e.pointerId) {
+    const dx = e.clientX - camOrbit.lastX, dy = e.clientY - camOrbit.lastY;
+    camOrbit.lastX = e.clientX; camOrbit.lastY = e.clientY;
+    camOrbit.yaw -= dx * 0.0085;
+    camOrbit.pitch = Math.max(0.24, Math.min(1.22, camOrbit.pitch + dy * 0.007));
+  }
+};
+window.farmPointerUp = e => {
+  if (farmJoystick.pointerId === e.pointerId) { farmJoystick.active = false; farmJoystick.dx = farmJoystick.dy = 0; }
+  if (camOrbit.pointerId === e.pointerId) camOrbit.active = false;
+};
