@@ -343,22 +343,18 @@ function to3D(x, y) { return { wx: x - WORLD_OFFSET, wz: y - WORLD_OFFSET }; }
 function getRiverCurve() {
   const baseX = ((RIVER_MIN_TX + RIVER_MAX_TX + 1) / 2) * FARM_TILE - WORLD_OFFSET;
   const pts = [
-    new THREE.Vector3(baseX - 95, 1.3, -WORLD_OFFSET - 140),
-    new THREE.Vector3(baseX + 42, 1.3, -WORLD_OFFSET * 0.55),
-    new THREE.Vector3(baseX - 52, 1.3, -WORLD_OFFSET * 0.14),
-    new THREE.Vector3(baseX + 6,  1.3, ((BRIDGE_MIN_TY + BRIDGE_MAX_TY + 1) / 2) * FARM_TILE - WORLD_OFFSET),
-    new THREE.Vector3(baseX + 68, 1.3, WORLD_OFFSET * 0.34),
-    new THREE.Vector3(baseX - 38, 1.3, WORLD_OFFSET * 0.72),
-    new THREE.Vector3(baseX + 26, 1.3, WORLD_OFFSET + 140)
+    new THREE.Vector3(baseX - 105, 2.6, -WORLD_OFFSET - 140),
+    new THREE.Vector3(baseX + 48,  2.6, -WORLD_OFFSET * 0.55),
+    new THREE.Vector3(baseX - 58,  2.6, -WORLD_OFFSET * 0.14),
+    new THREE.Vector3(baseX + 6,   2.6, ((BRIDGE_MIN_TY + BRIDGE_MAX_TY + 1) / 2) * FARM_TILE - WORLD_OFFSET),
+    new THREE.Vector3(baseX + 74,  2.6, WORLD_OFFSET * 0.34),
+    new THREE.Vector3(baseX - 44,  2.6, WORLD_OFFSET * 0.72),
+    new THREE.Vector3(baseX + 26,  2.6, WORLD_OFFSET + 140)
   ];
   return new THREE.CatmullRomCurve3(pts);
 }
 
-function buildCurvedRiverMesh(curve) {
-  const group = new THREE.Group();
-  const segments = 96;
-  const halfWidth = ((RIVER_MAX_TX - RIVER_MIN_TX + 1) * FARM_TILE) * 0.72;
-
+function buildRibbonGeometry(curve, segments, halfWidthFn, yLift) {
   const positions = [];
   const uvs = [];
   const indices = [];
@@ -369,15 +365,16 @@ function buildCurvedRiverMesh(curve) {
     const tan = curve.getTangentAt(t);
     const sideX = -tan.z;
     const sideZ = tan.x;
-    const w = halfWidth * (0.9 + 0.18 * Math.sin(t * Math.PI * 3));
+    const w = halfWidthFn(t);
 
-    positions.push(p.x - sideX * w, p.y, p.z - sideZ * w);
-    positions.push(p.x + sideX * w, p.y, p.z + sideZ * w);
+    positions.push(p.x - sideX * w, yLift, p.z - sideZ * w);
+    positions.push(p.x + sideX * w, yLift, p.z + sideZ * w);
     uvs.push(0, t * 14, 1, t * 14);
 
     if (i < segments) {
       const a = i * 2, b = a + 1, c = a + 2, d = a + 3;
-      indices.push(a, c, b, b, c, d);
+      // Upward-facing counter-clockwise winding in XZ plane
+      indices.push(a, b, c, b, d, c);
     }
   }
 
@@ -386,31 +383,62 @@ function buildCurvedRiverMesh(curve) {
   geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geom.setIndex(indices);
   geom.computeVertexNormals();
+  return geom;
+}
 
-  const waterMat = new THREE.MeshStandardMaterial({
-    color: 0x0284c7,
-    roughness: 0.18,
-    metalness: 0.15,
-    transparent: true,
-    opacity: 0.92
+function buildCurvedRiverMesh(curve) {
+  const group = new THREE.Group();
+  const baseHalfW = ((RIVER_MAX_TX - RIVER_MIN_TX + 1) * FARM_TILE) * 0.88;
+
+  // Sandy/pebble bank underneath
+  const bankGeom = buildRibbonGeometry(
+    curve,
+    96,
+    t => baseHalfW * 1.24 * (0.92 + 0.16 * Math.sin(t * Math.PI * 3)),
+    1.6
+  );
+  const bankMat = new THREE.MeshStandardMaterial({
+    color: 0xc29b61,
+    roughness: 0.95,
+    side: THREE.DoubleSide
   });
-  group.add(new THREE.Mesh(geom, waterMat));
+  group.add(new THREE.Mesh(bankGeom, bankMat));
 
-  const bankMat = new THREE.MeshStandardMaterial({ color: 0xb89664, roughness: 0.95 });
-  const bankGeom = geom.clone();
-  bankGeom.scale(1.14, 0.45, 1);
-  const bankMesh = new THREE.Mesh(bankGeom, bankMat);
-  bankMesh.position.y = -0.35;
-  group.add(bankMesh);
+  // Main curved river water
+  const waterGeom = buildRibbonGeometry(
+    curve,
+    96,
+    t => baseHalfW * (0.92 + 0.18 * Math.sin(t * Math.PI * 3)),
+    2.8
+  );
+  const waterMat = new THREE.MeshStandardMaterial({
+    color: 0x0ea5e9,
+    emissive: 0x0369a1,
+    emissiveIntensity: 0.25,
+    roughness: 0.16,
+    metalness: 0.12,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1
+  });
+  group.add(new THREE.Mesh(waterGeom, waterMat));
 
+  // Animated foam/ripple rings along curve
   tRiverRipples = [];
-  const rippleMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.42, side: THREE.DoubleSide });
-  for (let i = 0; i < 18; i++) {
-    const seg = new THREE.Mesh(new THREE.RingGeometry(6, 14, 12), rippleMat.clone());
+  const rippleMat = new THREE.MeshBasicMaterial({
+    color: 0xe0f2fe,
+    transparent: true,
+    opacity: 0.55,
+    side: THREE.DoubleSide,
+    depthWrite: false
+  });
+  for (let i = 0; i < 20; i++) {
+    const seg = new THREE.Mesh(new THREE.RingGeometry(7, 16, 12), rippleMat.clone());
     seg.rotation.x = -Math.PI / 2;
-    const phase = i / 18;
+    const phase = i / 20;
     const pt = curve.getPointAt(phase);
-    seg.position.set(pt.x, 2.2, pt.z);
+    seg.position.set(pt.x, 3.2, pt.z);
     group.add(seg);
     tRiverRipples.push({ mesh: seg, phase, speed: 0.035 + (i % 3) * 0.01 });
   }
@@ -421,14 +449,14 @@ function buildCurvedRiverMesh(curve) {
     const swimmer = new THREE.Group();
     const isDuck = i % 2 === 0;
     const body = new THREE.Mesh(
-      new THREE.CylinderGeometry(4, 3.2, 14, 8),
-      new THREE.MeshStandardMaterial({ color: isDuck ? 0xfef08a : 0xf97316, roughness: 0.4 })
+      new THREE.CylinderGeometry(4.5, 3.5, 15, 8),
+      new THREE.MeshStandardMaterial({ color: isDuck ? 0xfef08a : 0xf97316, roughness: 0.35 })
     );
     body.rotation.x = Math.PI / 2;
     swimmer.add(body);
     if (isDuck) {
       const head = new THREE.Mesh(
-        new THREE.SphereGeometry(4.2, 8, 8),
+        new THREE.SphereGeometry(4.4, 8, 8),
         new THREE.MeshStandardMaterial({ color: 0xffffff })
       );
       head.position.set(0, 5, 5);
@@ -438,7 +466,7 @@ function buildCurvedRiverMesh(curve) {
     tRiverSwimmers.push({
       mesh: swimmer,
       phase: i / 6,
-      offset: ((i % 3) - 1) * 14,
+      offset: ((i % 3) - 1) * 16,
       speed: 0.022 + (i % 2) * 0.012,
       bobPhase: i * 1.1
     });
@@ -613,9 +641,9 @@ function build3DScene() {
   tRiverCurve = getRiverCurve();
   tScene.add(buildCurvedRiverMesh(tRiverCurve));
 
-  const rw = (RIVER_MAX_TX - RIVER_MIN_TX + 1) * FARM_TILE * 1.45;
-  const bridge = new THREE.Mesh(new THREE.BoxGeometry(rw + 24, 8, (BRIDGE_MAX_TY - BRIDGE_MIN_TY + 1) * FARM_TILE), new THREE.MeshStandardMaterial({ map: makeWoodTexture('#a66f42', '#4a2e1b') }));
-  bridge.position.set(((RIVER_MIN_TX + RIVER_MAX_TX + 1) / 2) * FARM_TILE - WORLD_OFFSET + 6, 6.2, ((BRIDGE_MIN_TY + BRIDGE_MAX_TY + 1) / 2) * FARM_TILE - WORLD_OFFSET); tScene.add(bridge);
+  const rw = (RIVER_MAX_TX - RIVER_MIN_TX + 1) * FARM_TILE * 1.75;
+  const bridge = new THREE.Mesh(new THREE.BoxGeometry(rw + 28, 8, (BRIDGE_MAX_TY - BRIDGE_MIN_TY + 1) * FARM_TILE), new THREE.MeshStandardMaterial({ map: makeWoodTexture('#a66f42', '#4a2e1b') }));
+  bridge.position.set(((RIVER_MIN_TX + RIVER_MAX_TX + 1) / 2) * FARM_TILE - WORLD_OFFSET + 6, 7.2, ((BRIDGE_MIN_TY + BRIDGE_MAX_TY + 1) / 2) * FARM_TILE - WORLD_OFFSET); tScene.add(bridge);
 
   const fx = PLOT_MIN_X * FARM_TILE - WORLD_OFFSET, fz = PLOT_MIN_Y * FARM_TILE - WORLD_OFFSET;
   const fw = (PLOT_MAX_X - PLOT_MIN_X + 1) * FARM_TILE, fd = (PLOT_MAX_Y - PLOT_MIN_Y + 1) * FARM_TILE;
@@ -679,9 +707,9 @@ function animateRiver(dt, nowSec) {
     r.phase = (r.phase + r.speed * dt) % 1;
     const pt = tRiverCurve.getPointAt(r.phase);
     const pulse = 0.75 + 0.35 * Math.sin(nowSec * 3 + r.phase * 24);
-    r.mesh.position.set(pt.x, 2.3, pt.z);
+    r.mesh.position.set(pt.x, 3.3, pt.z);
     r.mesh.scale.set(pulse, pulse, 1);
-    r.mesh.material.opacity = 0.25 + 0.25 * Math.sin(nowSec * 2.5 + r.phase * 18);
+    r.mesh.material.opacity = 0.3 + 0.25 * Math.sin(nowSec * 2.5 + r.phase * 18);
   }
   for (const sw of tRiverSwimmers) {
     sw.phase = (sw.phase + sw.speed * dt) % 1;
@@ -691,7 +719,7 @@ function animateRiver(dt, nowSec) {
     const sway = Math.sin(nowSec * 4.5 + sw.bobPhase) * 6;
     sw.mesh.position.set(
       pt.x + sideX * (sw.offset + sway),
-      2.6 + Math.sin(nowSec * 5 + sw.bobPhase) * 0.6,
+      4.2 + Math.sin(nowSec * 5 + sw.bobPhase) * 0.7,
       pt.z + sideZ * (sw.offset + sway)
     );
     sw.mesh.rotation.y = Math.atan2(tan.x, tan.z) + Math.sin(nowSec * 6 + sw.bobPhase) * 0.14;
@@ -1169,7 +1197,18 @@ function drawHudOverlay(vw, vh) {
   tHudCtx.beginPath(); tHudCtx.roundRect(mx, my, mapSize, mapSize, 10); tHudCtx.fill(); tHudCtx.stroke();
   tHudCtx.save(); tHudCtx.beginPath(); tHudCtx.roundRect(mx, my, mapSize, mapSize, 10); tHudCtx.clip();
   tHudCtx.fillStyle = '#48813a'; tHudCtx.fillRect(mx, my, mapSize, mapSize);
-  tHudCtx.fillStyle = '#0ea5e9'; tHudCtx.fillRect(mx + RIVER_MIN_TX * FARM_TILE * scale, my, (RIVER_MAX_TX - RIVER_MIN_TX + 1) * FARM_TILE * scale, mapSize);
+  if (tRiverCurve) {
+    tHudCtx.strokeStyle = '#0ea5e9';
+    tHudCtx.lineWidth = Math.max(4, (RIVER_MAX_TX - RIVER_MIN_TX + 1) * FARM_TILE * scale * 1.4);
+    tHudCtx.beginPath();
+    for (let i = 0; i <= 24; i++) {
+      const pt = tRiverCurve.getPointAt(i / 24);
+      const px = mx + (pt.x + WORLD_OFFSET) * scale;
+      const py = my + (pt.z + WORLD_OFFSET) * scale;
+      if (i === 0) tHudCtx.moveTo(px, py); else tHudCtx.lineTo(px, py);
+    }
+    tHudCtx.stroke();
+  }
   tHudCtx.fillStyle = '#735133'; tHudCtx.fillRect(mx + PLOT_MIN_X * FARM_TILE * scale, my + PLOT_MIN_Y * FARM_TILE * scale, (PLOT_MAX_X - PLOT_MIN_X + 1) * FARM_TILE * scale, (PLOT_MAX_Y - PLOT_MIN_Y + 1) * FARM_TILE * scale);
   for (const s of VILLAGE_SHOPS) {
     tHudCtx.fillStyle = '#' + s.roof.toString(16).padStart(6, '0');
