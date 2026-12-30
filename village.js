@@ -611,7 +611,7 @@ function buildDressShop() {
     const mz = cz + 6;
     const ped = new THREE.Mesh(new THREE.CylinderGeometry(16, 18, 6, 16), new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.5 }));
     ped.position.set(mx, 5, mz); g.add(ped);
-    const man = new THREE.Group();
+    const man = tagFarmManaged(new THREE.Group(), 'mannequin');
     const stand = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.2, 22, 8), new THREE.MeshStandardMaterial({ color: 0x334155 }));
     stand.position.y = 14; man.add(stand);
     const gown = new THREE.Mesh(new THREE.ConeGeometry(13, 30, 14), new THREE.MeshStandardMaterial({ color: out.color, roughness: 0.45 }));
@@ -1272,6 +1272,26 @@ function build3DScene() {
   });
 }
 
+// Strict allowlist: sirf local player, AI NPCs, aur active online remote players hi avatar-type rigs rahenge
+function enforceAllowedAvatarsOnly() {
+  if (!tScene) return;
+  const allowedRoots = new Set();
+  if (tPlayerRig?.root) allowedRoots.add(tPlayerRig.root);
+  for (const n of AI_NPCS) {
+    if (tNpcRigs[n.id]?.root) allowedRoots.add(tNpcRigs[n.id].root);
+  }
+  for (const entry of Object.values(tRemoteRigs || {})) {
+    const root = entry?.rig?.root || entry?.root;
+    if (root) allowedRoots.add(root);
+  }
+  for (let i = tScene.children.length - 1; i >= 0; i--) {
+    const ch = tScene.children[i];
+    if (ch.userData?.farmKind === 'avatar' && !allowedRoots.has(ch)) {
+      tScene.remove(ch);
+    }
+  }
+}
+
 window.purgeStuckFarmModels = () => {
   if (!tScene) return;
   const keepRoots = new Set();
@@ -1293,6 +1313,7 @@ window.purgeStuckFarmModels = () => {
     }
   }
   for (const obj of toRemove) tScene.remove(obj);
+  enforceAllowedAvatarsOnly();
   tLanternLights = [];
   sync3DFarmTiles(Date.now());
 };
@@ -1306,6 +1327,12 @@ window.resetFarmRemoteRigs = () => {
     delete tRemoteRigs[id];
   }
   window.farmRemotePlayers = {};
+  enforceAllowedAvatarsOnly();
+};
+
+window.forceClearGhostRigs = () => {
+  window.resetFarmRemoteRigs?.();
+  enforceAllowedAvatarsOnly();
 };
 
 function animateEnvironment(dt, nowSec) {
@@ -2371,6 +2398,7 @@ function syncRemotePlayers3D(nowPerf) {
       delete tRemoteRigs[id];
     }
   }
+  enforceAllowedAvatarsOnly();
 }
 
 window.renderFarm = () => {
@@ -2533,3 +2561,16 @@ window.farmPointerUp = e => {
     camOrbit.active = false; camOrbit.pointerId = null;
   }
 };
+
+window.addEventListener('DOMContentLoaded', () => {
+  if (!farmZoneEl) return;
+  farmZoneEl.style.cursor = 'pointer';
+  farmZoneEl.addEventListener('click', () => {
+    if (!window.farmActive) return;
+    const keys = Object.keys(window.farmRemotePlayers || {});
+    const rigCount = Object.keys(tRemoteRigs || {}).length;
+    window.forceClearGhostRigs?.();
+    window.purgeStuckFarmModels?.();
+    showToastSafe(`Remotes: ${keys.length} | Rigs: ${rigCount} (purged)`, 1800);
+  });
+});
