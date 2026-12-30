@@ -43,6 +43,7 @@ function leaveRoom() {
   window.clearDraftStroke?.();
   window.stopSlither?.();
   window.stopFarm?.();
+  window.forceClearGhostRigs?.();
   window.resetFarmRemoteRigs?.();
   detachListeners();
   currentRoom = '';
@@ -57,11 +58,9 @@ function leaveRoom() {
 
 async function joinRoom(rawRoom) {
   const roomId = (rawRoom || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
-  if (roomId.length < 3) {
-    statusEl.textContent = 'Enter a room code (3+ chars)';
-    return;
-  }
+  if (roomId.length < 3) { statusEl.textContent = 'Enter a room code (3+ chars)'; return; }
   const token = ++joinToken;
+  window.forceClearGhostRigs?.();
   window.resetFarmRemoteRigs?.();
   detachListeners();
   currentRoom = roomId;
@@ -75,6 +74,20 @@ async function joinRoom(rawRoom) {
   slitherDisconnect.remove().catch(() => {});
   farmDisconnect = onDisconnect(ref(db, `canvas_rooms/${roomId}/farm/players/${cs.CLIENT_ID}`));
   farmDisconnect.remove().catch(() => {});
+
+  // One-time cleanup of legacy ghost players before live listener attaches
+  onValue(ref(db, `canvas_rooms/${roomId}/farm/players`), snap => {
+    if (token !== joinToken) return;
+    const val = snap.val() || {};
+    const nowEpoch = Date.now();
+    for (const [cid, p] of Object.entries(val)) {
+      if (cid === cs.CLIENT_ID) continue;
+      const ts = Number(p?.updatedAt || p?.ts || 0);
+      if (!ts || nowEpoch - ts > STALE_PLAYER_MS) {
+        remove(ref(db, `canvas_rooms/${roomId}/farm/players/${cid}`)).catch(() => {});
+      }
+    }
+  }, { onlyOnce: true });
 
   unsubs.push(
     onValue(ref(db, `canvas_rooms/${roomId}/farm/gold`), snap => {
@@ -94,7 +107,7 @@ async function joinRoom(rawRoom) {
       for (const [cid, p] of Object.entries(val)) {
         if (cid === cs.CLIENT_ID || !p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
         const ts = Number(p.updatedAt || p.ts || 0);
-        if (ts > 0 && nowEpoch - ts > STALE_PLAYER_MS) {
+        if (!ts || nowEpoch - ts > STALE_PLAYER_MS) {
           remove(ref(db, `canvas_rooms/${roomId}/farm/players/${cid}`)).catch(() => {});
           continue;
         }
@@ -111,7 +124,7 @@ async function joinRoom(rawRoom) {
           wearingDress: !!p.wearingDress,
           poseType: p.poseType || null,
           swingSeat: p.swingSeat || null,
-          updatedAt: ts || nowEpoch,
+          updatedAt: ts,
           walkPhase: moved ? (prev?.walkPhase || 0) + 0.35 : (prev?.walkPhase || 0),
           moving: typeof p.moving === 'boolean' ? p.moving : moved,
           lastSeen: nowPerf
