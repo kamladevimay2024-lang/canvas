@@ -362,6 +362,15 @@ const WORLD_OFFSET = FARM_SIZE / 2;
 
 function to3D(x, y) { return { wx: x - WORLD_OFFSET, wz: y - WORLD_OFFSET }; }
 
+function tagFarmManaged(obj, kind = 'world') {
+  if (!obj) return obj;
+  obj.userData = Object.assign({}, obj.userData, { farmManaged: true, farmKind: kind });
+  obj.traverse(child => {
+    child.userData = Object.assign({}, child.userData, { farmManaged: true, farmKind: kind });
+  });
+  return obj;
+}
+
 function makeContactShadow(radius = 16) {
   const m = new THREE.Mesh(
     new THREE.CircleGeometry(radius, 14),
@@ -450,7 +459,7 @@ function buildCurvedRiverMesh(curve) {
     group.add(swimmer);
     tRiverSwimmers.push({ mesh: swimmer, phase: i / 8, offset: ((i % 3) - 1) * 18, speed: 0.02 + (i % 2) * 0.012, bobPhase: i * 1.1 });
   }
-  return group;
+  return tagFarmManaged(group, 'world');
 }
 
 function buildAllBridges() {
@@ -484,7 +493,7 @@ function buildAllBridges() {
       maxY: (bz + WORLD_OFFSET) + widZ / 2 - 8
     });
   }
-  return g;
+  return tagFarmManaged(g, 'world');
 }
 
 function buildPond() {
@@ -501,7 +510,7 @@ function buildPond() {
     const pad = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 1.2, 10), padMat);
     pad.position.set(px + ox, 3.8, pz + oz); g.add(pad);
   }
-  return g;
+  return tagFarmManaged(g, 'world');
 }
 
 function buildNoticeBoard() {
@@ -517,7 +526,7 @@ function buildNoticeBoard() {
   board.position.set(cx, 32, cz); board.castShadow = true; g.add(board);
   const paper = new THREE.Mesh(new THREE.PlaneGeometry(14, 16), new THREE.MeshBasicMaterial({ color: 0xfef9c3 }));
   paper.position.set(cx - 8, 32, cz + 2.5); g.add(paper);
-  return g;
+  return tagFarmManaged(g, 'world');
 }
 
 function buildCampfire() {
@@ -538,7 +547,7 @@ function buildCampfire() {
   tCampFlame.position.set(cx, 16, cz); g.add(tCampFlame);
   const light = new THREE.PointLight(0xfb923c, 1.35, 190);
   light.position.set(cx, 24, cz); g.add(light);
-  return g;
+  return tagFarmManaged(g, 'world');
 }
 
 function buildMarketStall() {
@@ -554,7 +563,7 @@ function buildMarketStall() {
   }
   const awning = new THREE.Mesh(new THREE.BoxGeometry(48, 4, 34), new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.6 }));
   awning.position.set(cx, 44, cz); awning.rotation.x = 0.22; awning.castShadow = true; g.add(awning);
-  return g;
+  return tagFarmManaged(g, 'world');
 }
 
 function buildDressShop() {
@@ -629,7 +638,7 @@ function buildDressShop() {
     new THREE.MeshBasicMaterial({ map: makeSignTexture('👗', 'DRESS SHOP', '#fce7f3'), side: THREE.DoubleSide })
   );
   sign.position.set(cx, bh + 18, cz + bd / 2 + 6); g.add(sign);
-  return g;
+  return tagFarmManaged(g, 'world');
 }
 
 function buildVillageWell() {
@@ -648,7 +657,7 @@ function buildVillageWell() {
   }
   const roof = new THREE.Mesh(new THREE.ConeGeometry(34, 22, 4), new THREE.MeshStandardMaterial({ color: 0x9a3412 }));
   roof.rotation.y = Math.PI / 4; roof.position.set(cx, 62, cz); roof.castShadow = true; g.add(roof);
-  return g;
+  return tagFarmManaged(g, 'world');
 }
 
 function buildTemple() {
@@ -684,7 +693,7 @@ function buildTemple() {
 
   const sign = new THREE.Mesh(new THREE.PlaneGeometry(140, 26), new THREE.MeshBasicMaterial({ map: makeSignTexture('🛕', 'TEMPLE', '#ffedd5'), side: THREE.DoubleSide }));
   sign.position.set(cx, 92, cz + bd / 2 + 4); g.add(sign);
-  return g;
+  return tagFarmManaged(g, 'world');
 }
 
 function buildPark() {
@@ -730,7 +739,7 @@ function buildPark() {
     const fl = new THREE.Mesh(new THREE.SphereGeometry(7, 8, 8), new THREE.MeshStandardMaterial({ color: fColors[i % 4] }));
     fl.position.set(cx + Math.cos(ang) * 125, 6, cz + Math.sin(ang) * 95); g.add(fl);
   }
-  return g;
+  return tagFarmManaged(g, 'world');
 }
 
 function buildPlayground() {
@@ -795,7 +804,7 @@ function buildPlayground() {
   pivot.position.set(cx + 10, 7, cz + 65); g.add(pivot);
   const plank = new THREE.Mesh(new THREE.BoxGeometry(74, 4, 14), new THREE.MeshStandardMaterial({ color: 0x8b5cf6 }));
   plank.position.set(cx + 10, 15, cz + 65); plank.rotation.z = 0.16; plank.castShadow = true; g.add(plank);
-  return g;
+  return tagFarmManaged(g, 'world');
 }
 
 function buildWindmill() {
@@ -816,7 +825,7 @@ function buildWindmill() {
     tWindmillBlades.add(b);
   }
   g.add(tWindmillBlades);
-  return g;
+  return tagFarmManaged(g, 'world');
 }
 
 function buildPier() {
@@ -832,7 +841,7 @@ function buildPier() {
       post.position.set(px + ox, 4, pz + oz); g.add(post);
     }
   }
-  return g;
+  return tagFarmManaged(g, 'world');
 }
 
 function buildClouds() {
@@ -849,7 +858,7 @@ function buildClouds() {
     c.position.set((Math.random() - 0.5) * FARM_SIZE * 1.4, 380 + (i % 4) * 45, (Math.random() - 0.5) * FARM_SIZE * 1.4);
     g.add(c); tClouds.push({ mesh: c, speed: 12 + (i % 4) * 5 });
   }
-  return g;
+  return tagFarmManaged(g, 'world');
 }
 
 function buildMountainsAndOcean() {
@@ -898,7 +907,7 @@ function buildMountainsAndOcean() {
     color: 0x0369a1, emissive: 0x0c4a6e, emissiveIntensity: 0.25, roughness: 0.22, metalness: 0.2
   }));
   tOceanMesh.position.set(0, 1.0, half + 950); group.add(tOceanMesh);
-  return group;
+  return tagFarmManaged(group, 'world');
 }
 
 function makeAnimalRig(kind, colorHex) {
@@ -920,6 +929,7 @@ function makeAnimalRig(kind, colorHex) {
     const lLeg = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 7, 6), new THREE.MeshStandardMaterial({ color: 0xeab308 }));
     lLeg.position.set(-3.5, 3.5, 0); root.add(lLeg);
     const rLeg = lLeg.clone(); rLeg.position.x = 3.5; root.add(rLeg);
+    tagFarmManaged(root, 'animal');
     return { root, legs: [lLeg, rLeg], isBird: true };
   }
   const body = new THREE.Mesh(new THREE.SphereGeometry(11, 12, 10), bodyMat);
@@ -935,6 +945,7 @@ function makeAnimalRig(kind, colorHex) {
   const legs = [[-6.5, 5, 8], [6.5, 5, 8], [-6.5, 5, -8], [6.5, 5, -8]].map(([lx, ly, lz]) => {
     const leg = new THREE.Mesh(legGeo, darkMat); leg.position.set(lx, ly, lz); root.add(leg); return leg;
   });
+  tagFarmManaged(root, 'animal');
   return { root, legs, isBird: false };
 }
 
@@ -948,6 +959,7 @@ function makeMobRig(name, colorHex) {
     const eyeMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
     const e1 = new THREE.Mesh(new THREE.SphereGeometry(2.2, 8, 8), eyeMat); e1.position.set(-4.5, 11, 10.5); root.add(e1);
     const e2 = e1.clone(); e2.position.x = 4.5; root.add(e2);
+    tagFarmManaged(root, 'mob');
     return { root, core: dome, mat, baseColor: colorHex };
   }
   const body = new THREE.Mesh(new THREE.SphereGeometry(10, 12, 10), mat);
@@ -958,6 +970,7 @@ function makeMobRig(name, colorHex) {
   for (const [lx, lz] of [[-5.5, 8], [5.5, 8], [-5.5, -8], [5.5, -8]]) {
     const leg = new THREE.Mesh(legGeo, mat); leg.position.set(lx, 5, lz); root.add(leg);
   }
+  tagFarmManaged(root, 'mob');
   return { root, core: body, mat, baseColor: colorHex };
 }
 
@@ -1004,7 +1017,7 @@ function makeCropMesh(cropKey, prog, withered) {
     const deadMat = new THREE.MeshStandardMaterial({ color: 0x78553a, roughness: 0.95 });
     const stalk = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 3, 18, 6), deadMat); stalk.position.y = 9; g.add(stalk);
     const droop = new THREE.Mesh(new THREE.SphereGeometry(5, 6, 6), deadMat); droop.scale.set(1.2, 0.4, 0.8); droop.position.set(4, 14, 0); g.add(droop);
-    return g;
+    return tagFarmManaged(g, 'crop');
   }
   const s = 0.45 + prog * 0.65, leafMat = new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.75 }), darkLeafMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.8 });
   if (prog < 0.35) {
@@ -1013,7 +1026,7 @@ function makeCropMesh(cropKey, prog, withered) {
       const lf = new THREE.Mesh(new THREE.SphereGeometry(4, 8, 6), leafMat);
       lf.scale.set(1.2, 0.35, 0.7); lf.position.set(side * 4, 8, 0); lf.rotation.z = side * 0.35; g.add(lf);
     }
-    return g;
+    return tagFarmManaged(g, 'crop');
   }
   if (cropKey === 'turnip') {
     const bulb = new THREE.Mesh(new THREE.SphereGeometry(9 * s, 12, 10), new THREE.MeshStandardMaterial({ color: 0xf8fafc })); bulb.position.y = 6 * s; bulb.castShadow = true; g.add(bulb);
@@ -1047,7 +1060,7 @@ function makeCropMesh(cropKey, prog, withered) {
     const ring = new THREE.Mesh(new THREE.RingGeometry(15, 19, 18), new THREE.MeshBasicMaterial({ color: 0xfde047, side: THREE.DoubleSide, transparent: true, opacity: 0.72, depthWrite: false }));
     ring.rotation.x = -Math.PI / 2; ring.position.y = 1.5; g.add(ring);
   }
-  return g;
+  return tagFarmManaged(g, 'crop');
 }
 
 function makeAvatarRig(colorHex, wearingDress = false, hatHex = 0xeab308) {
@@ -1087,6 +1100,7 @@ function makeAvatarRig(colorHex, wearingDress = false, hatHex = 0xeab308) {
   const brim = new THREE.Mesh(new THREE.CylinderGeometry(15.5, 16.5, 2.6, 18), hatMat); brim.position.y = 8; brim.castShadow = true; headGroup.add(brim);
   const crown = new THREE.Mesh(new THREE.CylinderGeometry(7.5, 9.5, 8, 16), hatMat); crown.position.y = 13; headGroup.add(crown);
   root.add(headGroup);
+  tagFarmManaged(root, 'avatar');
   return { root, leftLeg, rightLeg, leftArm, rightArm, headGroup, bodyMat, hatMat };
 }
 
@@ -1103,7 +1117,7 @@ function makeTreeMesh(cx, cz) {
   const trunk = new THREE.Mesh(new THREE.CylinderGeometry(6, 9, 44, 8), new THREE.MeshStandardMaterial({ color: 0x6b3e26 })); trunk.position.y = 22; trunk.castShadow = true; g.add(trunk);
   const c1 = new THREE.Mesh(new THREE.ConeGeometry(28, 42, 8), new THREE.MeshStandardMaterial({ color: 0x15803d })); c1.position.y = 54; c1.castShadow = true; g.add(c1);
   const c2 = new THREE.Mesh(new THREE.ConeGeometry(21, 34, 8), new THREE.MeshStandardMaterial({ color: 0x22c55e })); c2.position.y = 74; c2.castShadow = true; g.add(c2);
-  g.position.set(cx, 0, cz); return g;
+  g.position.set(cx, 0, cz); return tagFarmManaged(g, 'tree');
 }
 
 function makeBuilding3D(b, isShop) {
@@ -1128,7 +1142,7 @@ function makeBuilding3D(b, isShop) {
     const sign = new THREE.Mesh(new THREE.PlaneGeometry(bw * 0.9, 28), new THREE.MeshBasicMaterial({ map: makeSignTexture(b.icon, b.name, '#fef3c7'), side: THREE.DoubleSide }));
     sign.position.set(cx, bh + 30, cz + (bd - 8) / 2 + 6); g.add(sign);
   }
-  return g;
+  return tagFarmManaged(g, 'world');
 }
 
 function build3DScene() {
@@ -1158,12 +1172,18 @@ function build3DScene() {
   tSun.shadow.camera.left = -sc; tSun.shadow.camera.right = sc; tSun.shadow.camera.top = sc; tSun.shadow.camera.bottom = -sc;
   tSun.shadow.bias = -0.0008; tScene.add(tSun);
 
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(FARM_SIZE + 260, FARM_SIZE + 260), new THREE.MeshStandardMaterial({ map: makeGrassTexture(), roughness: 1 }));
+  const ground = tagFarmManaged(
+    new THREE.Mesh(new THREE.PlaneGeometry(FARM_SIZE + 260, FARM_SIZE + 260), new THREE.MeshStandardMaterial({ map: makeGrassTexture(), roughness: 1 })),
+    'world'
+  );
   ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; tScene.add(ground);
 
   const pathMat = new THREE.MeshStandardMaterial({ color: 0xc9a473, roughness: 0.95 });
   const addPath = (x1, y1, x2, y2) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry((x2 - x1 + 1) * FARM_TILE, 2.2, (y2 - y1 + 1) * FARM_TILE), pathMat);
+    const m = tagFarmManaged(
+      new THREE.Mesh(new THREE.BoxGeometry((x2 - x1 + 1) * FARM_TILE, 2.2, (y2 - y1 + 1) * FARM_TILE), pathMat),
+      'world'
+    );
     m.position.set(((x1 + x2 + 1) / 2) * FARM_TILE - WORLD_OFFSET, 1.1, ((y1 + y2 + 1) / 2) * FARM_TILE - WORLD_OFFSET);
     m.receiveShadow = true; tScene.add(m);
   };
@@ -1193,19 +1213,24 @@ function build3DScene() {
 
   const fx = PLOT_MIN_X * FARM_TILE - WORLD_OFFSET, fz = PLOT_MIN_Y * FARM_TILE - WORLD_OFFSET;
   const fw = (PLOT_MAX_X - PLOT_MIN_X + 1) * FARM_TILE, fd = (PLOT_MAX_Y - PLOT_MIN_Y + 1) * FARM_TILE;
-  const farmBase = new THREE.Mesh(new THREE.BoxGeometry(fw, 2, fd), new THREE.MeshStandardMaterial({ color: 0x5c9c49 }));
+  const farmBase = tagFarmManaged(
+    new THREE.Mesh(new THREE.BoxGeometry(fw, 2, fd), new THREE.MeshStandardMaterial({ color: 0x5c9c49 })),
+    'world'
+  );
   farmBase.position.set(fx + fw / 2, 1, fz + fd / 2); farmBase.receiveShadow = true; tScene.add(farmBase);
 
   const woodMat = new THREE.MeshStandardMaterial({ map: makeWoodTexture('#b47a44', '#45240e') });
   const addFenceSeg = (x1, z1, x2, z2) => {
+    const segGroup = tagFarmManaged(new THREE.Group(), 'world');
     const len = Math.hypot(x2 - x1, z2 - z1), ang = Math.atan2(z2 - z1, x2 - x1);
     for (const ry of [10, 18]) {
       const r = new THREE.Mesh(new THREE.BoxGeometry(len, 4.2, 4.5), woodMat);
-      r.position.set((x1 + x2) / 2, ry, (z1 + z2) / 2); r.rotation.y = -ang; r.castShadow = true; tScene.add(r);
+      r.position.set((x1 + x2) / 2, ry, (z1 + z2) / 2); r.rotation.y = -ang; r.castShadow = true; segGroup.add(r);
     }
     const postGeo = new THREE.BoxGeometry(7, 25, 7);
-    const p1 = new THREE.Mesh(postGeo, woodMat); p1.position.set(x1, 12.5, z1); tScene.add(p1);
-    const p2 = new THREE.Mesh(postGeo, woodMat); p2.position.set(x2, 12.5, z2); tScene.add(p2);
+    const p1 = new THREE.Mesh(postGeo, woodMat); p1.position.set(x1, 12.5, z1); segGroup.add(p1);
+    const p2 = new THREE.Mesh(postGeo, woodMat); p2.position.set(x2, 12.5, z2); segGroup.add(p2);
+    tScene.add(segGroup);
   };
   const gx1 = fx + fw / 2 - FARM_TILE, gx2 = fx + fw / 2 + FARM_TILE;
   addFenceSeg(fx, fz, gx1, fz); addFenceSeg(gx2, fz, fx + fw, fz);
@@ -1224,11 +1249,17 @@ function build3DScene() {
   }
 
   const hlGeom = new THREE.BoxGeometry(FARM_TILE - 4, 3, FARM_TILE - 4);
-  tTargetBox = new THREE.Mesh(hlGeom, new THREE.MeshBasicMaterial({ color: 0x4ade80, transparent: true, opacity: 0.35, depthWrite: false }));
+  tTargetBox = tagFarmManaged(
+    new THREE.Mesh(hlGeom, new THREE.MeshBasicMaterial({ color: 0x4ade80, transparent: true, opacity: 0.35, depthWrite: false })),
+    'hud3d'
+  );
   tTargetBox.add(new THREE.LineSegments(new THREE.EdgesGeometry(hlGeom), new THREE.LineBasicMaterial({ color: 0xffffff })));
   tScene.add(tTargetBox);
 
-  tSwordArc = new THREE.Mesh(new THREE.RingGeometry(24, 48, 18, 1, -0.8, 1.6), new THREE.MeshBasicMaterial({ color: 0xfef08a, side: THREE.DoubleSide, transparent: true, opacity: 0.78 }));
+  tSwordArc = tagFarmManaged(
+    new THREE.Mesh(new THREE.RingGeometry(24, 48, 18, 1, -0.8, 1.6), new THREE.MeshBasicMaterial({ color: 0xfef08a, side: THREE.DoubleSide, transparent: true, opacity: 0.78 })),
+    'hud3d'
+  );
   tSwordArc.rotation.x = -Math.PI / 2; tSwordArc.visible = false; tScene.add(tSwordArc);
 
   rebuildPlayerRig();
@@ -1240,6 +1271,42 @@ function build3DScene() {
     const rig = makeAnimalRig(a.kind, a.color); tScene.add(rig.root); return rig;
   });
 }
+
+window.purgeStuckFarmModels = () => {
+  if (!tScene) return;
+  const keepRoots = new Set();
+  if (tPlayerRig?.root) keepRoots.add(tPlayerRig.root);
+  for (const n of AI_NPCS) {
+    if (tNpcRigs[n.id]?.root) keepRoots.add(tNpcRigs[n.id].root);
+  }
+  for (const entry of Object.values(tRemoteRigs || {})) {
+    const root = entry?.rig?.root || entry?.root;
+    if (root) keepRoots.add(root);
+  }
+  const toRemove = [];
+  for (const child of tScene.children) {
+    if (keepRoots.has(child)) continue;
+    if (child === tSun || child === tAmbient) continue;
+    const kind = child.userData?.farmKind;
+    if (!kind || kind === 'orphan' || kind === 'lamp') {
+      toRemove.push(child);
+    }
+  }
+  for (const obj of toRemove) tScene.remove(obj);
+  tLanternLights = [];
+  sync3DFarmTiles(Date.now());
+};
+
+window.resetFarmRemoteRigs = () => {
+  if (!tScene) return;
+  for (const id of Object.keys(tRemoteRigs)) {
+    const entry = tRemoteRigs[id];
+    const root = entry?.rig?.root || entry?.root;
+    if (root) tScene.remove(root);
+    delete tRemoteRigs[id];
+  }
+  window.farmRemotePlayers = {};
+};
 
 function animateEnvironment(dt, nowSec) {
   if (tOceanMesh) tOceanMesh.position.z = FARM_SIZE / 2 + 950 + Math.sin(nowSec * 0.8) * 8;
@@ -1305,7 +1372,7 @@ function sync3DFarmTiles(nowMs) {
     if (!tTileMeshes[key]) {
       const soil = new THREE.Mesh(new THREE.BoxGeometry(FARM_TILE - 6, 4, FARM_TILE - 6), new THREE.MeshStandardMaterial({ color: 0x9c6b3b }));
       soil.position.set(cx, 2, cz); soil.receiveShadow = true;
-      const g = new THREE.Group(); g.add(soil);
+      const g = tagFarmManaged(new THREE.Group(), 'tile'); g.add(soil);
       tTileMeshes[key] = { group: g, soil, extra: null, stageKey: '' }; tScene.add(g);
     }
     const entry = tTileMeshes[key];
@@ -1338,7 +1405,7 @@ function sync3DFarmTiles(nowMs) {
       entry.extra.position.y = 4 + Math.sin(nowMs * 0.006 + tx + ty) * 1.4;
     }
     if (tile.lantern && tLanternLights.length < 12) {
-      const pt = new THREE.PointLight(0xffb703, 1.4, 190);
+      const pt = tagFarmManaged(new THREE.PointLight(0xffb703, 1.4, 190), 'lanternLight');
       pt.position.set(cx, 28, cz); tScene.add(pt); tLanternLights.push(pt);
     }
   }
@@ -1736,6 +1803,8 @@ window.startFarm = async () => {
   syncActionButtonIcon(true);
   updateStaminaHUD(); updateGiftBadge();
   await loadThreeJS(); build3DScene();
+  window.cleanLegacyFarmTiles?.();
+  window.purgeStuckFarmModels?.();
   const p3 = to3D(farmPlayer.x, farmPlayer.y);
   camCurrentPos = { x: p3.wx + 120, y: 220, z: p3.wz + 220 };
   tCanvasEl.style.display = 'block'; tHudCanvas.style.display = 'block';
@@ -1746,6 +1815,7 @@ window.stopFarm = () => {
   if (!window.farmActive) return;
   window.farmActive = false; farmJoystick.active = false; camOrbit.active = false;
   playerPose.until = 0; farmPlayer.poseType = null; farmPlayer.swingSeat = null;
+  window.resetFarmRemoteRigs?.();
   document.body.classList.remove('farm-active'); shopOverlay?.classList.remove('open');
   suppressLegacyLowerDock(false);
   if (dockEl) dockEl.style.display = 'none';
@@ -2187,6 +2257,89 @@ function computeSwingPoseTransform(seatKey) {
   };
 }
 
+function syncRemotePlayers3D(nowPerf) {
+  if (!tScene) return;
+  const remotes = window.farmRemotePlayers || {};
+  const nowEpoch = Date.now();
+
+  for (const [id, rp] of Object.entries(remotes)) {
+    if (!rp || typeof rp.x !== 'number' || typeof rp.y !== 'number') continue;
+    const lastTs = rp.updatedAt || rp.ts || nowEpoch;
+    if (nowEpoch - lastTs > 12000) {
+      if (tRemoteRigs[id]) {
+        tScene.remove(tRemoteRigs[id].rig.root);
+        delete tRemoteRigs[id];
+      }
+      continue;
+    }
+
+    const wantDress = !!rp.wearingDress;
+    let entry = tRemoteRigs[id];
+    if (!entry || entry.wearingDress !== wantDress) {
+      if (entry) tScene.remove(entry.rig.root);
+      const rig = makeAvatarRig(OUTFIT_COLORS[(rp.paletteIdx || 1) % OUTFIT_COLORS.length], wantDress);
+      tScene.add(rig.root);
+      entry = {
+        rig,
+        wearingDress: wantDress,
+        interpX: rp.x,
+        interpY: rp.y,
+        interpAngle: rp.angle || 0,
+        walkPhase: 0,
+        lastSeen: nowPerf
+      };
+      tRemoteRigs[id] = entry;
+    }
+
+    entry.lastSeen = nowPerf;
+    const rRig = entry.rig;
+
+    if (rp.poseType === 'swing' && tSwingSpot) {
+      const sp = computeSwingPoseTransform(rp.swingSeat === 'left' ? 'left' : 'right');
+      if (sp) {
+        rRig.root.position.set(sp.x, sp.y, sp.z);
+        rRig.root.rotation.y = sp.rotY;
+        rRig.leftLeg.rotation.x = sp.legX;
+        rRig.rightLeg.rotation.x = sp.legX;
+        rRig.leftArm.rotation.x = sp.armX;
+        rRig.rightArm.rotation.x = sp.armX;
+        continue;
+      }
+    }
+
+    const dx = rp.x - entry.interpX;
+    const dy = rp.y - entry.interpY;
+    const dist = Math.hypot(dx, dy);
+    const alpha = dist > 260 ? 1 : 0.24;
+    entry.interpX += dx * alpha;
+    entry.interpY += dy * alpha;
+
+    let diffAng = (rp.angle || 0) - entry.interpAngle;
+    while (diffAng > Math.PI) diffAng -= Math.PI * 2;
+    while (diffAng < -Math.PI) diffAng += Math.PI * 2;
+    entry.interpAngle += diffAng * 0.25;
+
+    const moving = rp.moving ?? dist > 2.5;
+    if (moving) entry.walkPhase += 0.22;
+    const swing = moving ? Math.sin(entry.walkPhase) * 0.65 : 0;
+
+    const r3 = to3D(entry.interpX, entry.interpY);
+    rRig.root.position.set(r3.wx, 0, r3.wz);
+    rRig.root.rotation.y = -entry.interpAngle + Math.PI / 2;
+    rRig.leftLeg.rotation.x = swing;
+    rRig.rightLeg.rotation.x = -swing;
+    rRig.leftArm.rotation.x = -swing * 0.8;
+    rRig.rightArm.rotation.x = swing * 0.8;
+  }
+
+  for (const id of Object.keys(tRemoteRigs)) {
+    if (!remotes[id] || nowPerf - tRemoteRigs[id].lastSeen > 8000) {
+      tScene.remove(tRemoteRigs[id].rig.root);
+      delete tRemoteRigs[id];
+    }
+  }
+}
+
 window.renderFarm = () => {
   if (!tRenderer || !tScene || !tCamera) return;
   const vw = window.innerWidth, vh = window.innerHeight, nowMs = Date.now(), nowPerf = performance.now();
@@ -2266,32 +2419,7 @@ window.renderFarm = () => {
     } else tTargetBox.visible = false;
   }
 
-  const remotes = window.farmRemotePlayers || {};
-  for (const [id, rp] of Object.entries(remotes)) {
-    if (!tRemoteRigs[id]) {
-      const rig = makeAvatarRig(OUTFIT_COLORS[(rp.paletteIdx || 1) % OUTFIT_COLORS.length], !!rp.wearingDress);
-      tRemoteRigs[id] = rig; tScene.add(rig.root);
-    }
-    const rRig = tRemoteRigs[id];
-    if (rp.poseType === 'swing' && tSwingSpot) {
-      const sp = computeSwingPoseTransform(rp.swingSeat === 'left' ? 'left' : 'right');
-      if (sp) {
-        rRig.root.position.set(sp.x, sp.y, sp.z);
-        rRig.root.rotation.y = sp.rotY;
-        rRig.leftLeg.rotation.x = sp.legX; rRig.rightLeg.rotation.x = sp.legX;
-        rRig.leftArm.rotation.x = sp.armX; rRig.rightArm.rotation.x = sp.armX;
-        continue;
-      }
-    }
-    const r3 = to3D(rp.x || 0, rp.y || 0);
-    rRig.root.position.set(r3.wx, 0, r3.wz);
-    rRig.root.rotation.y = -(rp.angle || 0) + Math.PI / 2;
-    rRig.leftLeg.rotation.x = 0; rRig.rightLeg.rotation.x = 0;
-    rRig.leftArm.rotation.x = 0; rRig.rightArm.rotation.x = 0;
-  }
-  for (const id of Object.keys(tRemoteRigs)) {
-    if (!remotes[id]) { tScene.remove(tRemoteRigs[id].root); delete tRemoteRigs[id]; }
-  }
+  syncRemotePlayers3D(nowPerf);
 
   for (const n of AI_NPCS) {
     const n3 = to3D(n.x, n.y), rig = tNpcRigs[n.id];
@@ -2326,7 +2454,10 @@ function farmLoop(now) {
   if (!window.farmActive) return;
   const dt = Math.min(0.05, Math.max(0.001, (now - farmLastTime) / 1000));
   farmLastTime = now; stepFarm(dt); window.renderFarm();
-  if (now - farmLastSync > 90) { farmLastSync = now; window.syncFarmPlayer?.(farmPlayer, farmTool); }
+  if (now - farmLastSync > 90) {
+    farmLastSync = now;
+    window.syncFarmPlayer?.({ ...farmPlayer, updatedAt: Date.now() }, farmTool);
+  }
   farmRAF = requestAnimationFrame(farmLoop);
 }
 
