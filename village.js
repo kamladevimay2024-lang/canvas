@@ -1,5 +1,5 @@
-const FARM_GRID = 36, FARM_TILE = 52, FARM_SIZE = FARM_GRID * FARM_TILE;
-const PLOT_MIN_X = 6, PLOT_MAX_X = 17, PLOT_MIN_Y = 8, PLOT_MAX_Y = 19;
+const FARM_GRID = 56, FARM_TILE = 52, FARM_SIZE = FARM_GRID * FARM_TILE;
+const PLOT_MIN_X = 8, PLOT_MAX_X = 19, PLOT_MIN_Y = 12, PLOT_MAX_Y = 23;
 const WITHER_MS = 55000;
 
 const CROPS = {
@@ -25,6 +25,11 @@ const SHOP_GEAR = {
   sword: { name: 'Iron Sword', price: 36, icon: '⚔️', desc: 'Fight forest slimes & wolves' },
   watering_can_pro: { name: 'Rain Charm', price: 30, icon: '🚿', desc: 'Revives withered crops once' }
 };
+const BOUTIQUE_OUTFITS = [
+  { id: 'pink', name: 'Rose Dress', price: 85, color: 0xec4899, hat: 0xfbcfe8, icon: '👗' },
+  { id: 'royal', name: 'Royal Gown', price: 95, color: 0x2563eb, hat: 0xbfdbfe, icon: '💙' },
+  { id: 'emerald', name: 'Emerald Tunic', price: 110, color: 0x059669, hat: 0xa7f3d0, icon: '💚' }
+];
 const FARM_TOOL_ICONS = {
   hoe: '⛏️', water: '💧', harvest: '🧺', axe: '🪓', sword: '⚔️', lantern: '🏮',
   rain_charm: '🚿', turnip: '🥬', strawberry: '🍓', sunflower: '🌻'
@@ -32,37 +37,54 @@ const FARM_TOOL_ICONS = {
 const OUTFIT_COLORS = [0x2563eb, 0xdc2626, 0x16a34a, 0x9333ea];
 
 const VILLAGE_HOUSES = [
-  { tx: 2, ty: 2, w: 3, h: 2, roof: 0xb91c1c, wall: 0xf8fafc },
-  { tx: 8, ty: 2, w: 3, h: 2, roof: 0x0f766e, wall: 0xfef3c7 },
-  { tx: 20, ty: 2, w: 3, h: 2, roof: 0x1d4ed8, wall: 0xf1f5f9 },
-  { tx: 2, ty: 11, w: 3, h: 2, roof: 0x7c2d12, wall: 0xfde68a },
-  { tx: 2, ty: 22, w: 3, h: 2, roof: 0x047857, wall: 0xecfdf5 },
-  { tx: 10, ty: 22, w: 3, h: 2, roof: 0x6d28d9, wall: 0xf3e8ff },
-  { tx: 20, ty: 22, w: 3, h: 2, roof: 0x9a3412, wall: 0xffedd5 },
-  { tx: 31, ty: 6, w: 3, h: 2, roof: 0xbe123c, wall: 0xffe4e6 },
-  { tx: 31, ty: 26, w: 3, h: 2, roof: 0x0369a1, wall: 0xe0f2fe }
+  { tx: 3, ty: 3, w: 3, h: 2, roof: 0xb91c1c, wall: 0xf8fafc },
+  { tx: 9, ty: 3, w: 3, h: 2, roof: 0x0f766e, wall: 0xfef3c7 },
+  { tx: 15, ty: 3, w: 3, h: 2, roof: 0x1d4ed8, wall: 0xf1f5f9 },
+  { tx: 3, ty: 14, w: 3, h: 2, roof: 0x7c2d12, wall: 0xfde68a },
+  { tx: 3, ty: 27, w: 3, h: 2, roof: 0x047857, wall: 0xecfdf5 },
+  { tx: 11, ty: 32, w: 3, h: 2, roof: 0x6d28d9, wall: 0xf3e8ff },
+  { tx: 22, ty: 32, w: 3, h: 2, roof: 0x9a3412, wall: 0xffedd5 },
+  { tx: 46, ty: 14, w: 3, h: 2, roof: 0xbe123c, wall: 0xffe4e6 },
+  { tx: 46, ty: 28, w: 3, h: 2, roof: 0x0369a1, wall: 0xe0f2fe },
+  { tx: 46, ty: 40, w: 3, h: 2, roof: 0x4338ca, wall: 0xe0e7ff }
 ];
+
 const VILLAGE_SHOPS = [
-  { id: 'gifts', name: 'GIFT SHOP', icon: '🎁', tx: 14, ty: 2, w: 4, h: 2, roof: 0xb83b5e, doorX: 16 },
-  { id: 'food', name: 'FOOD SHOP', icon: '🍞', tx: 20, ty: 14, w: 3, h: 2, roof: 0x1d6fa5, doorX: 21.5 },
-  { id: 'gear', name: 'GEAR SHOP', icon: '🪓', tx: 30, ty: 19, w: 4, h: 2, roof: 0xd97706, doorX: 32 }
+  { id: 'gifts', name: 'GIFT SHOP', icon: '🎁', tx: 23, ty: 6, w: 4, h: 2, roof: 0xb83b5e, doorX: 25 },
+  { id: 'food', name: 'FOOD SHOP', icon: '🍞', tx: 28, ty: 18, w: 3, h: 2, roof: 0x1d6fa5, doorX: 29.5 },
+  { id: 'gear', name: 'GEAR SHOP', icon: '🪓', tx: 43, ty: 21, w: 4, h: 2, roof: 0xd97706, doorX: 45 }
 ];
-const MARKET_STALL = { tx: 15, ty: 4 };
-const POND_RECT = { tx: 20, ty: 10, w: 3, h: 3 };
-const RIVER_MIN_TX = 26, RIVER_MAX_TX = 27, BRIDGE_MIN_TY = 13, BRIDGE_MAX_TY = 15;
+
+// Enterable Dress Boutique (open front doorway, roof fades when player enters)
+const DRESS_SHOP = { tx: 22, ty: 23, w: 5, h: 4, roof: 0xdb2777, doorMinX: 23.8, doorMaxX: 25.2 };
+
+// Village Landmarks
+const MARKET_STALL = { tx: 24, ty: 9 };
+const VILLAGE_WELL = { tx: 26, ty: 13 };
+const TEMPLE_RECT = { tx: 44, ty: 5, w: 5, h: 4 };
+const PARK_RECT = { tx: 10, ty: 38, w: 9, h: 7 };
+const PLAYGROUND_RECT = { tx: 22, ty: 39, w: 8, h: 6 };
+const WINDMILL_POS = { tx: 5, ty: 19 };
+const POND_RECT = { tx: 29, ty: 11, w: 3, h: 3 };
+const PIER_RECT = { tx: 25, ty: 53, w: 3, h: 5 };
+
+const RIVER_MIN_TX = 36, RIVER_MAX_TX = 38, BRIDGE_MIN_TY = 18, BRIDGE_MAX_TY = 21;
+const BRIDGE2_MIN_TY = 35, BRIDGE2_MAX_TY = 37;
 
 const TREE_SPOTS = [
-  [1,1],[6,1],[12,1],[19,1],[24,1],[30,1],[34,1],
-  [1,7],[24,7],[34,14],[1,18],[24,19],[1,28],[16,28],[24,31],[34,33],[6,34],[14,34],[22,34]
+  [1,1],[6,1],[13,1],[20,1],[28,1],[33,1],[42,1],[51,1],[54,6],
+  [1,8],[1,22],[1,34],[1,44],[5,48],[16,49],[21,49],[32,48],
+  [41,11],[52,13],[53,24],[42,30],[52,36],[43,47],[51,49],[33,27],[29,6]
 ];
 let villageTrees = TREE_SPOTS.map(([tx, ty], i) => ({
   id: `t_${i}`, tx, ty, hp: 3, maxHp: 3, cutAt: 0, respawnMs: 28000, shakeUntil: 0, mesh: null
 }));
 
 const FOREST_MOBS = [
-  { id: 'm1', name: 'Slime', icon: '🟢', color: 0x22c55e, x: 31 * FARM_TILE, y: 12 * FARM_TILE, hx: 31 * FARM_TILE, hy: 12 * FARM_TILE, hp: 40, maxHp: 40, deadAt: 0, hitUntil: 0, bob: 0, mesh: null },
-  { id: 'm2', name: 'Wolf', icon: '🐺', color: 0x64748b, x: 32 * FARM_TILE, y: 31 * FARM_TILE, hx: 32 * FARM_TILE, hy: 31 * FARM_TILE, hp: 60, maxHp: 60, deadAt: 0, hitUntil: 0, bob: 1.4, mesh: null },
-  { id: 'm3', name: 'Slime', icon: '🟢', color: 0x10b981, x: 5 * FARM_TILE, y: 31 * FARM_TILE, hx: 5 * FARM_TILE, hy: 31 * FARM_TILE, hp: 40, maxHp: 40, deadAt: 0, hitUntil: 0, bob: 2.3, mesh: null }
+  { id: 'm1', name: 'Slime', icon: '🟢', color: 0x22c55e, x: 45 * FARM_TILE, y: 12 * FARM_TILE, hx: 45 * FARM_TILE, hy: 12 * FARM_TILE, hp: 40, maxHp: 40, deadAt: 0, hitUntil: 0, bob: 0, mesh: null },
+  { id: 'm2', name: 'Wolf', icon: '🐺', color: 0x64748b, x: 49 * FARM_TILE, y: 34 * FARM_TILE, hx: 49 * FARM_TILE, hy: 34 * FARM_TILE, hp: 60, maxHp: 60, deadAt: 0, hitUntil: 0, bob: 1.4, mesh: null },
+  { id: 'm3', name: 'Slime', icon: '🟢', color: 0x10b981, x: 5 * FARM_TILE, y: 42 * FARM_TILE, hx: 5 * FARM_TILE, hy: 42 * FARM_TILE, hp: 40, maxHp: 40, deadAt: 0, hitUntil: 0, bob: 2.3, mesh: null },
+  { id: 'm4', name: 'Wolf', icon: '🐺', color: 0x475569, x: 44 * FARM_TILE, y: 44 * FARM_TILE, hx: 44 * FARM_TILE, hy: 44 * FARM_TILE, hp: 60, maxHp: 60, deadAt: 0, hitUntil: 0, bob: 0.7, mesh: null }
 ];
 
 window.farmActive = false;
@@ -71,27 +93,31 @@ window.farmTiles = {};
 window.farmWearingDress = false;
 
 let farmRAF = null, farmLastTime = 0, farmLastSync = 0;
-let farmCategory = 'tools', farmTool = 'hoe', farmGold = 15, farmStamina = 100, farmLogs = 0;
+let farmCategory = 'tools', farmTool = 'hoe', farmGold = 45, farmStamina = 100, farmLogs = 0;
 let ownedGear = { axe: false, sword: false, rainCharm: 0 };
+let ownedOutfits = { pink: false, royal: false, emerald: false };
+let activeOutfit = null;
 let giftBag = {}, foodBag = {}, receivedGifts = [], sentGifts = {}, shopTab = 'gifts';
-let farmPlayer = { x: 11.5 * FARM_TILE, y: 14 * FARM_TILE, angle: -Math.PI / 2, paletteIdx: 0, walkPhase: 0, moving: false };
+let farmPlayer = { x: 14 * FARM_TILE, y: 26 * FARM_TILE, angle: -Math.PI / 2, paletteIdx: 0, walkPhase: 0, moving: false };
 let swordSwingUntil = 0;
 let floatingTexts = [];
 
 let farmJoystick = { active: false, pointerId: null, originX: 0, originY: 0, knobX: 0, knobY: 0, radius: 54, dx: 0, dy: 0 };
-let camOrbit = { active: false, pointerId: null, lastX: 0, lastY: 0, yaw: 0.35, pitch: 0.68, dist: 310 };
-let camCurrentPos = { x: 0, y: 200, z: 200 };
+let camOrbit = { active: false, pointerId: null, lastX: 0, lastY: 0, yaw: 0.32, pitch: 0.68, dist: 330 };
+let camCurrentPos = { x: 0, y: 220, z: 220 };
 
 const AI_NPCS = [
-  { id: 'aarav', name: 'Aarav', x: 12 * FARM_TILE, y: 7 * FARM_TILE, homeX: 12 * FARM_TILE, homeY: 7 * FARM_TILE, tx: 14 * FARM_TILE, ty: 7 * FARM_TILE, angle: 0, walkPhase: 0, moving: false, pauseAt: 0, lineIdx: 0, paletteIdx: 2, lines: ['Dry crops wither! Keep watering.', 'Buy an Axe at Gear Shop to chop trees.', 'Use the 3 bottom categories: Tools, Crops, Gear.'] },
-  { id: 'meera', name: 'Meera', x: 16 * FARM_TILE, y: 5 * FARM_TILE, homeX: 16 * FARM_TILE, homeY: 5 * FARM_TILE, tx: 13 * FARM_TILE, ty: 6 * FARM_TILE, angle: Math.PI, walkPhase: 0, moving: false, pauseAt: 0, lineIdx: 0, paletteIdx: 3, lines: ['Gift Shop has cakes & rings.', 'Logs sell great in Gear Shop!', 'Lanterns glow bright at night.'] },
-  { id: 'kabir', name: 'Kabir', x: 21 * FARM_TILE, y: 17 * FARM_TILE, homeX: 21 * FARM_TILE, homeY: 17 * FARM_TILE, tx: 19 * FARM_TILE, ty: 17 * FARM_TILE, angle: Math.PI, walkPhase: 0, moving: false, pauseAt: 0, lineIdx: 0, paletteIdx: 1, lines: ['Food Shop door is right here!', 'Chai restores +60 stamina.', 'Watch out for wolves past the bridge.'] }
+  { id: 'aarav', name: 'Aarav', x: 15 * FARM_TILE, y: 10 * FARM_TILE, homeX: 15 * FARM_TILE, homeY: 10 * FARM_TILE, tx: 18 * FARM_TILE, ty: 10 * FARM_TILE, angle: 0, walkPhase: 0, moving: false, pauseAt: 0, lineIdx: 0, paletteIdx: 2, lines: ['Dry crops wither! Keep watering.', 'Try walking right inside the Dress Shop!', 'Visit the Well in the plaza for fresh water.'] },
+  { id: 'meera', name: 'Meera', x: 24.5 * FARM_TILE, y: 28 * FARM_TILE, homeX: 24.5 * FARM_TILE, homeY: 28 * FARM_TILE, tx: 22 * FARM_TILE, ty: 28 * FARM_TILE, angle: Math.PI, walkPhase: 0, moving: false, pauseAt: 0, lineIdx: 0, paletteIdx: 3, lines: ['The mannequins inside the Dress Shop have new gowns!', 'Temple on the NE hill is so peaceful.', 'Logs sell great in Gear Shop!'] },
+  { id: 'kabir', name: 'Kabir', x: 28 * FARM_TILE, y: 21 * FARM_TILE, homeX: 28 * FARM_TILE, homeY: 21 * FARM_TILE, tx: 25 * FARM_TILE, ty: 21 * FARM_TILE, angle: Math.PI, walkPhase: 0, moving: false, pauseAt: 0, lineIdx: 0, paletteIdx: 1, lines: ['Food Shop door is right here!', 'The park and playground are south of the farm.', 'Watch out for wolves past the bridges.'] },
+  { id: 'pujari', name: 'Pandit ji', x: 46.5 * FARM_TILE, y: 10.2 * FARM_TILE, homeX: 46.5 * FARM_TILE, homeY: 10.2 * FARM_TILE, tx: 46.5 * FARM_TILE, ty: 10.2 * FARM_TILE, angle: Math.PI / 2, walkPhase: 0, moving: false, pauseAt: 999999999, lineIdx: 0, paletteIdx: 1, lines: ['Blessings to your farm and village!', 'Ring the temple bell for good fortune.'] }
 ];
 
 const FARM_ANIMALS = [
-  { kind: 'cow', icon: '🐄', color: 0xf8fafc, x: 8 * FARM_TILE, y: 26 * FARM_TILE, hx: 8 * FARM_TILE, hy: 26 * FARM_TILE, tx: 11 * FARM_TILE, ty: 26 * FARM_TILE, angle: 0, walk: 0, pauseAt: 0, bob: 0, petAt: 0, sound: 'Moo!' },
-  { kind: 'sheep', icon: '🐑', color: 0xfef3c7, x: 30 * FARM_TILE, y: 11 * FARM_TILE, hx: 30 * FARM_TILE, hy: 11 * FARM_TILE, tx: 32 * FARM_TILE, ty: 12 * FARM_TILE, angle: 0, walk: 0, pauseAt: 0, bob: 2.1, petAt: 0, sound: 'Baa!' },
-  { kind: 'chicken', icon: '🐔', color: 0xfde047, x: 19 * FARM_TILE, y: 7 * FARM_TILE, hx: 19 * FARM_TILE, hy: 7 * FARM_TILE, tx: 22 * FARM_TILE, ty: 7 * FARM_TILE, angle: 0, walk: 0, pauseAt: 0, bob: 3.0, petAt: 0, sound: 'Cluck!' }
+  { kind: 'cow', icon: '🐄', color: 0xf8fafc, x: 10 * FARM_TILE, y: 28 * FARM_TILE, hx: 10 * FARM_TILE, hy: 28 * FARM_TILE, tx: 13 * FARM_TILE, ty: 28 * FARM_TILE, angle: 0, walk: 0, pauseAt: 0, bob: 0, petAt: 0, sound: 'Moo!' },
+  { kind: 'sheep', icon: '🐑', color: 0xfef3c7, x: 42 * FARM_TILE, y: 15 * FARM_TILE, hx: 42 * FARM_TILE, hy: 15 * FARM_TILE, tx: 44 * FARM_TILE, ty: 16 * FARM_TILE, angle: 0, walk: 0, pauseAt: 0, bob: 2.1, petAt: 0, sound: 'Baa!' },
+  { kind: 'chicken', icon: '🐔', color: 0xfde047, x: 22 * FARM_TILE, y: 11 * FARM_TILE, hx: 22 * FARM_TILE, hy: 11 * FARM_TILE, tx: 25 * FARM_TILE, ty: 11 * FARM_TILE, angle: 0, walk: 0, pauseAt: 0, bob: 3.0, petAt: 0, sound: 'Cluck!' },
+  { kind: 'cow', icon: '🐄', color: 0xe2e8f0, x: 13 * FARM_TILE, y: 29 * FARM_TILE, hx: 13 * FARM_TILE, hy: 29 * FARM_TILE, tx: 15 * FARM_TILE, ty: 27 * FARM_TILE, angle: 0, walk: 0, pauseAt: 0, bob: 1.2, petAt: 0, sound: 'Moo!' }
 ];
 
 const shopOverlay = document.getElementById('shopOverlay');
@@ -113,7 +139,6 @@ function showToastSafe(msg, ms = 1400) {
 function isRoomActiveSafe() {
   return !!window.canvasState?.roomActive;
 }
-
 function addFloatingText(wx, wy, wz, text, color = '#fde047') {
   floatingTexts.push({ wx, wy, wz, text, color, born: performance.now(), ttl: 1050 });
 }
@@ -146,7 +171,7 @@ function suppressLegacyLowerDock(enable) {
   }
 }
 
-// 2-tier lower UI: Row 1 = tactile tool/crop/gear slots, Row 2 = category tabs + quick hide toggle
+// 2-tier lower UI
 let dockEl = null, dockSubEl = null, dockCatsRow = null, dockCollapsed = false;
 
 function ensureCategoryDock() {
@@ -174,11 +199,7 @@ function ensureCategoryDock() {
     'box-shadow:0 4px 16px rgba(0,0,0,0.45);'
   ].join('');
 
-  const defs = [
-    ['tools', '🛠️ Tools'],
-    ['crops', '🌱 Crops'],
-    ['gear', '⚔️ Gear']
-  ];
+  const defs = [['tools', '🛠️ Tools'], ['crops', '🌱 Crops'], ['gear', '⚔️ Gear']];
   for (const [id, label] of defs) {
     const b = document.createElement('button');
     b.type = 'button';
@@ -209,15 +230,11 @@ function ensureCategoryDock() {
   const toggleBtn = document.createElement('button');
   toggleBtn.type = 'button';
   toggleBtn.dataset.role = 'toggleDock';
-  toggleBtn.title = 'Toggle slot bar';
   toggleBtn.style.cssText = [
     'border:1px solid rgba(255,255,255,0.16);border-radius:999px;padding:4px 9px;',
     'font-weight:800;font-size:11px;cursor:pointer;background:rgba(30,41,59,0.9);color:#f8fafc;'
   ].join('');
-  toggleBtn.onclick = () => {
-    dockCollapsed = !dockCollapsed;
-    renderCategoryDock();
-  };
+  toggleBtn.onclick = () => { dockCollapsed = !dockCollapsed; renderCategoryDock(); };
   dockCatsRow.appendChild(toggleBtn);
 
   dockEl.appendChild(dockSubEl);
@@ -238,63 +255,40 @@ function makeDockSlot({ id, icon, label, sub = '', badge = '', active = false, d
     `transform:${active ? 'translateY(-2px)' : 'none'};box-shadow:${active ? '0 4px 12px rgba(0,0,0,0.35)' : 'none'};`,
     'transition:transform 0.12s ease,border-color 0.12s ease,background 0.12s ease;'
   ].join('');
-
-  const ic = document.createElement('span');
-  ic.textContent = icon;
-  ic.style.cssText = 'font-size:17px;line-height:1.1;';
-
-  const lb = document.createElement('span');
-  lb.textContent = label;
-  lb.style.cssText = 'font-size:10px;font-weight:800;letter-spacing:0.01em;margin-top:2px;white-space:nowrap;';
-
-  b.appendChild(ic);
-  b.appendChild(lb);
-
+  const ic = document.createElement('span'); ic.textContent = icon; ic.style.cssText = 'font-size:17px;line-height:1.1;';
+  const lb = document.createElement('span'); lb.textContent = label; lb.style.cssText = 'font-size:10px;font-weight:800;margin-top:2px;white-space:nowrap;';
+  b.appendChild(ic); b.appendChild(lb);
   if (sub) {
-    const sb = document.createElement('span');
-    sb.textContent = sub;
+    const sb = document.createElement('span'); sb.textContent = sub;
     sb.style.cssText = 'font-size:9px;font-weight:700;color:#fde68a;line-height:1;margin-top:1px;';
     b.appendChild(sb);
   }
   if (badge) {
-    const bd = document.createElement('span');
-    bd.textContent = badge;
-    bd.style.cssText = [
-      'position:absolute;top:-5px;right:-4px;padding:1px 5px;border-radius:999px;',
-      'font-size:9px;font-weight:900;background:#0f172a;color:#fde047;border:1px solid rgba(250,204,21,0.55);'
-    ].join('');
+    const bd = document.createElement('span'); bd.textContent = badge;
+    bd.style.cssText = 'position:absolute;top:-5px;right:-4px;padding:1px 5px;border-radius:999px;font-size:9px;font-weight:900;background:#0f172a;color:#fde047;border:1px solid rgba(250,204,21,0.55);';
     b.appendChild(bd);
   }
-
   b.onclick = () => {
     if (disabled) return;
-    if (id) {
-      farmTool = id;
-      if (farmActionBtn) farmActionBtn.textContent = FARM_TOOL_ICONS[farmTool] || '⛏️';
-    }
-    onClick?.();
-    renderCategoryDock();
+    if (id) { farmTool = id; if (farmActionBtn) farmActionBtn.textContent = FARM_TOOL_ICONS[farmTool] || '⛏️'; }
+    onClick?.(); renderCategoryDock();
   };
   return b;
 }
 
 function renderCategoryDock() {
   if (!dockEl || !dockSubEl || !dockCatsRow) return;
-
   dockCatsRow.querySelectorAll('button[data-cat]').forEach(b => {
     const on = b.dataset.cat === farmCategory;
     b.style.background = on ? '#eab308' : 'transparent';
     b.style.color = on ? '#0f172a' : '#cbd5e1';
   });
-
   const toggleBtn = dockCatsRow.querySelector('button[data-role="toggleDock"]');
   if (toggleBtn) toggleBtn.textContent = dockCollapsed ? '▲ Slots' : '▼ Hide';
-
   dockSubEl.style.display = dockCollapsed ? 'none' : 'flex';
   if (dockCollapsed) return;
 
   const frag = document.createDocumentFragment();
-
   if (farmCategory === 'tools') {
     frag.appendChild(makeDockSlot({ id: 'hoe', icon: '⛏️', label: 'Hoe', sub: 'Till / Clear', active: farmTool === 'hoe', accent: '#15803d' }));
     frag.appendChild(makeDockSlot({ id: 'water', icon: '💧', label: 'Water', sub: '3 stam', active: farmTool === 'water', accent: '#0284c7' }));
@@ -323,8 +317,7 @@ function renderCategoryDock() {
       badge: farmLogs > 0 ? `${farmLogs}` : '', disabled: farmLogs <= 0, accent: '#92400e',
       onClick: () => {
         if (farmLogs <= 0) return;
-        const earn = farmLogs * 8;
-        farmLogs = 0; farmGold += earn;
+        const earn = farmLogs * 8; farmLogs = 0; farmGold += earn;
         if (farmGoldEl) farmGoldEl.textContent = String(farmGold);
         window.syncFarmGold?.(farmGold);
         const p3 = to3D(farmPlayer.x, farmPlayer.y);
@@ -334,7 +327,6 @@ function renderCategoryDock() {
       }
     }));
   }
-
   dockSubEl.replaceChildren(frag);
 }
 
@@ -345,6 +337,8 @@ let tRiverCurve = null, tRiverRipples = [], tRiverSwimmers = [], tOceanMesh = nu
 let tPlayerRig = null, tRemoteRigs = {}, tNpcRigs = {}, tAnimalRigs = [], tMobRigs = {};
 let tTileMeshes = {}, tLanternLights = [], tSwordArc = null;
 let tTargetBox = null, tCanvasEl = null, tHudCanvas = null, tHudCtx = null;
+let tDressRoof = null, tMannequins = [], tWindmillBlades = null, tFountainWater = null;
+let lastVW = 0, lastVH = 0;
 const WORLD_OFFSET = FARM_SIZE / 2;
 
 function to3D(x, y) { return { wx: x - WORLD_OFFSET, wz: y - WORLD_OFFSET }; }
@@ -354,21 +348,19 @@ function makeContactShadow(radius = 16) {
     new THREE.CircleGeometry(radius, 14),
     new THREE.MeshBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.28, depthWrite: false })
   );
-  m.rotation.x = -Math.PI / 2;
-  m.position.y = 0.8;
-  return m;
+  m.rotation.x = -Math.PI / 2; m.position.y = 0.8; return m;
 }
 
 function getRiverCurve() {
   const baseX = ((RIVER_MIN_TX + RIVER_MAX_TX + 1) / 2) * FARM_TILE - WORLD_OFFSET;
   const pts = [
-    new THREE.Vector3(baseX - 105, 2.6, -WORLD_OFFSET - 140),
-    new THREE.Vector3(baseX + 48,  2.6, -WORLD_OFFSET * 0.55),
-    new THREE.Vector3(baseX - 58,  2.6, -WORLD_OFFSET * 0.14),
-    new THREE.Vector3(baseX + 6,   2.6, ((BRIDGE_MIN_TY + BRIDGE_MAX_TY + 1) / 2) * FARM_TILE - WORLD_OFFSET),
-    new THREE.Vector3(baseX + 74,  2.6, WORLD_OFFSET * 0.34),
-    new THREE.Vector3(baseX - 44,  2.6, WORLD_OFFSET * 0.72),
-    new THREE.Vector3(baseX + 26,  2.6, WORLD_OFFSET + 180)
+    new THREE.Vector3(baseX - 130, 2.6, -WORLD_OFFSET - 160),
+    new THREE.Vector3(baseX + 55,  2.6, -WORLD_OFFSET * 0.6),
+    new THREE.Vector3(baseX - 64,  2.6, -WORLD_OFFSET * 0.22),
+    new THREE.Vector3(baseX + 8,   2.6, ((BRIDGE_MIN_TY + BRIDGE_MAX_TY + 1) / 2) * FARM_TILE - WORLD_OFFSET),
+    new THREE.Vector3(baseX + 84,  2.6, WORLD_OFFSET * 0.24),
+    new THREE.Vector3(baseX - 48,  2.6, WORLD_OFFSET * 0.66),
+    new THREE.Vector3(baseX + 34,  2.6, WORLD_OFFSET + 200)
   ];
   return new THREE.CatmullRomCurve3(pts);
 }
@@ -376,14 +368,11 @@ function getRiverCurve() {
 function buildRibbonGeometry(curve, segments, halfWidthFn, yLift) {
   const positions = [], uvs = [], indices = [];
   for (let i = 0; i <= segments; i++) {
-    const t = i / segments;
-    const p = curve.getPointAt(t);
-    const tan = curve.getTangentAt(t);
-    const sideX = -tan.z, sideZ = tan.x;
-    const w = halfWidthFn(t);
+    const t = i / segments, p = curve.getPointAt(t), tan = curve.getTangentAt(t);
+    const sideX = -tan.z, sideZ = tan.x, w = halfWidthFn(t);
     positions.push(p.x - sideX * w, yLift, p.z - sideZ * w);
     positions.push(p.x + sideX * w, yLift, p.z + sideZ * w);
-    uvs.push(0, t * 14, 1, t * 14);
+    uvs.push(0, t * 18, 1, t * 18);
     if (i < segments) {
       const a = i * 2, b = a + 1, c = a + 2, d = a + 3;
       indices.push(a, b, c, b, d, c);
@@ -392,49 +381,44 @@ function buildRibbonGeometry(curve, segments, halfWidthFn, yLift) {
   const geom = new THREE.BufferGeometry();
   geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  geom.setIndex(indices);
-  geom.computeVertexNormals();
-  return geom;
+  geom.setIndex(indices); geom.computeVertexNormals(); return geom;
 }
 
 function buildCurvedRiverMesh(curve) {
   const group = new THREE.Group();
-  const baseHalfW = ((RIVER_MAX_TX - RIVER_MIN_TX + 1) * FARM_TILE) * 0.88;
-
-  const bankGeom = buildRibbonGeometry(curve, 96, t => baseHalfW * 1.24 * (0.92 + 0.16 * Math.sin(t * Math.PI * 3)), 1.6);
-  group.add(new THREE.Mesh(bankGeom, new THREE.MeshStandardMaterial({ color: 0xc29b61, roughness: 0.95, side: THREE.DoubleSide })));
-
-  const waterGeom = buildRibbonGeometry(curve, 96, t => baseHalfW * (0.92 + 0.18 * Math.sin(t * Math.PI * 3)), 2.8);
-  group.add(new THREE.Mesh(waterGeom, new THREE.MeshStandardMaterial({
-    color: 0x0ea5e9, emissive: 0x0369a1, emissiveIntensity: 0.25, roughness: 0.16, metalness: 0.12,
-    side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1
-  })));
-
+  const baseHalfW = ((RIVER_MAX_TX - RIVER_MIN_TX + 1) * FARM_TILE) * 0.66;
+  group.add(new THREE.Mesh(
+    buildRibbonGeometry(curve, 110, t => baseHalfW * 1.24 * (0.92 + 0.16 * Math.sin(t * Math.PI * 3)), 1.6),
+    new THREE.MeshStandardMaterial({ color: 0xc29b61, roughness: 0.95, side: THREE.DoubleSide })
+  ));
+  group.add(new THREE.Mesh(
+    buildRibbonGeometry(curve, 110, t => baseHalfW * (0.92 + 0.18 * Math.sin(t * Math.PI * 3)), 2.8),
+    new THREE.MeshStandardMaterial({
+      color: 0x0ea5e9, emissive: 0x0369a1, emissiveIntensity: 0.25, roughness: 0.16, metalness: 0.12,
+      side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1
+    })
+  ));
   tRiverRipples = [];
   const rippleMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false });
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < 24; i++) {
     const seg = new THREE.Mesh(new THREE.RingGeometry(7, 16, 12), rippleMat.clone());
     seg.rotation.x = -Math.PI / 2;
-    const phase = i / 20, pt = curve.getPointAt(phase);
-    seg.position.set(pt.x, 3.2, pt.z);
-    group.add(seg);
-    tRiverRipples.push({ mesh: seg, phase, speed: 0.035 + (i % 3) * 0.01 });
+    const phase = i / 24, pt = curve.getPointAt(phase);
+    seg.position.set(pt.x, 3.2, pt.z); group.add(seg);
+    tRiverRipples.push({ mesh: seg, phase, speed: 0.032 + (i % 3) * 0.01 });
   }
-
   tRiverSwimmers = [];
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 8; i++) {
     const swimmer = new THREE.Group();
     const isDuck = i % 2 === 0;
     const body = new THREE.Mesh(new THREE.CylinderGeometry(4.5, 3.5, 15, 8), new THREE.MeshStandardMaterial({ color: isDuck ? 0xfef08a : 0xf97316, roughness: 0.35 }));
-    body.rotation.x = Math.PI / 2;
-    swimmer.add(body);
+    body.rotation.x = Math.PI / 2; swimmer.add(body);
     if (isDuck) {
       const head = new THREE.Mesh(new THREE.SphereGeometry(4.4, 8, 8), new THREE.MeshStandardMaterial({ color: 0xffffff }));
-      head.position.set(0, 5, 5);
-      swimmer.add(head);
+      head.position.set(0, 5, 5); swimmer.add(head);
     }
     group.add(swimmer);
-    tRiverSwimmers.push({ mesh: swimmer, phase: i / 6, offset: ((i % 3) - 1) * 16, speed: 0.022 + (i % 2) * 0.012, bobPhase: i * 1.1 });
+    tRiverSwimmers.push({ mesh: swimmer, phase: i / 8, offset: ((i % 3) - 1) * 18, speed: 0.02 + (i % 2) * 0.012, bobPhase: i * 1.1 });
   }
   return group;
 }
@@ -444,13 +428,10 @@ function buildPond() {
   const px = (POND_RECT.tx + POND_RECT.w / 2) * FARM_TILE - WORLD_OFFSET;
   const pz = (POND_RECT.ty + POND_RECT.h / 2) * FARM_TILE - WORLD_OFFSET;
   const pw = POND_RECT.w * FARM_TILE, pd = POND_RECT.h * FARM_TILE;
-
   const rim = new THREE.Mesh(new THREE.BoxGeometry(pw + 12, 3, pd + 12), new THREE.MeshStandardMaterial({ color: 0xc29b61, roughness: 0.95 }));
   rim.position.set(px, 1.2, pz); g.add(rim);
-
   const water = new THREE.Mesh(new THREE.BoxGeometry(pw - 4, 2.5, pd - 4), new THREE.MeshStandardMaterial({ color: 0x0284c7, emissive: 0x0369a1, emissiveIntensity: 0.2, roughness: 0.15, metalness: 0.15 }));
   water.position.set(px, 2.2, pz); g.add(water);
-
   const padMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.8 });
   for (const [ox, oz, r] of [[-28, -22, 10], [24, 18, 12], [-10, 30, 8], [32, -26, 9]]) {
     const pad = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 1.2, 10), padMat);
@@ -466,7 +447,6 @@ function buildMarketStall() {
   const woodMat = new THREE.MeshStandardMaterial({ color: 0x7c4a24, roughness: 0.85 });
   const counter = new THREE.Mesh(new THREE.BoxGeometry(42, 22, 24), woodMat);
   counter.position.set(cx, 11, cz); counter.castShadow = true; counter.receiveShadow = true; g.add(counter);
-
   for (const ox of [-18, 18]) {
     const post = new THREE.Mesh(new THREE.BoxGeometry(4, 38, 4), woodMat);
     post.position.set(cx + ox, 28, cz - 8); g.add(post);
@@ -476,22 +456,277 @@ function buildMarketStall() {
   return g;
 }
 
+// Fully Enterable Dress Boutique with interior mannequins, mirror, and fadeable roof
+function buildDressShop() {
+  const g = new THREE.Group();
+  const s = DRESS_SHOP;
+  const bw = s.w * FARM_TILE, bd = s.h * FARM_TILE, bh = 72;
+  const cx = (s.tx + s.w / 2) * FARM_TILE - WORLD_OFFSET;
+  const cz = (s.ty + s.h / 2) * FARM_TILE - WORLD_OFFSET;
+
+  // Checkered boutique floor
+  const fc = document.createElement('canvas'); fc.width = 64; fc.height = 64;
+  const fg = fc.getContext('2d');
+  fg.fillStyle = '#fdf2f8'; fg.fillRect(0, 0, 64, 64);
+  fg.fillStyle = '#fbcfe8'; fg.fillRect(0, 0, 32, 32); fg.fillRect(32, 32, 32, 32);
+  const fTex = new THREE.CanvasTexture(fc); fTex.wrapS = fTex.wrapT = THREE.RepeatWrapping; fTex.repeat.set(6, 5);
+  const floor = new THREE.Mesh(new THREE.BoxGeometry(bw, 2.5, bd), new THREE.MeshStandardMaterial({ map: fTex, roughness: 0.4 }));
+  floor.position.set(cx, 1.5, cz); floor.receiveShadow = true; g.add(floor);
+
+  const wallMat = new THREE.MeshStandardMaterial({ color: 0xfce7f3, roughness: 0.78, side: THREE.DoubleSide });
+  const t = 8;
+  // Back wall
+  const backW = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, t), wallMat);
+  backW.position.set(cx, bh / 2, cz - bd / 2 + t / 2); backW.castShadow = true; g.add(backW);
+  // Left wall
+  const leftW = new THREE.Mesh(new THREE.BoxGeometry(t, bh, bd), wallMat);
+  leftW.position.set(cx - bw / 2 + t / 2, bh / 2, cz); leftW.castShadow = true; g.add(leftW);
+  // Right wall
+  const rightW = new THREE.Mesh(new THREE.BoxGeometry(t, bh, bd), wallMat);
+  rightW.position.set(cx + bw / 2 - t / 2, bh / 2, cz); rightW.castShadow = true; g.add(rightW);
+  // Front wall split with wide open doorway
+  const sideW = (bw - 72) / 2;
+  const fLeft = new THREE.Mesh(new THREE.BoxGeometry(sideW, bh, t), wallMat);
+  fLeft.position.set(cx - bw / 2 + sideW / 2, bh / 2, cz + bd / 2 - t / 2); g.add(fLeft);
+  const fRight = new THREE.Mesh(new THREE.BoxGeometry(sideW, bh, t), wallMat);
+  fRight.position.set(cx + bw / 2 - sideW / 2, bh / 2, cz + bd / 2 - t / 2); g.add(fRight);
+  const lintel = new THREE.Mesh(new THREE.BoxGeometry(76, 18, t), wallMat);
+  lintel.position.set(cx, bh - 9, cz + bd / 2 - t / 2); g.add(lintel);
+
+  // Welcome mat
+  const mat = new THREE.Mesh(new THREE.BoxGeometry(62, 1.5, 22), new THREE.MeshStandardMaterial({ color: 0xdb2777 }));
+  mat.position.set(cx, 2.2, cz + bd / 2 + 6); g.add(mat);
+
+  // Interior Counter & Mirror
+  const counter = new THREE.Mesh(new THREE.BoxGeometry(78, 22, 22), new THREE.MeshStandardMaterial({ color: 0x831843, roughness: 0.5 }));
+  counter.position.set(cx, 12, cz - bd / 2 + 26); g.add(counter);
+  const mirror = new THREE.Mesh(new THREE.BoxGeometry(44, 52, 3), new THREE.MeshStandardMaterial({ color: 0xe0f2fe, metalness: 0.65, roughness: 0.1 }));
+  mirror.position.set(cx - bw / 2 + 12, 30, cz); mirror.rotation.y = Math.PI / 2; g.add(mirror);
+
+  // 3 Rotating Display Mannequins inside
+  tMannequins = [];
+  BOUTIQUE_OUTFITS.forEach((out, idx) => {
+    const mx = cx + (idx - 1) * 66;
+    const mz = cz + 6;
+    const ped = new THREE.Mesh(new THREE.CylinderGeometry(16, 18, 6, 16), new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.5 }));
+    ped.position.set(mx, 5, mz); g.add(ped);
+    const man = new THREE.Group();
+    const stand = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.2, 22, 8), new THREE.MeshStandardMaterial({ color: 0x334155 }));
+    stand.position.y = 14; man.add(stand);
+    const gown = new THREE.Mesh(new THREE.ConeGeometry(13, 30, 14), new THREE.MeshStandardMaterial({ color: out.color, roughness: 0.45 }));
+    gown.position.y = 26; gown.castShadow = true; man.add(gown);
+    const bust = new THREE.Mesh(new THREE.CylinderGeometry(6.5, 5.5, 11, 10), new THREE.MeshStandardMaterial({ color: out.color }));
+    bust.position.y = 40; man.add(bust);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(6.5, 12, 12), new THREE.MeshStandardMaterial({ color: 0xf8fafc }));
+    head.position.y = 51; man.add(head);
+    const hat = new THREE.Mesh(new THREE.CylinderGeometry(10, 11, 2.5, 14), new THREE.MeshStandardMaterial({ color: out.hat }));
+    hat.position.y = 57; man.add(hat);
+    man.position.set(mx, 6, mz); g.add(man);
+    tMannequins.push({ outfit: out, group: man, wx: (s.tx + s.w / 2) * FARM_TILE + (idx - 1) * 66, wy: (s.ty + s.h / 2) * FARM_TILE + 6 });
+  });
+
+  // Interior warm light
+  const interiorLight = new THREE.PointLight(0xffe4e6, 1.15, 220);
+  interiorLight.position.set(cx, 54, cz); g.add(interiorLight);
+
+  // Fadeable roof
+  const roofMat = new THREE.MeshStandardMaterial({ color: s.roof, roughness: 0.55, transparent: true, opacity: 1 });
+  tDressRoof = new THREE.Mesh(new THREE.ConeGeometry(Math.max(bw, bd) * 0.72, 42, 4), roofMat);
+  tDressRoof.rotation.y = Math.PI / 4; tDressRoof.position.set(cx, bh + 21, cz); tDressRoof.castShadow = true; g.add(tDressRoof);
+
+  // Exterior Sign
+  const sign = new THREE.Mesh(
+    new THREE.PlaneGeometry(bw * 0.76, 26),
+    new THREE.MeshBasicMaterial({ map: makeSignTexture('👗', 'DRESS SHOP', '#fce7f3'), side: THREE.DoubleSide })
+  );
+  sign.position.set(cx, bh + 18, cz + bd / 2 + 6); g.add(sign);
+
+  return g;
+}
+
+function buildVillageWell() {
+  const g = new THREE.Group();
+  const cx = (VILLAGE_WELL.tx + 0.5) * FARM_TILE - WORLD_OFFSET;
+  const cz = (VILLAGE_WELL.ty + 0.5) * FARM_TILE - WORLD_OFFSET;
+  const stoneMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.9 });
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(24, 26, 22, 12), stoneMat);
+  base.position.set(cx, 11, cz); base.castShadow = true; g.add(base);
+  const water = new THREE.Mesh(new THREE.CircleGeometry(18, 12), new THREE.MeshStandardMaterial({ color: 0x0284c7, emissive: 0x0369a1, emissiveIntensity: 0.2 }));
+  water.rotation.x = -Math.PI / 2; water.position.set(cx, 19, cz); g.add(water);
+  const woodMat = new THREE.MeshStandardMaterial({ color: 0x7c4a24 });
+  for (const ox of [-20, 20]) {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(5, 42, 5), woodMat);
+    post.position.set(cx + ox, 34, cz); post.castShadow = true; g.add(post);
+  }
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(34, 22, 4), new THREE.MeshStandardMaterial({ color: 0x9a3412 }));
+  roof.rotation.y = Math.PI / 4; roof.position.set(cx, 62, cz); roof.castShadow = true; g.add(roof);
+  return g;
+}
+
+function buildTemple() {
+  const g = new THREE.Group();
+  const t = TEMPLE_RECT;
+  const bw = t.w * FARM_TILE, bd = t.h * FARM_TILE;
+  const cx = (t.tx + t.w / 2) * FARM_TILE - WORLD_OFFSET;
+  const cz = (t.ty + t.h / 2) * FARM_TILE - WORLD_OFFSET;
+  const marble = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.7 });
+  const saffron = new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.6 });
+  const goldMat = new THREE.MeshStandardMaterial({ color: 0xeab308, metalness: 0.6, roughness: 0.3 });
+
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(bw, 14, bd), marble);
+  plinth.position.set(cx, 7, cz); plinth.receiveShadow = true; g.add(plinth);
+  const sanctum = new THREE.Mesh(new THREE.BoxGeometry(bw * 0.62, 68, bd * 0.56), marble);
+  sanctum.position.set(cx, 48, cz - 14); sanctum.castShadow = true; g.add(sanctum);
+
+  // Shikhara stepped tower
+  const s1 = new THREE.Mesh(new THREE.ConeGeometry(54, 52, 4), saffron);
+  s1.rotation.y = Math.PI / 4; s1.position.set(cx, 108, cz - 14); s1.castShadow = true; g.add(s1);
+  const s2 = new THREE.Mesh(new THREE.ConeGeometry(32, 44, 4), saffron);
+  s2.rotation.y = Math.PI / 4; s2.position.set(cx, 142, cz - 14); g.add(s2);
+  const kalash = new THREE.Mesh(new THREE.SphereGeometry(8, 10, 10), goldMat);
+  kalash.position.set(cx, 168, cz - 14); g.add(kalash);
+
+  // Pillars & hanging bell
+  for (const ox of [-58, 58]) {
+    const pil = new THREE.Mesh(new THREE.CylinderGeometry(7, 8, 56, 8), marble);
+    pil.position.set(cx + ox, 42, cz + bd / 2 - 22); pil.castShadow = true; g.add(pil);
+  }
+  const bell = new THREE.Mesh(new THREE.ConeGeometry(8, 14, 10), goldMat);
+  bell.position.set(cx, 54, cz + bd / 2 - 22); g.add(bell);
+  const diya = new THREE.PointLight(0xf97316, 1.3, 210);
+  diya.position.set(cx, 38, cz + 20); g.add(diya);
+
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(140, 26), new THREE.MeshBasicMaterial({ map: makeSignTexture('🛕', 'TEMPLE', '#ffedd5'), side: THREE.DoubleSide }));
+  sign.position.set(cx, 92, cz + bd / 2 + 4); g.add(sign);
+  return g;
+}
+
+function buildPark() {
+  const g = new THREE.Group();
+  const p = PARK_RECT;
+  const cx = (p.tx + p.w / 2) * FARM_TILE - WORLD_OFFSET;
+  const cz = (p.ty + p.h / 2) * FARM_TILE - WORLD_OFFSET;
+  const pw = p.w * FARM_TILE, pd = p.h * FARM_TILE;
+
+  const lawn = new THREE.Mesh(new THREE.BoxGeometry(pw, 1.8, pd), new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.9 }));
+  lawn.position.set(cx, 0.9, cz); lawn.receiveShadow = true; g.add(lawn);
+
+  // Central stone fountain
+  const basin = new THREE.Mesh(new THREE.CylinderGeometry(42, 46, 14, 18), new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.8 }));
+  basin.position.set(cx, 7, cz); basin.castShadow = true; g.add(basin);
+  const pool = new THREE.Mesh(new THREE.CircleGeometry(36, 18), new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.15 }));
+  pool.rotation.x = -Math.PI / 2; pool.position.set(cx, 14.2, cz); g.add(pool);
+  tFountainWater = new THREE.Mesh(new THREE.ConeGeometry(12, 34, 10), new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.72 }));
+  tFountainWater.position.set(cx, 30, cz); g.add(tFountainWater);
+
+  // Benches
+  const wood = new THREE.MeshStandardMaterial({ color: 0x78350f });
+  for (const [bx, bz, ry] of [[-95, 0, Math.PI / 2], [95, 0, Math.PI / 2], [0, -85, 0], [0, 85, 0]]) {
+    const bench = new THREE.Mesh(new THREE.BoxGeometry(44, 8, 14), wood);
+    bench.position.set(cx + bx, 7, cz + bz); bench.rotation.y = ry; bench.castShadow = true; g.add(bench);
+  }
+  // Flower beds
+  const fColors = [0xf43f5e, 0xfacc15, 0xa855f7, 0xf97316];
+  for (let i = 0; i < 16; i++) {
+    const ang = (i / 16) * Math.PI * 2;
+    const fl = new THREE.Mesh(new THREE.SphereGeometry(7, 8, 8), new THREE.MeshStandardMaterial({ color: fColors[i % 4] }));
+    fl.position.set(cx + Math.cos(ang) * 125, 6, cz + Math.sin(ang) * 95); g.add(fl);
+  }
+  return g;
+}
+
+function buildPlayground() {
+  const g = new THREE.Group();
+  const p = PLAYGROUND_RECT;
+  const cx = (p.tx + p.w / 2) * FARM_TILE - WORLD_OFFSET;
+  const cz = (p.ty + p.h / 2) * FARM_TILE - WORLD_OFFSET;
+  const pw = p.w * FARM_TILE, pd = p.h * FARM_TILE;
+
+  const sand = new THREE.Mesh(new THREE.BoxGeometry(pw, 1.8, pd), new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 1 }));
+  sand.position.set(cx, 0.9, cz); sand.receiveShadow = true; g.add(sand);
+
+  // Slide
+  const sMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.4 });
+  const plat = new THREE.Mesh(new THREE.BoxGeometry(28, 4, 28), sMat);
+  plat.position.set(cx - 85, 38, cz - 20); g.add(plat);
+  for (const [ox, oz] of [[-12, -12], [12, -12], [-12, 12], [12, 12]]) {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(4, 38, 4), new THREE.MeshStandardMaterial({ color: 0x334155 }));
+    post.position.set(cx - 85 + ox, 19, cz - 20 + oz); g.add(post);
+  }
+  const chute = new THREE.Mesh(new THREE.BoxGeometry(22, 4, 62), new THREE.MeshStandardMaterial({ color: 0x3b82f6, roughness: 0.3 }));
+  chute.position.set(cx - 85, 20, cz + 18); chute.rotation.x = 0.58; chute.castShadow = true; g.add(chute);
+
+  // Swing set frame
+  const metal = new THREE.MeshStandardMaterial({ color: 0x0f766e });
+  const bar = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.2, 86, 8), metal);
+  bar.rotation.z = Math.PI / 2; bar.position.set(cx + 55, 58, cz - 25); g.add(bar);
+  for (const ox of [-40, 40]) {
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(3, 3, 62, 8), metal);
+    leg.position.set(cx + 55 + ox, 29, cz - 25); g.add(leg);
+  }
+  for (const sx of [-16, 16]) {
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(16, 3, 12), new THREE.MeshStandardMaterial({ color: 0xf59e0b }));
+    seat.position.set(cx + 55 + sx, 16, cz - 25); g.add(seat);
+  }
+
+  // Seesaw
+  const pivot = new THREE.Mesh(new THREE.ConeGeometry(10, 14, 6), metal);
+  pivot.position.set(cx + 10, 7, cz + 65); g.add(pivot);
+  const plank = new THREE.Mesh(new THREE.BoxGeometry(74, 4, 14), new THREE.MeshStandardMaterial({ color: 0x8b5cf6 }));
+  plank.position.set(cx + 10, 15, cz + 65); plank.rotation.z = 0.16; plank.castShadow = true; g.add(plank);
+  return g;
+}
+
+function buildWindmill() {
+  const g = new THREE.Group();
+  const cx = (WINDMILL_POS.tx + 0.5) * FARM_TILE - WORLD_OFFSET;
+  const cz = (WINDMILL_POS.ty + 0.5) * FARM_TILE - WORLD_OFFSET;
+  const tower = new THREE.Mesh(new THREE.CylinderGeometry(18, 30, 118, 10), new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.85 }));
+  tower.position.set(cx, 59, cz); tower.castShadow = true; g.add(tower);
+  const cap = new THREE.Mesh(new THREE.ConeGeometry(22, 24, 10), new THREE.MeshStandardMaterial({ color: 0xb91c1c }));
+  cap.position.set(cx, 128, cz); g.add(cap);
+  tWindmillBlades = new THREE.Group();
+  tWindmillBlades.position.set(cx, 102, cz + 22);
+  const bladeMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.7 });
+  for (let i = 0; i < 4; i++) {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(11, 68, 3), bladeMat);
+    b.position.set(Math.sin(i * Math.PI / 2) * 34, Math.cos(i * Math.PI / 2) * 34, 0);
+    b.rotation.z = -i * Math.PI / 2;
+    tWindmillBlades.add(b);
+  }
+  g.add(tWindmillBlades);
+  return g;
+}
+
+function buildPier() {
+  const g = new THREE.Group();
+  const px = (PIER_RECT.tx + PIER_RECT.w / 2) * FARM_TILE - WORLD_OFFSET;
+  const pz = (PIER_RECT.ty + PIER_RECT.h / 2) * FARM_TILE - WORLD_OFFSET;
+  const wood = new THREE.MeshStandardMaterial({ map: makeWoodTexture('#9a6133', '#4a2e1b') });
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(PIER_RECT.w * FARM_TILE, 5, PIER_RECT.h * FARM_TILE), wood);
+  deck.position.set(px, 6, pz); deck.receiveShadow = true; g.add(deck);
+  for (const ox of [-48, 48]) {
+    for (const oz of [-80, 0, 80]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(5, 5, 22, 8), wood);
+      post.position.set(px + ox, 4, pz + oz); g.add(post);
+    }
+  }
+  return g;
+}
+
 function buildClouds() {
   const g = new THREE.Group();
   tClouds = [];
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, transparent: true, opacity: 0.86 });
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < 16; i++) {
     const c = new THREE.Group();
     const parts = 2 + (i % 3);
     for (let p = 0; p < parts; p++) {
-      const puff = new THREE.Mesh(new THREE.SphereGeometry(26 + (p === 1 ? 10 : 0), 8, 8), mat);
-      puff.scale.set(1.5, 0.55, 1.0);
-      puff.position.set((p - 1) * 28, (p % 2) * 6, 0);
-      c.add(puff);
+      const puff = new THREE.Mesh(new THREE.SphereGeometry(32 + (p === 1 ? 12 : 0), 8, 8), mat);
+      puff.scale.set(1.5, 0.55, 1.0); puff.position.set((p - 1) * 32, (p % 2) * 6, 0); c.add(puff);
     }
-    c.position.set((Math.random() - 0.5) * FARM_SIZE * 1.4, 360 + (i % 4) * 45, (Math.random() - 0.5) * FARM_SIZE * 1.4);
-    g.add(c);
-    tClouds.push({ mesh: c, speed: 12 + (i % 4) * 5 });
+    c.position.set((Math.random() - 0.5) * FARM_SIZE * 1.4, 380 + (i % 4) * 45, (Math.random() - 0.5) * FARM_SIZE * 1.4);
+    g.add(c); tClouds.push({ mesh: c, speed: 12 + (i % 4) * 5 });
   }
   return g;
 }
@@ -505,29 +740,24 @@ function buildMountainsAndOcean() {
 
   const addPeak = (x, z, r, h, hasSnow = true) => {
     const m = new THREE.Mesh(new THREE.ConeGeometry(r, h, 7), rockMat);
-    m.position.set(x, h * 0.44, z);
-    m.rotation.y = (x * 0.013 + z * 0.017) % (Math.PI * 2);
-    group.add(m);
-    if (hasSnow && h > 230) {
+    m.position.set(x, h * 0.44, z); m.rotation.y = (x * 0.013 + z * 0.017) % (Math.PI * 2); group.add(m);
+    if (hasSnow && h > 240) {
       const cap = new THREE.Mesh(new THREE.ConeGeometry(r * 0.34, h * 0.28, 7), snowMat);
-      cap.position.set(x, h * 0.79, z);
-      group.add(cap);
+      cap.position.set(x, h * 0.79, z); group.add(cap);
     }
   };
-
-  for (let i = -8; i <= 8; i++) {
-    const x = i * 155;
-    addPeak(x, -half - 135, 165 + (Math.abs(i) % 3) * 32, 270 + ((i * 37) % 120), true);
-    addPeak(x + 70, -half - 290, 210, 390 + ((Math.abs(i) * 53) % 140), true);
+  for (let i = -11; i <= 11; i++) {
+    const x = i * 165;
+    addPeak(x, -half - 140, 175 + (Math.abs(i) % 3) * 32, 290 + ((i * 37) % 120), true);
+    addPeak(x + 70, -half - 300, 220, 410 + ((Math.abs(i) * 53) % 140), true);
   }
-  for (let i = -7; i <= 7; i++) {
-    const z = i * 155;
-    addPeak(-half - 135, z, 165 + (Math.abs(i) % 3) * 30, 260 + ((Math.abs(i) * 41) % 120), true);
-    addPeak(-half - 295, z - 60, 215, 380 + ((Math.abs(i) * 47) % 130), true);
-    addPeak(half + 135, z, 165 + (Math.abs(i) % 3) * 28, 255 + ((Math.abs(i) * 29) % 115), true);
-    addPeak(half + 295, z + 60, 210, 375 + ((Math.abs(i) * 59) % 135), true);
+  for (let i = -10; i <= 10; i++) {
+    const z = i * 165;
+    addPeak(-half - 140, z, 175 + (Math.abs(i) % 3) * 30, 280 + ((Math.abs(i) * 41) % 120), true);
+    addPeak(-half - 300, z - 60, 225, 395 + ((Math.abs(i) * 47) % 130), true);
+    addPeak(half + 140, z, 175 + (Math.abs(i) % 3) * 28, 275 + ((Math.abs(i) * 29) % 115), true);
+    addPeak(half + 300, z + 60, 220, 390 + ((Math.abs(i) * 59) % 135), true);
   }
-
   const bermN = new THREE.Mesh(new THREE.BoxGeometry(FARM_SIZE + 950, 36, 220), ridgeMat);
   bermN.position.set(0, 14, -half - 65); group.add(bermN);
   const bermW = new THREE.Mesh(new THREE.BoxGeometry(220, 36, FARM_SIZE + 550), ridgeMat);
@@ -538,20 +768,15 @@ function buildMountainsAndOcean() {
   const beach = new THREE.Mesh(new THREE.BoxGeometry(FARM_SIZE + 700, 5, 190), new THREE.MeshStandardMaterial({ color: 0xe6cc98, roughness: 0.95 }));
   beach.position.set(0, 1.5, half + 55); group.add(beach);
 
-  const oceanGeom = new THREE.PlaneGeometry(FARM_SIZE + 2600, 1800, 48, 24);
+  const oceanGeom = new THREE.PlaneGeometry(FARM_SIZE + 2800, 1900, 48, 24);
   oceanGeom.rotateX(-Math.PI / 2);
   const pos = oceanGeom.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const vx = pos.getX(i), vz = pos.getZ(i);
-    pos.setY(i, Math.sin(vx * 0.015 + vz * 0.02) * 3.5);
-  }
+  for (let i = 0; i < pos.count; i++) pos.setY(i, Math.sin(pos.getX(i) * 0.015 + pos.getZ(i) * 0.02) * 3.5);
   oceanGeom.computeVertexNormals();
   tOceanMesh = new THREE.Mesh(oceanGeom, new THREE.MeshStandardMaterial({
     color: 0x0369a1, emissive: 0x0c4a6e, emissiveIntensity: 0.25, roughness: 0.22, metalness: 0.2
   }));
-  tOceanMesh.position.set(0, 1.0, half + 920);
-  group.add(tOceanMesh);
-
+  tOceanMesh.position.set(0, 1.0, half + 950); group.add(tOceanMesh);
   return group;
 }
 
@@ -576,38 +801,19 @@ function makeAnimalRig(kind, colorHex) {
     const rLeg = lLeg.clone(); rLeg.position.x = 3.5; root.add(rLeg);
     return { root, legs: [lLeg, rLeg], isBird: true };
   }
-
-  const body = new THREE.Mesh(new THREE.CapsuleGeometry ? new THREE.CapsuleGeometry(8, 14, 4, 8) : new THREE.SphereGeometry(11, 12, 10), bodyMat);
-  if (body.geometry.type === 'SphereGeometry') body.scale.set(0.95, 0.82, 1.45);
-  else body.rotation.x = Math.PI / 2;
-  body.position.set(0, 14, 0); body.castShadow = true; root.add(body);
-
+  const body = new THREE.Mesh(new THREE.SphereGeometry(11, 12, 10), bodyMat);
+  body.scale.set(0.95, 0.82, 1.45); body.position.set(0, 14, 0); body.castShadow = true; root.add(body);
   const head = new THREE.Mesh(new THREE.SphereGeometry(6.8, 12, 10), kind === 'sheep' ? darkMat : bodyMat);
   head.position.set(0, 18, 14); head.castShadow = true; root.add(head);
   const snout = new THREE.Mesh(new THREE.BoxGeometry(6.5, 4.5, 5), kind === 'cow' ? pinkMat : darkMat);
   snout.position.set(0, 16.5, 19); root.add(snout);
-
   const lEar = new THREE.Mesh(new THREE.BoxGeometry(5, 2.2, 2.5), kind === 'cow' ? bodyMat : darkMat);
   lEar.position.set(-8.5, 20, 14); root.add(lEar);
   const rEar = lEar.clone(); rEar.position.x = 8.5; root.add(rEar);
-
-  if (kind === 'cow') {
-    const spotMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 });
-    const s1 = new THREE.Mesh(new THREE.SphereGeometry(5.5, 8, 8), spotMat); s1.scale.set(0.4, 0.9, 1.1); s1.position.set(9, 15, 2); root.add(s1);
-    const s2 = s1.clone(); s2.position.set(-9, 14, -4); root.add(s2);
-    const hornMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7 });
-    const h1 = new THREE.Mesh(new THREE.ConeGeometry(1.6, 5, 6), hornMat); h1.position.set(-4.5, 25, 14); h1.rotation.z = 0.35; root.add(h1);
-    const h2 = h1.clone(); h2.position.x = 4.5; h2.rotation.z = -0.35; root.add(h2);
-  }
-
   const legGeo = new THREE.CylinderGeometry(2.2, 1.8, 10, 6);
   const legs = [[-6.5, 5, 8], [6.5, 5, 8], [-6.5, 5, -8], [6.5, 5, -8]].map(([lx, ly, lz]) => {
     const leg = new THREE.Mesh(legGeo, darkMat); leg.position.set(lx, ly, lz); root.add(leg); return leg;
   });
-
-  const tail = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.7, 9, 6), darkMat);
-  tail.position.set(0, 15, -14); tail.rotation.x = 0.55; root.add(tail);
-
   return { root, legs, isBird: false };
 }
 
@@ -627,9 +833,6 @@ function makeMobRig(name, colorHex) {
   body.scale.set(0.85, 0.9, 1.55); body.position.set(0, 13, 0); body.castShadow = true; root.add(body);
   const head = new THREE.Mesh(new THREE.ConeGeometry(7.5, 13, 8), mat);
   head.rotation.x = Math.PI / 2; head.position.set(0, 17, 16); root.add(head);
-  const earGeo = new THREE.ConeGeometry(3, 8, 6);
-  const e1 = new THREE.Mesh(earGeo, mat); e1.position.set(-4.5, 24, 13); root.add(e1);
-  const e2 = e1.clone(); e2.position.x = 4.5; root.add(e2);
   const legGeo = new THREE.CylinderGeometry(2.1, 1.6, 10, 6);
   for (const [lx, lz] of [[-5.5, 8], [5.5, 8], [-5.5, -8], [5.5, -8]]) {
     const leg = new THREE.Mesh(legGeo, mat); leg.position.set(lx, 5, lz); root.add(leg);
@@ -656,16 +859,14 @@ function makeGrassTexture() {
     g.fillRect(Math.random() * 256, Math.random() * 256, 2, 6);
   }
   const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(22, 22);
-  return tex;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(32, 32); return tex;
 }
 function makeWoodTexture(base = '#9a6133', plank = '#5c3422') {
   const c = document.createElement('canvas'); c.width = 128; c.height = 128;
   const g = c.getContext('2d'); g.fillStyle = base; g.fillRect(0, 0, 128, 128); g.fillStyle = plank;
   for (let y = 0; y < 128; y += 16) g.fillRect(0, y, 128, 2);
   const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(3, 3);
-  return tex;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(3, 3); return tex;
 }
 function makeSignTexture(icon, title, bg) {
   const c = document.createElement('canvas'); c.width = 512; c.height = 128;
@@ -673,8 +874,7 @@ function makeSignTexture(icon, title, bg) {
   g.strokeStyle = '#eab308'; g.lineWidth = 8; g.strokeRect(6, 6, 500, 116);
   g.fillStyle = bg; g.fillRect(14, 14, 484, 100);
   g.fillStyle = '#1e1b18'; g.font = 'bold 52px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText(`${icon} ${title}`, 256, 68);
-  return new THREE.CanvasTexture(c);
+  g.fillText(`${icon} ${title}`, 256, 68); return new THREE.CanvasTexture(c);
 }
 
 function makeCropMesh(cropKey, prog, withered) {
@@ -723,26 +923,20 @@ function makeCropMesh(cropKey, prog, withered) {
     g.add(head);
   }
   if (prog >= 1) {
-    const ring = new THREE.Mesh(
-      new THREE.RingGeometry(15, 19, 18),
-      new THREE.MeshBasicMaterial({ color: 0xfde047, side: THREE.DoubleSide, transparent: true, opacity: 0.72, depthWrite: false })
-    );
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.y = 1.5;
-    ring.userData.isReadyRing = true;
-    g.add(ring);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(15, 19, 18), new THREE.MeshBasicMaterial({ color: 0xfde047, side: THREE.DoubleSide, transparent: true, opacity: 0.72, depthWrite: false }));
+    ring.rotation.x = -Math.PI / 2; ring.position.y = 1.5; g.add(ring);
   }
   return g;
 }
 
-function makeAvatarRig(colorHex, wearingDress = false) {
+function makeAvatarRig(colorHex, wearingDress = false, hatHex = 0xeab308) {
   const root = new THREE.Group();
   root.add(makeContactShadow(15));
-  const bodyMat = new THREE.MeshStandardMaterial({ color: wearingDress ? 0xec4899 : colorHex, roughness: 0.55 });
+  const bodyMat = new THREE.MeshStandardMaterial({ color: wearingDress ? (activeOutfit ? activeOutfit.color : 0xec4899) : colorHex, roughness: 0.55 });
   const pantsMat = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.75 });
   const skinMat = new THREE.MeshStandardMaterial({ color: 0xf1c29b, roughness: 0.65 });
   const hairMat = new THREE.MeshStandardMaterial({ color: 0x3f2314, roughness: 0.85 });
-  const hatMat = new THREE.MeshStandardMaterial({ color: wearingDress ? 0xfbcfe8 : 0xeab308, roughness: 0.45 });
+  const hatMat = new THREE.MeshStandardMaterial({ color: wearingDress ? (activeOutfit ? activeOutfit.hat : 0xfbcfe8) : hatHex, roughness: 0.45 });
   const leftLeg = new THREE.Mesh(new THREE.BoxGeometry(6.5, 16, 7), pantsMat); leftLeg.position.set(-5, 8, 0); leftLeg.castShadow = true; root.add(leftLeg);
   const rightLeg = new THREE.Mesh(new THREE.BoxGeometry(6.5, 16, 7), pantsMat); rightLeg.position.set(5, 8, 0); rightLeg.castShadow = true; root.add(rightLeg);
   const torso = new THREE.Mesh(wearingDress ? new THREE.ConeGeometry(15, 27, 14) : new THREE.BoxGeometry(19, 20, 12), bodyMat); torso.position.y = wearingDress ? 19 : 25; torso.castShadow = true; root.add(torso);
@@ -754,7 +948,14 @@ function makeAvatarRig(colorHex, wearingDress = false) {
   const brim = new THREE.Mesh(new THREE.CylinderGeometry(15.5, 16.5, 2.6, 18), hatMat); brim.position.y = 8; brim.castShadow = true; headGroup.add(brim);
   const crown = new THREE.Mesh(new THREE.CylinderGeometry(7.5, 9.5, 8, 16), hatMat); crown.position.y = 13; headGroup.add(crown);
   root.add(headGroup);
-  return { root, leftLeg, rightLeg, leftArm, rightArm, headGroup };
+  return { root, leftLeg, rightLeg, leftArm, rightArm, headGroup, bodyMat, hatMat };
+}
+
+function rebuildPlayerRig() {
+  if (!tScene) return;
+  if (tPlayerRig) tScene.remove(tPlayerRig.root);
+  tPlayerRig = makeAvatarRig(OUTFIT_COLORS[farmPlayer.paletteIdx % OUTFIT_COLORS.length], window.farmWearingDress || !!activeOutfit);
+  tScene.add(tPlayerRig.root);
 }
 
 function makeTreeMesh(cx, cz) {
@@ -763,8 +964,7 @@ function makeTreeMesh(cx, cz) {
   const trunk = new THREE.Mesh(new THREE.CylinderGeometry(6, 9, 44, 8), new THREE.MeshStandardMaterial({ color: 0x6b3e26 })); trunk.position.y = 22; trunk.castShadow = true; g.add(trunk);
   const c1 = new THREE.Mesh(new THREE.ConeGeometry(28, 42, 8), new THREE.MeshStandardMaterial({ color: 0x15803d })); c1.position.y = 54; c1.castShadow = true; g.add(c1);
   const c2 = new THREE.Mesh(new THREE.ConeGeometry(21, 34, 8), new THREE.MeshStandardMaterial({ color: 0x22c55e })); c2.position.y = 74; c2.castShadow = true; g.add(c2);
-  g.position.set(cx, 0, cz);
-  return g;
+  g.position.set(cx, 0, cz); return g;
 }
 
 function makeBuilding3D(b, isShop) {
@@ -773,23 +973,18 @@ function makeBuilding3D(b, isShop) {
   const cx = (b.tx + b.w / 2) * FARM_TILE - WORLD_OFFSET, cz = (b.ty + b.h / 2) * FARM_TILE - WORLD_OFFSET;
   const walls = new THREE.Mesh(new THREE.BoxGeometry(bw - 8, bh, bd - 8), new THREE.MeshStandardMaterial({ color: b.wall || 0xf5e6c8, roughness: 0.82 }));
   walls.position.set(cx, bh / 2, cz); walls.castShadow = true; walls.receiveShadow = true; g.add(walls);
-
   const roof = new THREE.Mesh(new THREE.ConeGeometry(Math.max(bw, bd) * 0.74, 38, 4), new THREE.MeshStandardMaterial({ color: b.roof, roughness: 0.55 }));
   roof.rotation.y = Math.PI / 4; roof.position.set(cx, bh + 19, cz); roof.castShadow = true; g.add(roof);
-
   const door = new THREE.Mesh(new THREE.BoxGeometry(28, 38, 5), new THREE.MeshStandardMaterial({ color: 0x5c3422 }));
   door.position.set(cx, 19, cz + (bd - 8) / 2 + 1.5); g.add(door);
 
-  // Glowing night windows
   const winMat = new THREE.MeshStandardMaterial({ color: 0xbae6fd, emissive: 0xfde047, emissiveIntensity: 0.05, roughness: 0.25 });
   tWindowMats.push(winMat);
   for (const wxOff of [-bw * 0.28, bw * 0.28]) {
     if (Math.abs(wxOff) < 24) continue;
     const win = new THREE.Mesh(new THREE.BoxGeometry(16, 16, 3), winMat);
-    win.position.set(cx + wxOff, 32, cz + (bd - 8) / 2 + 1.5);
-    g.add(win);
+    win.position.set(cx + wxOff, 32, cz + (bd - 8) / 2 + 1.5); g.add(win);
   }
-
   if (isShop) {
     const sign = new THREE.Mesh(new THREE.PlaneGeometry(bw * 0.9, 28), new THREE.MeshBasicMaterial({ map: makeSignTexture(b.icon, b.name, '#fef3c7'), side: THREE.DoubleSide }));
     sign.position.set(cx, bh + 30, cz + (bd - 8) / 2 + 6); g.add(sign);
@@ -802,7 +997,6 @@ function build3DScene() {
   tCanvasEl = document.createElement('canvas');
   tCanvasEl.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;z-index:1;pointer-events:none;display:block;';
   document.body.appendChild(tCanvasEl);
-
   tHudCanvas = document.createElement('canvas');
   tHudCanvas.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;z-index:2;pointer-events:none;display:block;';
   document.body.appendChild(tHudCanvas);
@@ -811,26 +1005,19 @@ function build3DScene() {
   tRenderer = new THREE.WebGLRenderer({ canvas: tCanvasEl, antialias: true });
   tRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   tRenderer.setSize(window.innerWidth, window.innerHeight);
-  tRenderer.shadowMap.enabled = true;
-  tRenderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  if (THREE.ACESFilmicToneMapping) {
-    tRenderer.toneMapping = THREE.ACESFilmicToneMapping;
-    tRenderer.toneMappingExposure = 1.06;
-  }
+  lastVW = window.innerWidth; lastVH = window.innerHeight;
+  tRenderer.shadowMap.enabled = true; tRenderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  if (THREE.ACESFilmicToneMapping) { tRenderer.toneMapping = THREE.ACESFilmicToneMapping; tRenderer.toneMappingExposure = 1.06; }
 
-  tScene = new THREE.Scene(); tScene.background = new THREE.Color(0x7cc6fe); tScene.fog = new THREE.FogExp2(0x7cc6fe, 0.00052);
-  tCamera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 1, 4500);
+  tScene = new THREE.Scene(); tScene.background = new THREE.Color(0x7cc6fe); tScene.fog = new THREE.FogExp2(0x7cc6fe, 0.00036);
+  tCamera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 1, 5500);
   tAmbient = new THREE.HemisphereLight(0xdff4ff, 0x3b6e35, 0.92); tScene.add(tAmbient);
-  tSun = new THREE.DirectionalLight(0xfff4d6, 1.05); tSun.position.set(480, 760, 380);
-  tSun.castShadow = true;
-  tSun.shadow.mapSize.width = 1024;
-  tSun.shadow.mapSize.height = 1024;
-  tSun.shadow.camera.near = 100;
-  tSun.shadow.camera.far = 2200;
-  const sc = 900;
+  tSun = new THREE.DirectionalLight(0xfff4d6, 1.05); tSun.position.set(560, 860, 420);
+  tSun.castShadow = true; tSun.shadow.mapSize.width = 1024; tSun.shadow.mapSize.height = 1024;
+  tSun.shadow.camera.near = 100; tSun.shadow.camera.far = 2800;
+  const sc = 1200;
   tSun.shadow.camera.left = -sc; tSun.shadow.camera.right = sc; tSun.shadow.camera.top = sc; tSun.shadow.camera.bottom = -sc;
-  tSun.shadow.bias = -0.0008;
-  tScene.add(tSun);
+  tSun.shadow.bias = -0.0008; tScene.add(tSun);
 
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(FARM_SIZE + 260, FARM_SIZE + 260), new THREE.MeshStandardMaterial({ map: makeGrassTexture(), roughness: 1 }));
   ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; tScene.add(ground);
@@ -841,19 +1028,36 @@ function build3DScene() {
     m.position.set(((x1 + x2 + 1) / 2) * FARM_TILE - WORLD_OFFSET, 1.1, ((y1 + y2 + 1) / 2) * FARM_TILE - WORLD_OFFSET);
     m.receiveShadow = true; tScene.add(m);
   };
-  addPath(4, 6, 32, 6); addPath(4, 14, 32, 14); addPath(4, 21, 32, 21); addPath(11, 6, 12, 21);
+  addPath(4, 10, 48, 10);
+  addPath(4, 19, 48, 19);
+  addPath(4, 29, 48, 29);
+  addPath(8, 36, 48, 36);
+  addPath(13, 10, 14, 38);
+  addPath(25, 8, 26, 53);
 
   tRiverCurve = getRiverCurve();
   tScene.add(buildCurvedRiverMesh(tRiverCurve));
   tScene.add(buildPond());
   tScene.add(buildMarketStall());
+  tScene.add(buildDressShop());
+  tScene.add(buildVillageWell());
+  tScene.add(buildTemple());
+  tScene.add(buildPark());
+  tScene.add(buildPlayground());
+  tScene.add(buildWindmill());
+  tScene.add(buildPier());
   tScene.add(buildClouds());
   tScene.add(buildMountainsAndOcean());
 
-  const rw = (RIVER_MAX_TX - RIVER_MIN_TX + 1) * FARM_TILE * 1.75;
-  const bridge = new THREE.Mesh(new THREE.BoxGeometry(rw + 28, 8, (BRIDGE_MAX_TY - BRIDGE_MIN_TY + 1) * FARM_TILE), new THREE.MeshStandardMaterial({ map: makeWoodTexture('#a66f42', '#4a2e1b') }));
-  bridge.position.set(((RIVER_MIN_TX + RIVER_MAX_TX + 1) / 2) * FARM_TILE - WORLD_OFFSET + 6, 7.2, ((BRIDGE_MIN_TY + BRIDGE_MAX_TY + 1) / 2) * FARM_TILE - WORLD_OFFSET);
-  bridge.castShadow = true; bridge.receiveShadow = true; tScene.add(bridge);
+  const rw = (RIVER_MAX_TX - RIVER_MIN_TX + 1) * FARM_TILE * 1.6;
+  const bMat = new THREE.MeshStandardMaterial({ map: makeWoodTexture('#a66f42', '#4a2e1b') });
+  const bridge1 = new THREE.Mesh(new THREE.BoxGeometry(rw + 32, 8, (BRIDGE_MAX_TY - BRIDGE_MIN_TY + 1) * FARM_TILE), bMat);
+  bridge1.position.set(((RIVER_MIN_TX + RIVER_MAX_TX + 1) / 2) * FARM_TILE - WORLD_OFFSET + 8, 7.2, ((BRIDGE_MIN_TY + BRIDGE_MAX_TY + 1) / 2) * FARM_TILE - WORLD_OFFSET);
+  bridge1.castShadow = true; bridge1.receiveShadow = true; tScene.add(bridge1);
+
+  const bridge2 = new THREE.Mesh(new THREE.BoxGeometry(rw + 32, 8, (BRIDGE2_MAX_TY - BRIDGE2_MIN_TY + 1) * FARM_TILE), bMat);
+  bridge2.position.set(((RIVER_MIN_TX + RIVER_MAX_TX + 1) / 2) * FARM_TILE - WORLD_OFFSET - 16, 7.2, ((BRIDGE2_MIN_TY + BRIDGE2_MAX_TY + 1) / 2) * FARM_TILE - WORLD_OFFSET);
+  bridge2.castShadow = true; bridge2.receiveShadow = true; tScene.add(bridge2);
 
   const fx = PLOT_MIN_X * FARM_TILE - WORLD_OFFSET, fz = PLOT_MIN_Y * FARM_TILE - WORLD_OFFSET;
   const fw = (PLOT_MAX_X - PLOT_MIN_X + 1) * FARM_TILE, fd = (PLOT_MAX_Y - PLOT_MIN_Y + 1) * FARM_TILE;
@@ -868,8 +1072,8 @@ function build3DScene() {
       r.position.set((x1 + x2) / 2, ry, (z1 + z2) / 2); r.rotation.y = -ang; r.castShadow = true; tScene.add(r);
     }
     const postGeo = new THREE.BoxGeometry(7, 25, 7);
-    const p1 = new THREE.Mesh(postGeo, woodMat); p1.position.set(x1, 12.5, z1); p1.castShadow = true; tScene.add(p1);
-    const p2 = new THREE.Mesh(postGeo, woodMat); p2.position.set(x2, 12.5, z2); p2.castShadow = true; tScene.add(p2);
+    const p1 = new THREE.Mesh(postGeo, woodMat); p1.position.set(x1, 12.5, z1); tScene.add(p1);
+    const p2 = new THREE.Mesh(postGeo, woodMat); p2.position.set(x2, 12.5, z2); tScene.add(p2);
   };
   const gx1 = fx + fw / 2 - FARM_TILE, gx2 = fx + fw / 2 + FARM_TILE;
   addFenceSeg(fx, fz, gx1, fz); addFenceSeg(gx2, fz, fx + fw, fz);
@@ -878,17 +1082,13 @@ function build3DScene() {
 
   for (const h of VILLAGE_HOUSES) tScene.add(makeBuilding3D(h, false));
   for (const s of VILLAGE_SHOPS) tScene.add(makeBuilding3D(s, true));
-
   for (const tr of villageTrees) {
     tr.mesh = makeTreeMesh((tr.tx + 0.5) * FARM_TILE - WORLD_OFFSET, (tr.ty + 0.5) * FARM_TILE - WORLD_OFFSET);
     tScene.add(tr.mesh);
   }
-
   for (const m of FOREST_MOBS) {
     const rig = makeMobRig(m.name, m.color);
-    tMobRigs[m.id] = rig;
-    rig.root.position.set(m.x - WORLD_OFFSET, 0, m.y - WORLD_OFFSET);
-    tScene.add(rig.root);
+    tMobRigs[m.id] = rig; rig.root.position.set(m.x - WORLD_OFFSET, 0, m.y - WORLD_OFFSET); tScene.add(rig.root);
   }
 
   const hlGeom = new THREE.BoxGeometry(FARM_TILE - 4, 3, FARM_TILE - 4);
@@ -896,28 +1096,27 @@ function build3DScene() {
   tTargetBox.add(new THREE.LineSegments(new THREE.EdgesGeometry(hlGeom), new THREE.LineBasicMaterial({ color: 0xffffff })));
   tScene.add(tTargetBox);
 
-  tSwordArc = new THREE.Mesh(
-    new THREE.RingGeometry(24, 48, 18, 1, -0.8, 1.6),
-    new THREE.MeshBasicMaterial({ color: 0xfef08a, side: THREE.DoubleSide, transparent: true, opacity: 0.78 })
-  );
+  tSwordArc = new THREE.Mesh(new THREE.RingGeometry(24, 48, 18, 1, -0.8, 1.6), new THREE.MeshBasicMaterial({ color: 0xfef08a, side: THREE.DoubleSide, transparent: true, opacity: 0.78 }));
   tSwordArc.rotation.x = -Math.PI / 2; tSwordArc.visible = false; tScene.add(tSwordArc);
 
-  tPlayerRig = makeAvatarRig(OUTFIT_COLORS[farmPlayer.paletteIdx % OUTFIT_COLORS.length], window.farmWearingDress);
-  tScene.add(tPlayerRig.root);
-
+  rebuildPlayerRig();
   for (const n of AI_NPCS) {
     const rig = makeAvatarRig(OUTFIT_COLORS[n.paletteIdx % OUTFIT_COLORS.length], false);
     tNpcRigs[n.id] = rig; tScene.add(rig.root);
   }
   tAnimalRigs = FARM_ANIMALS.map(a => {
-    const rig = makeAnimalRig(a.kind, a.color);
-    tScene.add(rig.root);
-    return rig;
+    const rig = makeAnimalRig(a.kind, a.color); tScene.add(rig.root); return rig;
   });
 }
 
 function animateEnvironment(dt, nowSec) {
-  if (tOceanMesh) tOceanMesh.position.z = FARM_SIZE / 2 + 920 + Math.sin(nowSec * 0.8) * 8;
+  if (tOceanMesh) tOceanMesh.position.z = FARM_SIZE / 2 + 950 + Math.sin(nowSec * 0.8) * 8;
+  if (tWindmillBlades) tWindmillBlades.rotation.z -= dt * 0.85;
+  if (tFountainWater) {
+    const s = 0.85 + Math.sin(nowSec * 6) * 0.18;
+    tFountainWater.scale.set(1, s, 1);
+  }
+  for (const man of tMannequins) man.group.rotation.y += dt * 0.7;
   for (const c of tClouds) {
     c.mesh.position.x += c.speed * dt;
     if (c.mesh.position.x > FARM_SIZE * 0.9) c.mesh.position.x = -FARM_SIZE * 0.9;
@@ -927,16 +1126,13 @@ function animateEnvironment(dt, nowSec) {
     r.phase = (r.phase + r.speed * dt) % 1;
     const pt = tRiverCurve.getPointAt(r.phase);
     const pulse = 0.75 + 0.35 * Math.sin(nowSec * 3 + r.phase * 24);
-    r.mesh.position.set(pt.x, 3.3, pt.z);
-    r.mesh.scale.set(pulse, pulse, 1);
+    r.mesh.position.set(pt.x, 3.3, pt.z); r.mesh.scale.set(pulse, pulse, 1);
     r.mesh.material.opacity = 0.3 + 0.25 * Math.sin(nowSec * 2.5 + r.phase * 18);
   }
   for (const sw of tRiverSwimmers) {
     sw.phase = (sw.phase + sw.speed * dt) % 1;
-    const pt = tRiverCurve.getPointAt(sw.phase);
-    const tan = tRiverCurve.getTangentAt(sw.phase);
-    const sideX = -tan.z, sideZ = tan.x;
-    const sway = Math.sin(nowSec * 4.5 + sw.bobPhase) * 6;
+    const pt = tRiverCurve.getPointAt(sw.phase), tan = tRiverCurve.getTangentAt(sw.phase);
+    const sideX = -tan.z, sideZ = tan.x, sway = Math.sin(nowSec * 4.5 + sw.bobPhase) * 6;
     sw.mesh.position.set(pt.x + sideX * (sw.offset + sway), 4.2 + Math.sin(nowSec * 5 + sw.bobPhase) * 0.7, pt.z + sideZ * (sw.offset + sway));
     sw.mesh.rotation.y = Math.atan2(tan.x, tan.z) + Math.sin(nowSec * 6 + sw.bobPhase) * 0.14;
   }
@@ -960,8 +1156,7 @@ function sync3DFarmTiles(nowMs) {
       const soil = new THREE.Mesh(new THREE.BoxGeometry(FARM_TILE - 6, 4, FARM_TILE - 6), new THREE.MeshStandardMaterial({ color: 0x9c6b3b }));
       soil.position.set(cx, 2, cz); soil.receiveShadow = true;
       const g = new THREE.Group(); g.add(soil);
-      tTileMeshes[key] = { group: g, soil, extra: null, stageKey: '' };
-      tScene.add(g);
+      tTileMeshes[key] = { group: g, soil, extra: null, stageKey: '' }; tScene.add(g);
     }
     const entry = tTileMeshes[key];
     const withered = isCropWithered(tile, nowMs);
@@ -1000,8 +1195,7 @@ function sync3DFarmTiles(nowMs) {
 }
 
 window.setFarmGoldRemote = g => {
-  farmGold = g;
-  if (farmGoldEl) farmGoldEl.textContent = String(g);
+  farmGold = g; if (farmGoldEl) farmGoldEl.textContent = String(g);
   if (shopOverlay?.classList.contains('open')) renderShopModal();
 };
 function updateStaminaHUD() {
@@ -1019,8 +1213,8 @@ function consumeStamina(cost) {
 }
 function saveFarmLocal() {
   try {
-    localStorage.setItem('canvas_farm_local_v9', JSON.stringify({
-      gold: farmGold, stamina: farmStamina, logs: farmLogs, ownedGear,
+    localStorage.setItem('canvas_farm_local_v10', JSON.stringify({
+      gold: farmGold, stamina: farmStamina, logs: farmLogs, ownedGear, ownedOutfits, activeOutfit,
       tiles: window.farmTiles, bag: giftBag, foodBag, receivedGifts, sentGifts,
       wearingDress: window.farmWearingDress
     }));
@@ -1028,13 +1222,15 @@ function saveFarmLocal() {
 }
 function loadFarmLocal() {
   try {
-    const raw = localStorage.getItem('canvas_farm_local_v9');
+    const raw = localStorage.getItem('canvas_farm_local_v10');
     if (!raw) return;
     const d = JSON.parse(raw);
     if (Number.isFinite(d.gold)) farmGold = d.gold;
     if (Number.isFinite(d.stamina)) farmStamina = d.stamina;
     if (Number.isFinite(d.logs)) farmLogs = d.logs;
     if (d.ownedGear) ownedGear = { ...ownedGear, ...d.ownedGear };
+    if (d.ownedOutfits) ownedOutfits = { ...ownedOutfits, ...d.ownedOutfits };
+    if (d.activeOutfit) activeOutfit = d.activeOutfit;
     if (d.tiles) window.farmTiles = d.tiles;
     if (d.bag) giftBag = d.bag;
     if (d.foodBag) foodBag = d.foodBag;
@@ -1055,7 +1251,29 @@ function renderShopModal() {
   for (const [id, t] of tabs) document.getElementById(id)?.classList.toggle('active', shopTab === t);
   const frag = document.createDocumentFragment();
 
-  if (shopTab === 'gear') {
+  if (shopTab === 'dress') {
+    for (const out of BOUTIQUE_OUTFITS) {
+      const owned = !!ownedOutfits[out.id];
+      const wearing = activeOutfit?.id === out.id;
+      const row = document.createElement('div'); row.className = 'shop-item';
+      row.innerHTML = `<div class="shop-item-meta"><div class="shop-item-title">${out.icon} ${out.name}</div><div class="shop-item-sub">${owned ? (wearing ? 'Currently wearing' : 'Owned — tap to wear') : 'Boutique mannequin outfit'}</div></div>`;
+      const btn = document.createElement('button'); btn.className = 'shop-buy';
+      btn.textContent = wearing ? 'Wearing ✓' : (owned ? 'Wear' : `Buy ${out.price}g`);
+      btn.disabled = wearing || (!owned && farmGold < out.price);
+      btn.onclick = () => {
+        if (!owned) {
+          if (farmGold < out.price) return;
+          farmGold -= out.price; ownedOutfits[out.id] = true;
+          window.syncFarmGold?.(farmGold);
+        }
+        activeOutfit = out; window.farmWearingDress = true; rebuildPlayerRig();
+        showToastSafe(`Wearing ${out.name}!`, 1400);
+        if (!isRoomActiveSafe()) saveFarmLocal();
+        renderShopModal();
+      };
+      row.appendChild(btn); frag.appendChild(row);
+    }
+  } else if (shopTab === 'gear') {
     for (const [id, item] of Object.entries(SHOP_GEAR)) {
       const row = document.createElement('div'); row.className = 'shop-item';
       const already = (id === 'axe' && ownedGear.axe) || (id === 'sword' && ownedGear.sword);
@@ -1069,8 +1287,7 @@ function renderShopModal() {
         else if (id === 'sword') { ownedGear.sword = true; farmTool = 'sword'; }
         else { ownedGear.rainCharm = (ownedGear.rainCharm || 0) + 1; farmTool = 'rain_charm'; }
         if (farmActionBtn) farmActionBtn.textContent = FARM_TOOL_ICONS[farmTool] || '⛏️';
-        window.syncFarmGold?.(farmGold);
-        if (!isRoomActiveSafe()) saveFarmLocal();
+        window.syncFarmGold?.(farmGold); if (!isRoomActiveSafe()) saveFarmLocal();
         renderCategoryDock(); renderShopModal();
       };
       row.appendChild(btn); frag.appendChild(row);
@@ -1079,10 +1296,8 @@ function renderShopModal() {
     sellRow.innerHTML = `<div class="shop-item-meta"><div class="shop-item-title">🪵 Sell Logs (${farmLogs})</div><div class="shop-item-sub">8g per log</div></div>`;
     const sBtn = document.createElement('button'); sBtn.className = 'shop-buy alt'; sBtn.textContent = `Sell +${farmLogs * 8}g`; sBtn.disabled = farmLogs <= 0;
     sBtn.onclick = () => {
-      farmGold += farmLogs * 8; farmLogs = 0;
-      window.syncFarmGold?.(farmGold);
-      if (!isRoomActiveSafe()) saveFarmLocal();
-      renderCategoryDock(); renderShopModal();
+      farmGold += farmLogs * 8; farmLogs = 0; window.syncFarmGold?.(farmGold);
+      if (!isRoomActiveSafe()) saveFarmLocal(); renderCategoryDock(); renderShopModal();
     };
     sellRow.appendChild(sBtn); frag.appendChild(sellRow);
   } else if (shopTab === 'gifts') {
@@ -1093,9 +1308,7 @@ function renderShopModal() {
       btn.onclick = () => {
         if (farmGold < g.price) return;
         farmGold -= g.price; giftBag[id] = (giftBag[id] || 0) + 1;
-        window.syncFarmGold?.(farmGold);
-        if (!isRoomActiveSafe()) saveFarmLocal();
-        renderShopModal();
+        window.syncFarmGold?.(farmGold); if (!isRoomActiveSafe()) saveFarmLocal(); renderShopModal();
       };
       row.appendChild(btn); frag.appendChild(row);
     }
@@ -1107,9 +1320,7 @@ function renderShopModal() {
       btn.onclick = () => {
         if (farmGold < f.price) return;
         farmGold -= f.price; foodBag[id] = (foodBag[id] || 0) + 1;
-        window.syncFarmGold?.(farmGold);
-        if (!isRoomActiveSafe()) saveFarmLocal();
-        renderShopModal();
+        window.syncFarmGold?.(farmGold); if (!isRoomActiveSafe()) saveFarmLocal(); renderShopModal();
       };
       row.appendChild(btn); frag.appendChild(row);
     }
@@ -1133,9 +1344,7 @@ function renderShopModal() {
       const eatBtn = document.createElement('button'); eatBtn.className = 'shop-buy'; eatBtn.textContent = 'Eat';
       eatBtn.onclick = () => {
         foodBag[id]--; farmStamina = Math.min(100, farmStamina + f.stamina);
-        updateStaminaHUD();
-        if (!isRoomActiveSafe()) saveFarmLocal();
-        renderShopModal();
+        updateStaminaHUD(); if (!isRoomActiveSafe()) saveFarmLocal(); renderShopModal();
       };
       row.appendChild(eatBtn); frag.appendChild(row);
     }
@@ -1158,66 +1367,102 @@ document.getElementById('tabSent')?.addEventListener('click', () => { shopTab = 
 document.getElementById('btnCloseShop')?.addEventListener('click', () => shopOverlay?.classList.remove('open'));
 shopOverlay?.addEventListener('click', e => { if (e.target === shopOverlay) shopOverlay.classList.remove('open'); });
 
+function isInsideDressShop(x, y) {
+  const s = DRESS_SHOP;
+  return x > s.tx * FARM_TILE + 6 && x < (s.tx + s.w) * FARM_TILE - 6 && y > s.ty * FARM_TILE + 6 && y < (s.ty + s.h) * FARM_TILE - 6;
+}
+
 function isBridgeWorldPos(x, y) {
-  const bx = ((RIVER_MIN_TX + RIVER_MAX_TX + 1) / 2) * FARM_TILE + 6;
-  const by = ((BRIDGE_MIN_TY + BRIDGE_MAX_TY + 1) / 2) * FARM_TILE;
-  const halfW = ((RIVER_MAX_TX - RIVER_MIN_TX + 1) * FARM_TILE) * 1.35;
-  const halfH = ((BRIDGE_MAX_TY - BRIDGE_MIN_TY + 1) * FARM_TILE) * 0.62;
-  return Math.abs(x - bx) <= halfW && Math.abs(y - by) <= halfH;
+  const bx1 = ((RIVER_MIN_TX + RIVER_MAX_TX + 1) / 2) * FARM_TILE + 8;
+  const by1 = ((BRIDGE_MIN_TY + BRIDGE_MAX_TY + 1) / 2) * FARM_TILE;
+  const bx2 = ((RIVER_MIN_TX + RIVER_MAX_TX + 1) / 2) * FARM_TILE - 16;
+  const by2 = ((BRIDGE2_MIN_TY + BRIDGE2_MAX_TY + 1) / 2) * FARM_TILE;
+  const halfW = ((RIVER_MAX_TX - RIVER_MIN_TX + 1) * FARM_TILE) * 1.4;
+  return (Math.abs(x - bx1) <= halfW && Math.abs(y - by1) <= ((BRIDGE_MAX_TY - BRIDGE_MIN_TY + 1) * FARM_TILE) * 0.62)
+      || (Math.abs(x - bx2) <= halfW && Math.abs(y - by2) <= ((BRIDGE2_MAX_TY - BRIDGE2_MIN_TY + 1) * FARM_TILE) * 0.62);
 }
 
 function isNearCurvedRiver(x, y) {
   if (!tRiverCurve || isBridgeWorldPos(x, y)) return false;
   const wx = x - WORLD_OFFSET, wz = y - WORLD_OFFSET;
   let minD2 = Infinity;
-  for (let i = 0; i <= 48; i++) {
-    const p = tRiverCurve.getPointAt(i / 48);
+  for (let i = 0; i <= 56; i++) {
+    const p = tRiverCurve.getPointAt(i / 56);
     const d2 = (p.x - wx) ** 2 + (p.z - wz) ** 2;
     if (d2 < minD2) minD2 = d2;
   }
-  const riverHalfW = ((RIVER_MAX_TX - RIVER_MIN_TX + 1) * FARM_TILE) * 0.72;
+  const riverHalfW = ((RIVER_MAX_TX - RIVER_MIN_TX + 1) * FARM_TILE) * 0.56;
   return minD2 < riverHalfW * riverHalfW;
 }
 
-function isSolidVillageTile(tx, ty) {
-  if (tx < 0 || ty < 0 || tx >= FARM_GRID || ty >= FARM_GRID) return true;
+function isSolidPoint(x, y) {
+  // Allow walking onto the ocean pier
+  const onPier = x >= PIER_RECT.tx * FARM_TILE && x <= (PIER_RECT.tx + PIER_RECT.w) * FARM_TILE && y >= PIER_RECT.ty * FARM_TILE && y <= (PIER_RECT.ty + PIER_RECT.h) * FARM_TILE;
+  if (!onPier && (x < 18 || y < 18 || x > FARM_SIZE - 18 || y > FARM_SIZE - 18)) return true;
+
+  // Enterable Dress Shop walls (only block perimeter, leaving front doorway open!)
+  const ds = DRESS_SHOP;
+  const dsMinX = ds.tx * FARM_TILE, dsMaxX = (ds.tx + ds.w) * FARM_TILE;
+  const dsMinY = ds.ty * FARM_TILE, dsMaxY = (ds.ty + ds.h) * FARM_TILE;
+  const wallT = 14;
+  if (x >= dsMinX - 4 && x <= dsMaxX + 4 && y >= dsMinY - 4 && y <= dsMaxY + 4) {
+    const nearLeft = x < dsMinX + wallT;
+    const nearRight = x > dsMaxX - wallT;
+    const nearBack = y < dsMinY + wallT;
+    const nearFront = y > dsMaxY - wallT;
+    const inDoor = x > ds.doorMinX * FARM_TILE && x < ds.doorMaxX * FARM_TILE;
+    if (nearLeft || nearRight || nearBack || (nearFront && !inDoor)) return true;
+    return false;
+  }
+
+  const tx = Math.floor(x / FARM_TILE), ty = Math.floor(y / FARM_TILE);
   for (const h of VILLAGE_HOUSES) if (tx >= h.tx && tx < h.tx + h.w && ty >= h.ty && ty < h.ty + h.h) return true;
   for (const s of VILLAGE_SHOPS) if (tx >= s.tx && tx < s.tx + s.w && ty >= s.ty && ty < s.ty + s.h) return true;
   if (tx >= POND_RECT.tx && tx < POND_RECT.tx + POND_RECT.w && ty >= POND_RECT.ty && ty < POND_RECT.ty + POND_RECT.h) return true;
-  return tx === MARKET_STALL.tx && ty === MARKET_STALL.ty;
+  if (tx === MARKET_STALL.tx && ty === MARKET_STALL.ty) return true;
+  if (Math.hypot(x - (VILLAGE_WELL.tx + 0.5) * FARM_TILE, y - (VILLAGE_WELL.ty + 0.5) * FARM_TILE) < 28) return true;
+  if (Math.hypot(x - (WINDMILL_POS.tx + 0.5) * FARM_TILE, y - (WINDMILL_POS.ty + 0.5) * FARM_TILE) < 30) return true;
+  if (isNearCurvedRiver(x, y)) return true;
+  return false;
 }
+
+function canMoveTo(nx, ny) { return !isSolidPoint(nx, ny); }
 function isFarmPlotTile(tx, ty) { return tx >= PLOT_MIN_X && tx <= PLOT_MAX_X && ty >= PLOT_MIN_Y && ty <= PLOT_MAX_Y; }
+
 function getNearbyShop() {
   for (const s of VILLAGE_SHOPS) {
     if (Math.hypot(farmPlayer.x - s.doorX * FARM_TILE, farmPlayer.y - ((s.ty + s.h) * FARM_TILE + 16)) < 78) return s;
   }
   return null;
 }
+function getNearbyMannequin() {
+  for (const man of tMannequins) {
+    if (Math.hypot(farmPlayer.x - man.wx, farmPlayer.y - man.wy) < 58) return man;
+  }
+  return null;
+}
+function getNearbyWell() {
+  return Math.hypot(farmPlayer.x - (VILLAGE_WELL.tx + 0.5) * FARM_TILE, farmPlayer.y - (VILLAGE_WELL.ty + 0.5) * FARM_TILE) < 76;
+}
 function getNearbyTree() {
   for (const tr of villageTrees) {
     if (tr.hp <= 0) continue;
-    const cx = (tr.tx + 0.5) * FARM_TILE, cy = (tr.ty + 0.5) * FARM_TILE;
-    if (Math.hypot(farmPlayer.x - cx, farmPlayer.y - cy) < 76) return tr;
+    if (Math.hypot(farmPlayer.x - (tr.tx + 0.5) * FARM_TILE, farmPlayer.y - (tr.ty + 0.5) * FARM_TILE) < 76) return tr;
   }
   return null;
 }
 function getNearbyMob() {
   for (const m of FOREST_MOBS) {
-    if (m.hp <= 0) continue;
-    if (Math.hypot(farmPlayer.x - m.x, farmPlayer.y - m.y) < 78) return m;
+    if (m.hp > 0 && Math.hypot(farmPlayer.x - m.x, farmPlayer.y - m.y) < 78) return m;
   }
   return null;
 }
 function getNearbyNpc() {
-  for (const n of AI_NPCS) {
-    if (Math.hypot(farmPlayer.x - n.x, farmPlayer.y - n.y) < 68) return n;
-  }
+  for (const n of AI_NPCS) if (Math.hypot(farmPlayer.x - n.x, farmPlayer.y - n.y) < 68) return n;
   return null;
 }
 function getNearbyAnimal() {
-  for (const a of FARM_ANIMALS) {
-    if (Math.hypot(farmPlayer.x - a.x, farmPlayer.y - a.y) < 64) return a;
-  }
+  for (const a of FARM_ANIMALS) if (Math.hypot(farmPlayer.x - a.x, farmPlayer.y - a.y) < 64) return a;
   return null;
 }
 
@@ -1234,7 +1479,7 @@ window.startFarm = async () => {
   updateStaminaHUD(); updateGiftBadge();
   await loadThreeJS(); build3DScene();
   const p3 = to3D(farmPlayer.x, farmPlayer.y);
-  camCurrentPos = { x: p3.wx + 120, y: 200, z: p3.wz + 220 };
+  camCurrentPos = { x: p3.wx + 120, y: 220, z: p3.wz + 220 };
   tCanvasEl.style.display = 'block'; tHudCanvas.style.display = 'block';
   farmLastTime = performance.now(); farmLastSync = 0; farmLoop(performance.now());
 };
@@ -1260,6 +1505,16 @@ function getTargetFarmTile() {
 
 function useFarmTool() {
   if (!window.farmActive) return;
+
+  if (getNearbyMannequin() || isInsideDressShop(farmPlayer.x, farmPlayer.y)) {
+    shopTab = 'dress'; renderShopModal(); shopOverlay?.classList.add('open'); return;
+  }
+  if (getNearbyWell()) {
+    farmStamina = Math.min(100, farmStamina + 25); updateStaminaHUD();
+    const w3 = to3D((VILLAGE_WELL.tx + 0.5) * FARM_TILE, (VILLAGE_WELL.ty + 0.5) * FARM_TILE);
+    addFloatingText(w3.wx, 42, w3.wz, '+25 Stamina 💧', '#38bdf8');
+    showToastSafe('Drank fresh well water! +25 Stamina', 1400); return;
+  }
   const shop = getNearbyShop();
   if (shop) { shopTab = shop.id; renderShopModal(); shopOverlay?.classList.add('open'); return; }
 
@@ -1269,20 +1524,15 @@ function useFarmTool() {
     if (!consumeStamina(6)) return;
     swordSwingUntil = performance.now() + 260;
     farmPlayer.angle = Math.atan2(mob.y - farmPlayer.y, mob.x - farmPlayer.x);
-    mob.hp -= 20;
-    mob.hitUntil = performance.now() + 200;
-    const m3 = to3D(mob.x, mob.y);
-    addFloatingText(m3.wx, 38, m3.wz, '-20', '#f87171');
+    mob.hp -= 20; mob.hitUntil = performance.now() + 200;
+    const m3 = to3D(mob.x, mob.y); addFloatingText(m3.wx, 38, m3.wz, '-20', '#f87171');
     if (mob.hp <= 0) {
-      mob.deadAt = Date.now();
-      const loot = 14; farmGold += loot;
+      mob.deadAt = Date.now(); const loot = 14; farmGold += loot;
       if (farmGoldEl) farmGoldEl.textContent = String(farmGold);
-      window.syncFarmGold?.(farmGold);
-      addFloatingText(m3.wx, 56, m3.wz, `+${loot}g`, '#fde047');
+      window.syncFarmGold?.(farmGold); addFloatingText(m3.wx, 56, m3.wz, `+${loot}g`, '#fde047');
       showToastSafe(`Defeated ${mob.name}! +${loot}g`, 1600);
     } else showToastSafe(`${mob.name} HP: ${mob.hp}/${mob.maxHp}`, 1000);
-    if (!isRoomActiveSafe()) saveFarmLocal();
-    return;
+    if (!isRoomActiveSafe()) saveFarmLocal(); return;
   }
 
   const tree = getNearbyTree();
@@ -1291,41 +1541,29 @@ function useFarmTool() {
     if (!consumeStamina(5)) return;
     swordSwingUntil = performance.now() + 220;
     farmPlayer.angle = Math.atan2((tree.ty + 0.5) * FARM_TILE - farmPlayer.y, (tree.tx + 0.5) * FARM_TILE - farmPlayer.x);
-    tree.hp -= 1;
-    tree.shakeUntil = performance.now() + 260;
+    tree.hp -= 1; tree.shakeUntil = performance.now() + 260;
     const t3 = to3D((tree.tx + 0.5) * FARM_TILE, (tree.ty + 0.5) * FARM_TILE);
     if (tree.hp <= 0) {
-      tree.cutAt = Date.now();
-      const gained = 2 + Math.floor(Math.random() * 2);
-      farmLogs += gained;
+      tree.cutAt = Date.now(); const gained = 2 + Math.floor(Math.random() * 2); farmLogs += gained;
       addFloatingText(t3.wx, 52, t3.wz, `+${gained} 🪵`, '#fcd34d');
-      showToastSafe(`Chopped tree! +${gained} Logs`, 1500);
-      renderCategoryDock();
+      showToastSafe(`Chopped tree! +${gained} Logs`, 1500); renderCategoryDock();
     } else {
-      addFloatingText(t3.wx, 48, t3.wz, 'Chop!', '#e2e8f0');
-      showToastSafe(`Tree HP: ${tree.hp}/${tree.maxHp}`, 900);
+      addFloatingText(t3.wx, 48, t3.wz, 'Chop!', '#e2e8f0'); showToastSafe(`Tree HP: ${tree.hp}/${tree.maxHp}`, 900);
     }
-    if (!isRoomActiveSafe()) saveFarmLocal();
-    return;
+    if (!isRoomActiveSafe()) saveFarmLocal(); return;
   }
 
   const npc = getNearbyNpc();
   if (npc) {
-    const line = npc.lines[npc.lineIdx % npc.lines.length];
-    npc.lineIdx = (npc.lineIdx + 1) % npc.lines.length;
-    showToastSafe(`${npc.name}: "${line}"`, 2200);
-    return;
+    const line = npc.lines[npc.lineIdx % npc.lines.length]; npc.lineIdx = (npc.lineIdx + 1) % npc.lines.length;
+    showToastSafe(`${npc.name}: "${line}"`, 2200); return;
   }
-
   const animal = getNearbyAnimal();
   if (animal) {
     const now = performance.now();
     if (now - animal.petAt > 4000) {
-      animal.petAt = now;
-      farmStamina = Math.min(100, farmStamina + 5);
-      updateStaminaHUD();
-      const a3 = to3D(animal.x, animal.y);
-      addFloatingText(a3.wx, 34, a3.wz, `❤️ ${animal.sound}`, '#fda4af');
+      animal.petAt = now; farmStamina = Math.min(100, farmStamina + 5); updateStaminaHUD();
+      const a3 = to3D(animal.x, animal.y); addFloatingText(a3.wx, 34, a3.wz, `❤️ ${animal.sound}`, '#fda4af');
       showToastSafe(`${animal.icon} ${animal.sound} (+5 stamina)`, 1300);
     } else showToastSafe(`${animal.icon} ${animal.sound}`, 900);
     return;
@@ -1335,15 +1573,13 @@ function useFarmTool() {
   const { tx, ty, key } = target;
   if (!isFarmPlotTile(tx, ty) && farmTool !== 'lantern') { showToastSafe('Walk inside the fenced farm plot', 1100); return; }
   const tiles = window.farmTiles, tile = { ...(tiles[key] || {}) }, now = Date.now();
-  const withered = isCropWithered(tile, now);
-  const tc = to3D((tx + 0.5) * FARM_TILE, (ty + 0.5) * FARM_TILE);
+  const withered = isCropWithered(tile, now), tc = to3D((tx + 0.5) * FARM_TILE, (ty + 0.5) * FARM_TILE);
 
   if (farmTool === 'hoe') {
     if (withered) {
       tile.crop = null; tile.plantedAt = null; tile.watered = false; tile.withered = false;
       tiles[key] = tile; window.syncFarmTile?.(key, tile);
-      addFloatingText(tc.wx, 26, tc.wz, 'Cleared', '#cbd5e1');
-      showToastSafe('Cleared withered crop', 1000);
+      addFloatingText(tc.wx, 26, tc.wz, 'Cleared', '#cbd5e1'); showToastSafe('Cleared withered crop', 1000);
     } else if (!tile.lantern && !tile.tilled && consumeStamina(4)) {
       tile.tilled = true; tiles[key] = tile; window.syncFarmTile?.(key, tile);
       addFloatingText(tc.wx, 24, tc.wz, 'Tilled', '#fde68a');
@@ -1361,9 +1597,7 @@ function useFarmTool() {
       if ((ownedGear.rainCharm || 0) <= 0) { showToastSafe('Need Rain Charm to revive withered crop', 1300); return; }
       ownedGear.rainCharm--;
       tile.watered = true; tile.lastWateredAt = now; tile.plantedAt = now; tile.withered = false;
-      addFloatingText(tc.wx, 34, tc.wz, 'Revived! 🚿', '#38bdf8');
-      showToastSafe('Rain Charm revived withered crop!', 1400);
-      renderCategoryDock();
+      addFloatingText(tc.wx, 34, tc.wz, 'Revived! 🚿', '#38bdf8'); renderCategoryDock();
     } else {
       if (!consumeStamina(3)) return;
       tile.watered = true; tile.lastWateredAt = now;
@@ -1374,7 +1608,7 @@ function useFarmTool() {
   } else if (farmTool === 'harvest') {
     if (withered) {
       tile.crop = null; tile.plantedAt = null; tile.watered = false; tile.withered = false;
-      tiles[key] = tile; window.syncFarmTile?.(key, tile); showToastSafe('Removed withered crop', 1100); return;
+      tiles[key] = tile; window.syncFarmTile?.(key, tile); return;
     }
     if (!tile.crop || !tile.watered) return;
     const def = CROPS[tile.crop];
@@ -1383,7 +1617,6 @@ function useFarmTool() {
     tile.crop = null; tile.plantedAt = null; tile.watered = false; tile.withered = false;
     tiles[key] = tile; window.syncFarmGold?.(farmGold); window.syncFarmTile?.(key, tile);
     addFloatingText(tc.wx, 38, tc.wz, `+${def.sell}g`, '#fde047');
-    showToastSafe(`+${def.sell}g`, 1000);
   } else if (farmTool === 'lantern') {
     if (tile.lantern) { tile.lantern = false; tiles[key] = tile; window.syncFarmTile?.(key, tile); return; }
     if (farmGold < 18 || !consumeStamina(6)) return;
@@ -1397,24 +1630,13 @@ function useFarmTool() {
 
 if (farmActionBtn) farmActionBtn.onclick = useFarmTool;
 
-function canMoveTo(nx, ny) {
-  if (nx < 18 || ny < 18 || nx > FARM_SIZE - 18 || ny > FARM_SIZE - 18) return false;
-  if (isSolidVillageTile(Math.floor(nx / FARM_TILE), Math.floor(ny / FARM_TILE))) return false;
-  if (isNearCurvedRiver(nx, ny)) return false;
-  return true;
-}
-
 function stepFarm(dt) {
   const now = performance.now(), nowEpoch = Date.now();
   if (farmStamina < 100) { farmStamina = Math.min(100, farmStamina + dt * 1.2); updateStaminaHUD(); }
 
   for (const tr of villageTrees) {
     if (tr.hp <= 0 && nowEpoch - tr.cutAt > tr.respawnMs) tr.hp = tr.maxHp;
-    if (tr.mesh) {
-      tr.mesh.visible = tr.hp > 0;
-      if (now < tr.shakeUntil) tr.mesh.rotation.z = Math.sin(now * 0.08) * 0.1;
-      else tr.mesh.rotation.z = 0;
-    }
+    if (tr.mesh) { tr.mesh.visible = tr.hp > 0; tr.mesh.rotation.z = now < tr.shakeUntil ? Math.sin(now * 0.08) * 0.1 : 0; }
   }
   for (const m of FOREST_MOBS) {
     if (m.hp <= 0 && nowEpoch - m.deadAt > 35000) { m.hp = m.maxHp; m.x = m.hx; m.y = m.hy; }
@@ -1428,8 +1650,7 @@ function stepFarm(dt) {
     }
   }
   for (const a of FARM_ANIMALS) {
-    a.bob += dt * 3.5;
-    if (now < a.pauseAt) continue;
+    a.bob += dt * 3.5; if (now < a.pauseAt) continue;
     const dx = a.tx - a.x, dy = a.ty - a.y, dist = Math.hypot(dx, dy);
     if (dist < 8) {
       a.pauseAt = now + 2200 + Math.random() * 2600;
@@ -1437,8 +1658,7 @@ function stepFarm(dt) {
       a.tx = Math.max(FARM_TILE * 2, Math.min(FARM_SIZE - FARM_TILE * 2, a.hx + Math.cos(ang) * rad));
       a.ty = Math.max(FARM_TILE * 2, Math.min(FARM_SIZE - FARM_TILE * 2, a.hy + Math.sin(ang) * rad));
     } else {
-      const step = Math.min(dist, 26 * dt);
-      const nx = a.x + (dx / dist) * step, ny = a.y + (dy / dist) * step;
+      const step = Math.min(dist, 26 * dt), nx = a.x + (dx / dist) * step, ny = a.y + (dy / dist) * step;
       if (canMoveTo(nx, ny)) { a.x = nx; a.y = ny; a.angle = Math.atan2(dx, dy); a.walk += dt * 7; }
       else { a.tx = a.hx; a.ty = a.hy; }
     }
@@ -1453,8 +1673,7 @@ function stepFarm(dt) {
       n.ty = Math.max(FARM_TILE * 2, Math.min(FARM_SIZE - FARM_TILE * 2, n.homeY + Math.sin(ang) * rad));
       continue;
     }
-    const step = Math.min(dist, 56 * dt);
-    const nx = n.x + (dx / dist) * step, ny = n.y + (dy / dist) * step;
+    const step = Math.min(dist, 56 * dt), nx = n.x + (dx / dist) * step, ny = n.y + (dy / dist) * step;
     if (canMoveTo(nx, ny)) { n.x = nx; n.y = ny; n.angle = Math.atan2(dy, dx); n.moving = true; n.walkPhase += dt * 9; }
     else { n.tx = n.homeX; n.ty = n.homeY; }
   }
@@ -1463,16 +1682,13 @@ function stepFarm(dt) {
     const rawX = farmJoystick.dx / farmJoystick.radius, rawY = farmJoystick.dy / farmJoystick.radius;
     const mag = Math.min(1, Math.hypot(rawX, rawY));
     if (mag > 0.08) {
-      const nxInput = rawX / Math.max(1, Math.hypot(rawX, rawY));
-      const nyInput = rawY / Math.max(1, Math.hypot(rawX, rawY));
+      const nxInput = rawX / Math.max(1, Math.hypot(rawX, rawY)), nyInput = rawY / Math.max(1, Math.hypot(rawX, rawY));
       const fwdX = -Math.sin(camOrbit.yaw), fwdZ = -Math.cos(camOrbit.yaw);
       const rightX = Math.cos(camOrbit.yaw), rightZ = -Math.sin(camOrbit.yaw);
-      const dirX = rightX * nxInput - fwdX * nyInput;
-      const dirZ = rightZ * nxInput - fwdZ * nyInput;
+      const dirX = rightX * nxInput - fwdX * nyInput, dirZ = rightZ * nxInput - fwdZ * nyInput;
       const moveAng = Math.atan2(dirZ, dirX);
-
       farmPlayer.angle = moveAng; farmPlayer.moving = true; farmPlayer.walkPhase += dt * 11 * mag;
-      const speed = 195 * mag;
+      const speed = 215 * mag;
       const nx = farmPlayer.x + Math.cos(moveAng) * speed * dt;
       const ny = farmPlayer.y + Math.sin(moveAng) * speed * dt;
       if (canMoveTo(nx, farmPlayer.y)) farmPlayer.x = nx;
@@ -1482,14 +1698,23 @@ function stepFarm(dt) {
 
   animateEnvironment(dt, now / 1000);
 
-  const shop = getNearbyShop(), tree = getNearbyTree(), mob = getNearbyMob(), npc = getNearbyNpc(), animal = getNearbyAnimal();
+  if (tDressRoof) {
+    const inside = isInsideDressShop(farmPlayer.x, farmPlayer.y);
+    tDressRoof.material.opacity += ((inside ? 0.08 : 1.0) - tDressRoof.material.opacity) * 0.14;
+    tDressRoof.visible = tDressRoof.material.opacity > 0.09;
+  }
+
+  const man = getNearbyMannequin(), shop = getNearbyShop(), tree = getNearbyTree(), mob = getNearbyMob(), npc = getNearbyNpc(), animal = getNearbyAnimal();
   if (farmZoneEl) {
-    if (shop) farmZoneEl.textContent = `${shop.icon} ${shop.name}`;
+    if (man) farmZoneEl.textContent = `👗 ${man.outfit.name} (${man.outfit.price}g)`;
+    else if (isInsideDressShop(farmPlayer.x, farmPlayer.y)) farmZoneEl.textContent = '👗 Dress Boutique';
+    else if (getNearbyWell()) farmZoneEl.textContent = '💧 Village Well (+25)';
+    else if (shop) farmZoneEl.textContent = `${shop.icon} ${shop.name}`;
     else if (mob) farmZoneEl.textContent = `${mob.icon} ${mob.name} (${mob.hp}HP)`;
     else if (tree) farmZoneEl.textContent = `🌲 Tree (${tree.hp}HP)`;
     else if (npc) farmZoneEl.textContent = `💬 ${npc.name}`;
     else if (animal) farmZoneEl.textContent = `${animal.icon} Pet ${animal.kind}`;
-    else farmZoneEl.textContent = `🪵 ${farmLogs} | 🏘️ Village`;
+    else farmZoneEl.textContent = `🪵 ${farmLogs} | 🏘️ Grand Village`;
   }
 }
 
@@ -1501,53 +1726,52 @@ function drawHudOverlay(vw, vh) {
   }
   tHudCtx.setTransform(dpr, 0, 0, dpr, 0, 0); tHudCtx.clearRect(0, 0, vw, vh);
 
-  // Floating 3D-projected feedback popups
   const nowPerf = performance.now();
   floatingTexts = floatingTexts.filter(ft => nowPerf - ft.born < ft.ttl);
   if (tCamera && floatingTexts.length) {
-    tHudCtx.font = '800 13px sans-serif';
-    tHudCtx.textAlign = 'center';
+    tHudCtx.font = '800 13px sans-serif'; tHudCtx.textAlign = 'center';
     for (const ft of floatingTexts) {
       const p = (nowPerf - ft.born) / ft.ttl;
       const v = new THREE.Vector3(ft.wx, ft.wy + p * 34, ft.wz).project(tCamera);
       if (v.z > 1) continue;
-      const sx = (v.x * 0.5 + 0.5) * vw;
-      const sy = (-v.y * 0.5 + 0.5) * vh;
+      const sx = (v.x * 0.5 + 0.5) * vw, sy = (-v.y * 0.5 + 0.5) * vh;
       tHudCtx.globalAlpha = Math.max(0, 1 - p * p);
-      tHudCtx.fillStyle = '#0f172a';
-      tHudCtx.fillText(ft.text, sx + 1, sy + 1);
-      tHudCtx.fillStyle = ft.color;
-      tHudCtx.fillText(ft.text, sx, sy);
+      tHudCtx.fillStyle = '#0f172a'; tHudCtx.fillText(ft.text, sx + 1, sy + 1);
+      tHudCtx.fillStyle = ft.color; tHudCtx.fillText(ft.text, sx, sy);
     }
     tHudCtx.globalAlpha = 1;
   }
 
   // Minimap
-  const mapSize = Math.min(126, Math.max(92, Math.round(vw * 0.24))), mx = vw - mapSize - 12, my = 12, scale = mapSize / FARM_SIZE;
+  const mapSize = Math.min(134, Math.max(96, Math.round(vw * 0.25))), mx = vw - mapSize - 12, my = 12, scale = mapSize / FARM_SIZE;
   tHudCtx.fillStyle = 'rgba(15, 28, 18, 0.88)'; tHudCtx.strokeStyle = '#d4a373'; tHudCtx.lineWidth = 2.5;
   tHudCtx.beginPath(); tHudCtx.roundRect(mx, my, mapSize, mapSize, 10); tHudCtx.fill(); tHudCtx.stroke();
   tHudCtx.save(); tHudCtx.beginPath(); tHudCtx.roundRect(mx, my, mapSize, mapSize, 10); tHudCtx.clip();
   tHudCtx.fillStyle = '#48813a'; tHudCtx.fillRect(mx, my, mapSize, mapSize);
   if (tRiverCurve) {
-    tHudCtx.strokeStyle = '#0ea5e9';
-    tHudCtx.lineWidth = Math.max(4, (RIVER_MAX_TX - RIVER_MIN_TX + 1) * FARM_TILE * scale * 1.4);
+    tHudCtx.strokeStyle = '#0ea5e9'; tHudCtx.lineWidth = Math.max(4, (RIVER_MAX_TX - RIVER_MIN_TX + 1) * FARM_TILE * scale * 1.15);
     tHudCtx.beginPath();
     for (let i = 0; i <= 24; i++) {
       const pt = tRiverCurve.getPointAt(i / 24);
-      const px = mx + (pt.x + WORLD_OFFSET) * scale;
-      const py = my + (pt.z + WORLD_OFFSET) * scale;
+      const px = mx + (pt.x + WORLD_OFFSET) * scale, py = my + (pt.z + WORLD_OFFSET) * scale;
       if (i === 0) tHudCtx.moveTo(px, py); else tHudCtx.lineTo(px, py);
     }
     tHudCtx.stroke();
   }
-  tHudCtx.fillStyle = '#735133'; tHudCtx.fillRect(mx + PLOT_MIN_X * FARM_TILE * scale, my + PLOT_MIN_Y * FARM_TILE * scale, (PLOT_MAX_X - PLOT_MIN_X + 1) * FARM_TILE * scale, (PLOT_MAX_Y - PLOT_MIN_Y + 1) * FARM_TILE * scale);
-  for (const s of VILLAGE_SHOPS) {
-    tHudCtx.fillStyle = '#' + s.roof.toString(16).padStart(6, '0');
-    tHudCtx.fillRect(mx + s.tx * FARM_TILE * scale, my + s.ty * FARM_TILE * scale, s.w * FARM_TILE * scale, s.h * FARM_TILE * scale);
-  }
+  const drawRect = (r, color) => {
+    tHudCtx.fillStyle = color;
+    tHudCtx.fillRect(mx + r.tx * FARM_TILE * scale, my + r.ty * FARM_TILE * scale, (r.w || 1) * FARM_TILE * scale, (r.h || 1) * FARM_TILE * scale);
+  };
+  drawRect({ tx: PLOT_MIN_X, ty: PLOT_MIN_Y, w: PLOT_MAX_X - PLOT_MIN_X + 1, h: PLOT_MAX_Y - PLOT_MIN_Y + 1 }, '#735133');
+  drawRect(DRESS_SHOP, '#db2777');
+  drawRect(TEMPLE_RECT, '#ea580c');
+  drawRect(PARK_RECT, '#22c55e');
+  drawRect(PLAYGROUND_RECT, '#fde047');
+  drawRect(PIER_RECT, '#9a6133');
+  for (const s of VILLAGE_SHOPS) drawRect(s, '#' + s.roof.toString(16).padStart(6, '0'));
   tHudCtx.fillStyle = '#ef4444';
   for (const m of FOREST_MOBS) if (m.hp > 0) {
-    tHudCtx.beginPath(); tHudCtx.arc(mx + m.x * scale, my + m.y * scale, 2.5, 0, Math.PI * 2); tHudCtx.fill();
+    tHudCtx.beginPath(); tHudCtx.arc(mx + m.x * scale, my + m.y * scale, 2.3, 0, Math.PI * 2); tHudCtx.fill();
   }
   tHudCtx.fillStyle = '#fde047';
   tHudCtx.beginPath(); tHudCtx.arc(mx + farmPlayer.x * scale, my + farmPlayer.y * scale, 4, 0, Math.PI * 2); tHudCtx.fill();
@@ -1564,22 +1788,20 @@ function drawHudOverlay(vw, vh) {
 window.renderFarm = () => {
   if (!tRenderer || !tScene || !tCamera) return;
   const vw = window.innerWidth, vh = window.innerHeight, nowMs = Date.now();
-  const cycle = (nowMs % 120000) / 120000;
-  const sunAng = cycle * Math.PI * 2;
+  if (vw !== lastVW || vh !== lastVH) {
+    lastVW = vw; lastVH = vh;
+    tRenderer.setSize(vw, vh, false); tCamera.aspect = vw / vh; tCamera.updateProjectionMatrix();
+  }
+  const cycle = (nowMs % 120000) / 120000, sunAng = cycle * Math.PI * 2;
   const nightAmt = Math.max(0, Math.min(1, (-Math.sin(sunAng) + 0.15) * 1.15));
-
-  const daySky = new THREE.Color(0x7cc6fe);
-  const duskSky = new THREE.Color(0xfb923c);
-  const nightSky = new THREE.Color(0x0f172a);
+  const daySky = new THREE.Color(0x7cc6fe), duskSky = new THREE.Color(0xfb923c), nightSky = new THREE.Color(0x0f172a);
   const curSky = daySky.clone();
   if (nightAmt < 0.5) curSky.lerp(duskSky, nightAmt * 1.15);
   else curSky.copy(duskSky).lerp(nightSky, (nightAmt - 0.5) * 2);
 
-  tScene.background.copy(curSky);
-  tScene.fog.color.copy(curSky);
-  tAmbient.intensity = 0.92 - nightAmt * 0.52;
-  tSun.intensity = 1.05 - nightAmt * 0.72;
-  tSun.position.set(Math.cos(sunAng) * 650, Math.max(120, Math.sin(sunAng) * 760 + 220), 380);
+  tScene.background.copy(curSky); tScene.fog.color.copy(curSky);
+  tAmbient.intensity = 0.92 - nightAmt * 0.52; tSun.intensity = 1.05 - nightAmt * 0.72;
+  tSun.position.set(Math.cos(sunAng) * 650, Math.max(120, Math.sin(sunAng) * 760 + 220), 420);
   for (const wm of tWindowMats) wm.emissiveIntensity = 0.05 + nightAmt * 0.95;
 
   const p3 = to3D(farmPlayer.x, farmPlayer.y);
@@ -1592,12 +1814,8 @@ window.renderFarm = () => {
   if (tSwordArc) {
     const active = performance.now() < swordSwingUntil;
     tSwordArc.visible = active;
-    if (active) {
-      tSwordArc.position.set(p3.wx, 18, p3.wz);
-      tSwordArc.rotation.z = farmPlayer.angle - Math.PI / 2;
-    }
+    if (active) { tSwordArc.position.set(p3.wx, 18, p3.wz); tSwordArc.rotation.z = farmPlayer.angle - Math.PI / 2; }
   }
-
   if (tTargetBox) {
     const target = getTargetFarmTile();
     if (target) {
@@ -1628,8 +1846,7 @@ window.renderFarm = () => {
     rig.leftLeg.rotation.x = nSwing; rig.rightLeg.rotation.x = -nSwing;
   }
   FARM_ANIMALS.forEach((a, i) => {
-    const a3 = to3D(a.x, a.y), rig = tAnimalRigs[i];
-    if (!rig) return;
+    const a3 = to3D(a.x, a.y), rig = tAnimalRigs[i]; if (!rig) return;
     rig.root.position.set(a3.wx, Math.abs(Math.sin(a.bob)) * 2.2, a3.wz);
     rig.root.rotation.y = a.angle || 0;
     const lSwing = Math.sin(a.walk) * 0.45;
@@ -1646,7 +1863,6 @@ window.renderFarm = () => {
   camCurrentPos.z += (targetCamZ - camCurrentPos.z) * 0.16;
   tCamera.position.set(camCurrentPos.x, camCurrentPos.y, camCurrentPos.z);
   tCamera.lookAt(p3.wx, 28, p3.wz);
-  tRenderer.setSize(vw, vh, false); tCamera.aspect = vw / vh; tCamera.updateProjectionMatrix();
   tRenderer.render(tScene, tCamera); drawHudOverlay(vw, vh);
 };
 
@@ -1665,10 +1881,7 @@ function updateFarmJoystick(sx, sy) {
     const c = Math.min(dist, farmJoystick.radius);
     farmJoystick.knobX = farmJoystick.originX + (dx / dist) * c;
     farmJoystick.knobY = farmJoystick.originY + (dy / dist) * c;
-  } else {
-    farmJoystick.knobX = farmJoystick.originX;
-    farmJoystick.knobY = farmJoystick.originY;
-  }
+  } else { farmJoystick.knobX = farmJoystick.originX; farmJoystick.knobY = farmJoystick.originY; }
 }
 
 window.farmPointerDown = e => {
