@@ -22,7 +22,8 @@ const cs = window.canvasState;
 let currentRoom = '', joinToken = 0, unsubs = [];
 let activeDisconnect = null, slitherDisconnect = null, farmDisconnect = null;
 
-const STALE_PLAYER_MS = 12000;
+// Generous skew window so device clock differences do not hide a live partner
+const MAX_CLOCK_SKEW_MS = 120000;
 
 function detachListeners() {
   for (const off of unsubs) {
@@ -53,41 +54,31 @@ function leaveRoom() {
   cs.setRemoteFarmPlayers({});
   window.onSentGiftsUpdate?.({});
   window.setRoomModeUI?.(false);
-  statusEl.textContent = 'Offline (Local only)';
+  if (statusEl) statusEl.textContent = 'Offline (Local only)';
 }
 
 async function joinRoom(rawRoom) {
   const roomId = (rawRoom || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
-  if (roomId.length < 3) { statusEl.textContent = 'Enter a room code (3+ chars)'; return; }
+  if (roomId.length < 3) {
+    if (statusEl) statusEl.textContent = 'Enter a room code (3+ chars)';
+    return;
+  }
   const token = ++joinToken;
   window.forceClearGhostRigs?.();
   window.resetFarmRemoteRigs?.();
   detachListeners();
   currentRoom = roomId;
-  roomInput.value = roomId;
+  if (roomInput) roomInput.value = roomId;
   window.setRoomModeUI?.(true);
-  statusEl.textContent = `Live: canvas_rooms/${roomId}`;
+  if (statusEl) statusEl.textContent = `Live: canvas_rooms/${roomId}`;
 
-  activeDisconnect = onDisconnect(ref(db, `canvas_rooms/${roomId}/drafts/${cs.CLIENT_ID}`));
+  const myId = cs.CLIENT_ID || window.myPlayerId;
+  activeDisconnect = onDisconnect(ref(db, `canvas_rooms/${roomId}/drafts/${myId}`));
   activeDisconnect.remove().catch(() => {});
-  slitherDisconnect = onDisconnect(ref(db, `canvas_rooms/${roomId}/slither/players/${cs.CLIENT_ID}`));
+  slitherDisconnect = onDisconnect(ref(db, `canvas_rooms/${roomId}/slither/players/${myId}`));
   slitherDisconnect.remove().catch(() => {});
-  farmDisconnect = onDisconnect(ref(db, `canvas_rooms/${roomId}/farm/players/${cs.CLIENT_ID}`));
+  farmDisconnect = onDisconnect(ref(db, `canvas_rooms/${roomId}/farm/players/${myId}`));
   farmDisconnect.remove().catch(() => {});
-
-  // One-time cleanup of legacy ghost players before live listener attaches
-  onValue(ref(db, `canvas_rooms/${roomId}/farm/players`), snap => {
-    if (token !== joinToken) return;
-    const val = snap.val() || {};
-    const nowEpoch = Date.now();
-    for (const [cid, p] of Object.entries(val)) {
-      if (cid === cs.CLIENT_ID) continue;
-      const ts = Number(p?.updatedAt || p?.ts || 0);
-      if (!ts || nowEpoch - ts > STALE_PLAYER_MS) {
-        remove(ref(db, `canvas_rooms/${roomId}/farm/players/${cid}`)).catch(() => {});
-      }
-    }
-  }, { onlyOnce: true });
 
   unsubs.push(
     onValue(ref(db, `canvas_rooms/${roomId}/farm/gold`), snap => {
@@ -105,46 +96,56 @@ async function joinRoom(rawRoom) {
       const prevMap = window.farmRemotePlayers || {};
 
       for (const [cid, p] of Object.entries(val)) {
-        if (cid === cs.CLIENT_ID || !p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
+        if (!cid || cid === myId || !p) continue;
+        const px = Number(p.x);
+        const py = Number(p.y);
+        if (!Number.isFinite(px) || !Number.isFinite(py)) continue;
+
         const ts = Number(p.updatedAt || p.ts || 0);
-        if (!ts || nowEpoch - ts > STALE_PLAYER_MS) {
+        // Only prune if timestamp is explicitly way past skew window
+        if (ts > 0 && nowEpoch - ts > MAX_CLOCK_SKEW_MS) {
           remove(ref(db, `canvas_rooms/${roomId}/farm/players/${cid}`)).catch(() => {});
           continue;
         }
+
         const prev = prevMap[cid];
-        const moved = !prev || Math.hypot(p.x - prev.x, p.y - prev.y) > 1.5;
+        const moved = !prev || Math.hypot(px - prev.x, py - prev.y) > 1.5;
         next[cid] = {
-          x: p.x,
-          y: p.y,
-          tx: p.x,
-          ty: p.y,
-          angle: Number.isFinite(p.angle) ? p.angle : 0,
-          paletteIdx: Number.isFinite(p.paletteIdx) ? p.paletteIdx : 0,
+          x: px,
+          y: py,
+          tx: px,
+          ty: py,
+          angle: Number.isFinite(Number(p.angle)) ? Number(p.angle) : 0,
+          paletteIdx: Number.isFinite(Number(p.paletteIdx)) ? Number(p.paletteIdx) : 0,
           tool: p.tool || 'hoe',
           wearingDress: !!p.wearingDress,
           poseType: p.poseType || null,
           swingSeat: p.swingSeat || null,
-          updatedAt: ts,
+          updatedAt: ts || nowEpoch,
           walkPhase: moved ? (prev?.walkPhase || 0) + 0.35 : (prev?.walkPhase || 0),
           moving: typeof p.moving === 'boolean' ? p.moving : moved,
           lastSeen: nowPerf
         };
       }
+
       cs.setRemoteFarmPlayers(next);
+      if (statusEl) {
+        statusEl.textContent = `Live: ${roomId} (p:${Object.keys(next).length})`;
+      }
     }),
-    onChildAdded(ref(db, `canvas_rooms/${roomId}/farm/gifts/${cs.CLIENT_ID}`), snap => {
+    onChildAdded(ref(db, `canvas_rooms/${roomId}/farm/gifts/${myId}`), snap => {
       if (token !== joinToken) return;
       const g = snap.val();
       if (!g?.giftId) return;
       window.onIncomingGift?.(snap.key, g.giftId, g.status || 'sent');
     }),
-    onChildChanged(ref(db, `canvas_rooms/${roomId}/farm/gifts/${cs.CLIENT_ID}`), snap => {
+    onChildChanged(ref(db, `canvas_rooms/${roomId}/farm/gifts/${myId}`), snap => {
       if (token !== joinToken) return;
       const g = snap.val();
       if (!g?.giftId) return;
       window.onIncomingGift?.(snap.key, g.giftId, g.status || 'sent');
     }),
-    onValue(ref(db, `canvas_rooms/${roomId}/farm/sentGifts/${cs.CLIENT_ID}`), snap => {
+    onValue(ref(db, `canvas_rooms/${roomId}/farm/sentGifts/${myId}`), snap => {
       if (token === joinToken) window.onSentGiftsUpdate?.(snap.val() || {});
     }),
     onValue(ref(db, `canvas_rooms/${roomId}/slither/players`), snap => {
@@ -155,29 +156,29 @@ async function joinRoom(rawRoom) {
       const prevMap = window.slitherRemoteSnakes || {};
 
       for (const [cid, p] of Object.entries(val)) {
-        if (cid === cs.CLIENT_ID || !p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
+        if (cid === myId || !p || !Number.isFinite(Number(p.x)) || !Number.isFinite(Number(p.y))) continue;
         const ts = Number(p.updatedAt || p.ts || 0);
-        if (ts > 0 && nowEpoch - ts > STALE_PLAYER_MS) {
+        if (ts > 0 && nowEpoch - ts > MAX_CLOCK_SKEW_MS) {
           remove(ref(db, `canvas_rooms/${roomId}/slither/players/${cid}`)).catch(() => {});
           continue;
         }
         const prev = prevMap[cid];
-        const incomingTrail = Array.isArray(p.trail) && p.trail.length ? p.trail : [{ x: p.x, y: p.y }];
+        const incomingTrail = Array.isArray(p.trail) && p.trail.length ? p.trail : [{ x: Number(p.x), y: Number(p.y) }];
         const trail = prev?.trail?.length ? prev.trail.slice() : incomingTrail.slice();
-        if (!prev?.trail?.length) trail[0] = { x: p.x, y: p.y };
+        if (!prev?.trail?.length) trail[0] = { x: Number(p.x), y: Number(p.y) };
         const score = p.score || 0;
-        const targetLen = window.desiredSegmentCount(score);
+        const targetLen = window.desiredSegmentCount ? window.desiredSegmentCount(score) : 12;
         next[cid] = {
           color: p.color || '#ef4444',
-          angle: prev?.angle ?? (p.angle || 0),
-          targetAngle: p.angle || 0,
-          tx: p.x,
-          ty: p.y,
+          angle: prev?.angle ?? (Number(p.angle) || 0),
+          targetAngle: Number(p.angle) || 0,
+          tx: Number(p.x),
+          ty: Number(p.y),
           boosting: !!p.boosting,
           score,
           shield: !!p.shield,
           trail,
-          segs: window.resampleFromTrail(trail, 7, targetLen)
+          segs: window.resampleFromTrail ? window.resampleFromTrail(trail, 7, targetLen) : trail
         };
       }
       cs.setRemoteSnakes(next);
@@ -205,8 +206,9 @@ async function joinRoom(rawRoom) {
 }
 
 window.syncFarmPlayer = (p, currentTool) => {
-  if (!currentRoom || !p) return;
-  set(ref(db, `canvas_rooms/${currentRoom}/farm/players/${cs.CLIENT_ID}`), {
+  const myId = cs.CLIENT_ID || window.myPlayerId;
+  if (!currentRoom || !p || !myId) return;
+  set(ref(db, `canvas_rooms/${currentRoom}/farm/players/${myId}`), {
     x: Math.round(p.x),
     y: Math.round(p.y),
     angle: Number((p.angle || 0).toFixed(2)),
@@ -216,11 +218,12 @@ window.syncFarmPlayer = (p, currentTool) => {
     poseType: p.poseType || null,
     swingSeat: p.swingSeat || null,
     moving: !!p.moving,
-    updatedAt: Number(p.updatedAt || Date.now())
+    updatedAt: Date.now()
   }).catch(() => {});
 };
 window.removeFarmPlayer = () => {
-  if (currentRoom) remove(ref(db, `canvas_rooms/${currentRoom}/farm/players/${cs.CLIENT_ID}`)).catch(() => {});
+  const myId = cs.CLIENT_ID || window.myPlayerId;
+  if (currentRoom && myId) remove(ref(db, `canvas_rooms/${currentRoom}/farm/players/${myId}`)).catch(() => {});
 };
 window.syncFarmTile = (key, tile) => {
   if (currentRoom && key) set(ref(db, `canvas_rooms/${currentRoom}/farm/tiles/${key}`), tile).catch(() => {});
@@ -229,14 +232,16 @@ window.syncFarmGold = g => {
   if (currentRoom && Number.isFinite(g)) set(ref(db, `canvas_rooms/${currentRoom}/farm/gold`), g).catch(() => {});
 };
 window.sendGiftToPlayer = (targetId, giftId) => {
+  const myId = cs.CLIENT_ID || window.myPlayerId;
   if (!currentRoom || !targetId) return;
   const gKey = cs.uid('g'), now = Date.now();
-  set(ref(db, `canvas_rooms/${currentRoom}/farm/gifts/${targetId}/${gKey}`), { giftId, from: cs.CLIENT_ID, status: 'sent', at: now }).catch(() => {});
-  set(ref(db, `canvas_rooms/${currentRoom}/farm/sentGifts/${cs.CLIENT_ID}/${gKey}`), { giftId, to: targetId, status: 'sent', at: now }).catch(() => {});
+  set(ref(db, `canvas_rooms/${currentRoom}/farm/gifts/${targetId}/${gKey}`), { giftId, from: myId, status: 'sent', at: now }).catch(() => {});
+  set(ref(db, `canvas_rooms/${currentRoom}/farm/sentGifts/${myId}/${gKey}`), { giftId, to: targetId, status: 'sent', at: now }).catch(() => {});
 };
 window.updateGiftReceiptStatus = (giftKey, status) => {
+  const myId = cs.CLIENT_ID || window.myPlayerId;
   if (!currentRoom || !giftKey) return;
-  update(ref(db, `canvas_rooms/${currentRoom}/farm/gifts/${cs.CLIENT_ID}/${giftKey}`), { status }).catch(() => {});
+  update(ref(db, `canvas_rooms/${currentRoom}/farm/gifts/${myId}/${giftKey}`), { status }).catch(() => {});
   onValue(ref(db, `canvas_rooms/${currentRoom}/farm/sentGifts`), snap => {
     const all = snap.val() || {};
     for (const [senderId, map] of Object.entries(all)) {
@@ -246,9 +251,10 @@ window.updateGiftReceiptStatus = (giftKey, status) => {
 };
 
 window.syncSlitherPlayer = snake => {
-  if (!currentRoom || !snake?.trail?.length) return;
+  const myId = cs.CLIENT_ID || window.myPlayerId;
+  if (!currentRoom || !snake?.trail?.length || !myId) return;
   const head = snake.trail[0];
-  set(ref(db, `canvas_rooms/${currentRoom}/slither/players/${cs.CLIENT_ID}`), {
+  set(ref(db, `canvas_rooms/${currentRoom}/slither/players/${myId}`), {
     x: Math.round(head.x),
     y: Math.round(head.y),
     angle: Number(snake.angle.toFixed(2)),
@@ -258,11 +264,12 @@ window.syncSlitherPlayer = snake => {
     shield: !!snake.shield,
     moving: true,
     updatedAt: Date.now(),
-    trail: snake.trail.slice(0, window.desiredSegmentCount(snake.score) * 2 + 12).map(pt => ({ x: Math.round(pt.x), y: Math.round(pt.y) }))
+    trail: snake.trail.slice(0, (window.desiredSegmentCount ? window.desiredSegmentCount(snake.score) : 12) * 2 + 12).map(pt => ({ x: Math.round(pt.x), y: Math.round(pt.y) }))
   }).catch(() => {});
 };
 window.removeSlitherPlayer = () => {
-  if (currentRoom) remove(ref(db, `canvas_rooms/${currentRoom}/slither/players/${cs.CLIENT_ID}`)).catch(() => {});
+  const myId = cs.CLIENT_ID || window.myPlayerId;
+  if (currentRoom && myId) remove(ref(db, `canvas_rooms/${currentRoom}/slither/players/${myId}`)).catch(() => {});
 };
 window.syncSlitherPellet = p => {
   if (currentRoom && p) set(ref(db, `canvas_rooms/${currentRoom}/slither/pellets/${p.id}`), p).catch(() => {});
@@ -281,10 +288,12 @@ window.syncLockRemote = locked => {
   if (currentRoom) set(ref(db, `canvas_rooms/${currentRoom}/locked`), !!locked).catch(() => {});
 };
 window.syncDraftStroke = s => {
-  if (currentRoom && s?.points?.length) set(ref(db, `canvas_rooms/${currentRoom}/drafts/${cs.CLIENT_ID}`), s).catch(() => {});
+  const myId = cs.CLIENT_ID || window.myPlayerId;
+  if (currentRoom && s?.points?.length) set(ref(db, `canvas_rooms/${currentRoom}/drafts/${myId}`), s).catch(() => {});
 };
 window.clearDraftStroke = () => {
-  if (currentRoom) remove(ref(db, `canvas_rooms/${currentRoom}/drafts/${cs.CLIENT_ID}`)).catch(() => {});
+  const myId = cs.CLIENT_ID || window.myPlayerId;
+  if (currentRoom && myId) remove(ref(db, `canvas_rooms/${currentRoom}/drafts/${myId}`)).catch(() => {});
 };
 window.syncStroke = s => {
   if (currentRoom && s?.points?.length) {
@@ -296,16 +305,16 @@ window.clearRoomRemote = () => {
   if (currentRoom) remove(ref(db, `canvas_rooms/${currentRoom}`)).catch(() => {});
 };
 
-document.getElementById('btnJoinRoom').onclick = () => { joinRoom(roomInput.value); modalOverlay.classList.remove('open'); };
-document.getElementById('btnLeaveRoom').onclick = () => { leaveRoom(); modalOverlay.classList.remove('open'); };
-document.getElementById('btnCopyInvite').onclick = async () => {
-  const code = (roomInput.value || currentRoom || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+document.getElementById('btnJoinRoom')?.addEventListener('click', () => { joinRoom(roomInput?.value); modalOverlay?.classList.remove('open'); });
+document.getElementById('btnLeaveRoom')?.addEventListener('click', () => { leaveRoom(); modalOverlay?.classList.remove('open'); });
+document.getElementById('btnCopyInvite')?.addEventListener('click', async () => {
+  const code = (roomInput?.value || currentRoom || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
   if (code.length < 3) return;
   if (!currentRoom) await joinRoom(code);
   const u = new URL(location.href);
   u.searchParams.set('room', code);
-  try { await navigator.clipboard.writeText(u.toString()); statusEl.textContent = 'Room link copied'; } catch (e) {}
-};
+  try { await navigator.clipboard.writeText(u.toString()); if (statusEl) statusEl.textContent = 'Room link copied'; } catch (e) {}
+});
 
 const initialRoom = new URLSearchParams(location.search).get('room');
-if (initialRoom) { roomInput.value = initialRoom; joinRoom(initialRoom); }
+if (initialRoom) { if (roomInput) roomInput.value = initialRoom; joinRoom(initialRoom); }
