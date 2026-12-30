@@ -112,6 +112,34 @@ function isRoomActiveSafe() {
   return !!window.canvasState?.roomActive;
 }
 
+// Suppress any legacy/false lower toolbar rendered outside #villageCategoryDock
+let hiddenLegacyEls = [];
+function suppressLegacyLowerDock(enable) {
+  if (!enable) {
+    for (const { el, prev } of hiddenLegacyEls) {
+      if (el && el.isConnected) el.style.display = prev;
+    }
+    hiddenLegacyEls = [];
+    return;
+  }
+  const keepIds = new Set(['villageCategoryDock', 'farmActionBtn', 'farmZone', 'shopOverlay', 'btnOpenShop', 'btnOpenGifts']);
+  const candidates = document.querySelectorAll('div, nav, section, aside');
+  for (const el of candidates) {
+    if (keepIds.has(el.id) || el.closest('#villageCategoryDock') || el.closest('#shopOverlay')) continue;
+    const cs = getComputedStyle(el);
+    if (cs.position !== 'fixed' && cs.position !== 'sticky') continue;
+    const rect = el.getBoundingClientRect();
+    const nearBottom = rect.bottom >= window.innerHeight - 110 && rect.height <= 115 && rect.width >= 140;
+    const looksLikeToolbar = /tool|dock|hotbar|bar|dock|palette|slot|farm-bar|toolbar/i.test(
+      `${el.id || ''} ${typeof el.className === 'string' ? el.className : ''}`
+    );
+    if (nearBottom && looksLikeToolbar && cs.display !== 'none') {
+      hiddenLegacyEls.push({ el, prev: el.style.display });
+      el.style.display = 'none';
+    }
+  }
+}
+
 // Reworked 2-tier lower UI: Row 1 = tactile tool/crop/gear slots, Row 2 = category tabs + quick hide toggle
 let dockEl = null, dockSubEl = null, dockCatsRow = null, dockCollapsed = false;
 
@@ -120,26 +148,24 @@ function ensureCategoryDock() {
   dockEl = document.createElement('div');
   dockEl.id = 'villageCategoryDock';
   dockEl.style.cssText = [
-    'position:fixed;left:50%;bottom:10px;transform:translateX(-50%);z-index:25;',
+    'position:fixed;left:50%;bottom:10px;transform:translateX(-50%);z-index:40;',
     'display:none;flex-direction:column;align-items:center;gap:6px;pointer-events:auto;',
     'max-width:calc(100vw - 16px);user-select:none;-webkit-tap-highlight-color:transparent;'
   ].join('');
 
-  // Tier 1: Item / Action Slot Bar
   dockSubEl = document.createElement('div');
   dockSubEl.style.cssText = [
     'display:flex;align-items:center;gap:6px;padding:6px 8px;border-radius:16px;',
-    'background:linear-gradient(180deg,rgba(15,23,42,0.92),rgba(2,6,23,0.96));',
-    'border:1px solid rgba(255,255,255,0.16);box-shadow:0 8px 24px rgba(0,0,0,0.45);',
+    'background:linear-gradient(180deg,rgba(15,23,42,0.94),rgba(2,6,23,0.97));',
+    'border:1px solid rgba(255,255,255,0.18);box-shadow:0 8px 24px rgba(0,0,0,0.5);',
     'backdrop-filter:blur(8px);overflow-x:auto;max-width:100%;scrollbar-width:none;'
   ].join('');
 
-  // Tier 2: Category Switcher + Collapse Pill
   dockCatsRow = document.createElement('div');
   dockCatsRow.style.cssText = [
     'display:flex;align-items:center;gap:5px;padding:4px 6px;border-radius:999px;',
-    'background:rgba(2,6,23,0.94);border:1px solid rgba(250,204,21,0.38);',
-    'box-shadow:0 4px 16px rgba(0,0,0,0.4);'
+    'background:rgba(2,6,23,0.95);border:1px solid rgba(250,204,21,0.42);',
+    'box-shadow:0 4px 16px rgba(0,0,0,0.45);'
   ].join('');
 
   const defs = [
@@ -306,12 +332,120 @@ function renderCategoryDock() {
 
 // Three.js state
 let threeLoading = null;
-let tRenderer = null, tScene = null, tCamera = null, tSun = null, tAmbient = null, tRiverMesh = null;
+let tRenderer = null, tScene = null, tCamera = null, tSun = null, tAmbient = null;
+let tRiverCurve = null, tRiverRipples = [], tRiverSwimmers = [];
 let tPlayerRig = null, tRemoteRigs = {}, tNpcRigs = {}, tAnimalMeshes = [], tTileMeshes = {}, tLanternLights = [], tSwordArc = null;
 let tTargetBox = null, tCanvasEl = null, tHudCanvas = null, tHudCtx = null;
 const WORLD_OFFSET = FARM_SIZE / 2;
 
 function to3D(x, y) { return { wx: x - WORLD_OFFSET, wz: y - WORLD_OFFSET }; }
+
+function getRiverCurve() {
+  const baseX = ((RIVER_MIN_TX + RIVER_MAX_TX + 1) / 2) * FARM_TILE - WORLD_OFFSET;
+  const pts = [
+    new THREE.Vector3(baseX - 95, 1.3, -WORLD_OFFSET - 140),
+    new THREE.Vector3(baseX + 42, 1.3, -WORLD_OFFSET * 0.55),
+    new THREE.Vector3(baseX - 52, 1.3, -WORLD_OFFSET * 0.14),
+    new THREE.Vector3(baseX + 6,  1.3, ((BRIDGE_MIN_TY + BRIDGE_MAX_TY + 1) / 2) * FARM_TILE - WORLD_OFFSET),
+    new THREE.Vector3(baseX + 68, 1.3, WORLD_OFFSET * 0.34),
+    new THREE.Vector3(baseX - 38, 1.3, WORLD_OFFSET * 0.72),
+    new THREE.Vector3(baseX + 26, 1.3, WORLD_OFFSET + 140)
+  ];
+  return new THREE.CatmullRomCurve3(pts);
+}
+
+function buildCurvedRiverMesh(curve) {
+  const group = new THREE.Group();
+  const segments = 96;
+  const halfWidth = ((RIVER_MAX_TX - RIVER_MIN_TX + 1) * FARM_TILE) * 0.72;
+
+  const positions = [];
+  const uvs = [];
+  const indices = [];
+
+  for (let i = 0; i <= segments; i++) {
+    const t = i / segments;
+    const p = curve.getPointAt(t);
+    const tan = curve.getTangentAt(t);
+    const sideX = -tan.z;
+    const sideZ = tan.x;
+    const w = halfWidth * (0.9 + 0.18 * Math.sin(t * Math.PI * 3));
+
+    positions.push(p.x - sideX * w, p.y, p.z - sideZ * w);
+    positions.push(p.x + sideX * w, p.y, p.z + sideZ * w);
+    uvs.push(0, t * 14, 1, t * 14);
+
+    if (i < segments) {
+      const a = i * 2, b = a + 1, c = a + 2, d = a + 3;
+      indices.push(a, c, b, b, c, d);
+    }
+  }
+
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geom.setIndex(indices);
+  geom.computeVertexNormals();
+
+  const waterMat = new THREE.MeshStandardMaterial({
+    color: 0x0284c7,
+    roughness: 0.18,
+    metalness: 0.15,
+    transparent: true,
+    opacity: 0.92
+  });
+  const waterMesh = new THREE.Mesh(geom, waterMat);
+  group.add(waterMesh);
+
+  // Subtle shoreline bank
+  const bankMat = new THREE.MeshStandardMaterial({ color: 0xb89664, roughness: 0.95 });
+  const bankGeom = geom.clone();
+  bankGeom.scale(1.14, 0.45, 1);
+  const bankMesh = new THREE.Mesh(bankGeom, bankMat);
+  bankMesh.position.y = -0.35;
+  group.add(bankMesh);
+
+  // Animated foam/ripple rings along curve
+  tRiverRipples = [];
+  const rippleMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.42, side: THREE.DoubleSide });
+  for (let i = 0; i < 18; i++) {
+    const seg = new THREE.Mesh(new THREE.RingGeometry(6, 14, 12), rippleMat.clone());
+    seg.rotation.x = -Math.PI / 2;
+    const phase = i / 18;
+    const pt = curve.getPointAt(phase);
+    seg.position.set(pt.x, 2.2, pt.z);
+    group.add(seg);
+    tRiverRipples.push({ mesh: seg, phase, speed: 0.035 + (i % 3) * 0.01 });
+  }
+
+  // Swimming fish / duck swimmers inside the curved river
+  tRiverSwimmers = [];
+  for (let i = 0; i < 6; i++) {
+    const swimmer = new THREE.Group();
+    const isDuck = i % 2 === 0;
+    const body = new THREE.Mesh(
+      new THREE.CapsuleGeometry ? new THREE.CapsuleGeometry(4, 10, 4, 8) : new THREE.BoxGeometry(8, 6, 16),
+      new THREE.MeshStandardMaterial({ color: isDuck ? 0xfef08a : 0xf97316, roughness: 0.4 })
+    );
+    body.rotation.x = Math.PI / 2;
+    swimmer.add(body);
+    if (isDuck) {
+      const head = new THREE.Mesh(new THREE.SphereGeometry(4.2, 8, 8), new THREE.MeshStandardMaterial({ color: 0xffffff }));
+      head.position.set(0, 5, 5);
+      swimmer.add(head);
+    }
+    group.add(swimmer);
+    tRiverSwimmers.push({
+      mesh: swimmer,
+      phase: i / 6,
+      offset: ((i % 3) - 1) * 14,
+      speed: 0.022 + (i % 2) * 0.012,
+      bobPhase: i * 1.1
+    });
+  }
+
+  return group;
+}
 
 function loadThreeJS() {
   if (window.THREE) return Promise.resolve();
@@ -476,11 +610,12 @@ function build3DScene() {
   };
   addPath(4, 6, 32, 6); addPath(4, 14, 32, 14); addPath(4, 21, 32, 21); addPath(11, 6, 12, 21);
 
-  const rw = (RIVER_MAX_TX - RIVER_MIN_TX + 1) * FARM_TILE;
-  tRiverMesh = new THREE.Mesh(new THREE.BoxGeometry(rw, 4, FARM_SIZE), new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.2 }));
-  tRiverMesh.position.set(((RIVER_MIN_TX + RIVER_MAX_TX + 1) / 2) * FARM_TILE - WORLD_OFFSET, 1.2, 0); tScene.add(tRiverMesh);
-  const bridge = new THREE.Mesh(new THREE.BoxGeometry(rw + 16, 8, (BRIDGE_MAX_TY - BRIDGE_MIN_TY + 1) * FARM_TILE), new THREE.MeshStandardMaterial({ map: makeWoodTexture('#a66f42', '#4a2e1b') }));
-  bridge.position.set(((RIVER_MIN_TX + RIVER_MAX_TX + 1) / 2) * FARM_TILE - WORLD_OFFSET, 6, ((BRIDGE_MIN_TY + BRIDGE_MAX_TY + 1) / 2) * FARM_TILE - WORLD_OFFSET); tScene.add(bridge);
+  tRiverCurve = getRiverCurve();
+  tScene.add(buildCurvedRiverMesh(tRiverCurve));
+
+  const rw = (RIVER_MAX_TX - RIVER_MIN_TX + 1) * FARM_TILE * 1.45;
+  const bridge = new THREE.Mesh(new THREE.BoxGeometry(rw + 24, 8, (BRIDGE_MAX_TY - BRIDGE_MIN_TY + 1) * FARM_TILE), new THREE.MeshStandardMaterial({ map: makeWoodTexture('#a66f42', '#4a2e1b') }));
+  bridge.position.set(((RIVER_MIN_TX + RIVER_MAX_TX + 1) / 2) * FARM_TILE - WORLD_OFFSET + 6, 6.2, ((BRIDGE_MIN_TY + BRIDGE_MAX_TY + 1) / 2) * FARM_TILE - WORLD_OFFSET); tScene.add(bridge);
 
   const fx = PLOT_MIN_X * FARM_TILE - WORLD_OFFSET, fz = PLOT_MIN_Y * FARM_TILE - WORLD_OFFSET;
   const fw = (PLOT_MAX_X - PLOT_MIN_X + 1) * FARM_TILE, fd = (PLOT_MAX_Y - PLOT_MIN_Y + 1) * FARM_TILE;
@@ -536,6 +671,31 @@ function build3DScene() {
     const m = new THREE.Mesh(new THREE.BoxGeometry(24, 15, 16), new THREE.MeshStandardMaterial({ color: a.color }));
     tScene.add(m); return m;
   });
+}
+
+function animateRiver(dt, nowSec) {
+  if (!tRiverCurve) return;
+  for (const r of tRiverRipples) {
+    r.phase = (r.phase + r.speed * dt) % 1;
+    const pt = tRiverCurve.getPointAt(r.phase);
+    const pulse = 0.75 + 0.35 * Math.sin(nowSec * 3 + r.phase * 24);
+    r.mesh.position.set(pt.x, 2.3, pt.z);
+    r.mesh.scale.set(pulse, pulse, 1);
+    r.mesh.material.opacity = 0.25 + 0.25 * Math.sin(nowSec * 2.5 + r.phase * 18);
+  }
+  for (const sw of tRiverSwimmers) {
+    sw.phase = (sw.phase + sw.speed * dt) % 1;
+    const pt = tRiverCurve.getPointAt(sw.phase);
+    const tan = tRiverCurve.getTangentAt(sw.phase);
+    const sideX = -tan.z, sideZ = tan.x;
+    const sway = Math.sin(nowSec * 4.5 + sw.bobPhase) * 6;
+    sw.mesh.position.set(
+      pt.x + sideX * (sw.offset + sway),
+      2.6 + Math.sin(nowSec * 5 + sw.bobPhase) * 0.6,
+      pt.z + sideZ * (sw.offset + sway)
+    );
+    sw.mesh.rotation.y = Math.atan2(tan.x, tan.z) + Math.sin(nowSec * 6 + sw.bobPhase) * 0.14;
+  }
 }
 
 function isCropWithered(tile, nowMs) {
@@ -790,6 +950,7 @@ window.startFarm = async () => {
   window.farmActive = true; document.body.classList.add('farm-active');
   if (btnOpenShopEl) { prevShopBtnDisplay = btnOpenShopEl.style.display; btnOpenShopEl.style.display = 'none'; }
   if (!isRoomActiveSafe()) loadFarmLocal();
+  suppressLegacyLowerDock(true);
   ensureCategoryDock(); dockCollapsed = false; dockEl.style.display = 'flex'; renderCategoryDock();
   if (farmGoldEl) farmGoldEl.textContent = String(farmGold);
   if (farmActionBtn) farmActionBtn.textContent = FARM_TOOL_ICONS[farmTool] || '⛏️';
@@ -803,6 +964,7 @@ window.stopFarm = () => {
   if (!window.farmActive) return;
   window.farmActive = false; farmJoystick.active = false; camOrbit.active = false;
   document.body.classList.remove('farm-active'); shopOverlay?.classList.remove('open');
+  suppressLegacyLowerDock(false);
   if (dockEl) dockEl.style.display = 'none';
   if (btnOpenShopEl) btnOpenShopEl.style.display = prevShopBtnDisplay;
   if (tCanvasEl) tCanvasEl.style.display = 'none';
@@ -983,6 +1145,8 @@ function stepFarm(dt) {
       if (!isSolidVillageTile(Math.floor(farmPlayer.x / FARM_TILE), Math.floor(ny / FARM_TILE))) farmPlayer.y = ny;
     } else farmPlayer.moving = false;
   } else farmPlayer.moving = false;
+
+  animateRiver(dt, now / 1000);
 
   const shop = getNearbyShop(), tree = getNearbyTree(), mob = getNearbyMob();
   if (farmZoneEl) {
