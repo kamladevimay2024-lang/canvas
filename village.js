@@ -36,17 +36,24 @@ const FARM_TOOL_ICONS = {
 };
 const OUTFIT_COLORS = [0x2563eb, 0xdc2626, 0x16a34a, 0x9333ea];
 
+// Densely populated village houses (farm plot 8..19, 12..23 untouched)
 const VILLAGE_HOUSES = [
   { tx: 3, ty: 3, w: 3, h: 2, roof: 0xb91c1c, wall: 0xf8fafc },
   { tx: 9, ty: 3, w: 3, h: 2, roof: 0x0f766e, wall: 0xfef3c7 },
   { tx: 15, ty: 3, w: 3, h: 2, roof: 0x1d4ed8, wall: 0xf1f5f9 },
+  { tx: 29, ty: 3, w: 3, h: 2, roof: 0xbe123c, wall: 0xffe4e6 },
   { tx: 3, ty: 14, w: 3, h: 2, roof: 0x7c2d12, wall: 0xfde68a },
   { tx: 3, ty: 27, w: 3, h: 2, roof: 0x047857, wall: 0xecfdf5 },
+  { tx: 4, ty: 33, w: 3, h: 2, roof: 0x9f1239, wall: 0xfff1f2 },
   { tx: 11, ty: 32, w: 3, h: 2, roof: 0x6d28d9, wall: 0xf3e8ff },
+  { tx: 16, ty: 32, w: 3, h: 2, roof: 0x0369a1, wall: 0xe0f2fe },
   { tx: 22, ty: 32, w: 3, h: 2, roof: 0x9a3412, wall: 0xffedd5 },
+  { tx: 29, ty: 32, w: 3, h: 2, roof: 0x15803d, wall: 0xf0fdf4 },
   { tx: 46, ty: 14, w: 3, h: 2, roof: 0xbe123c, wall: 0xffe4e6 },
   { tx: 46, ty: 28, w: 3, h: 2, roof: 0x0369a1, wall: 0xe0f2fe },
-  { tx: 46, ty: 40, w: 3, h: 2, roof: 0x4338ca, wall: 0xe0e7ff }
+  { tx: 46, ty: 40, w: 3, h: 2, roof: 0x4338ca, wall: 0xe0e7ff },
+  { tx: 41, ty: 41, w: 3, h: 2, roof: 0xb45309, wall: 0xfef3c7 },
+  { tx: 14, ty: 48, w: 3, h: 2, roof: 0x0f766e, wall: 0xccfbf1 }
 ];
 
 const VILLAGE_SHOPS = [
@@ -61,6 +68,8 @@ const DRESS_SHOP = { tx: 22, ty: 23, w: 5, h: 4, roof: 0xdb2777, doorMinX: 23.8,
 // Village Landmarks
 const MARKET_STALL = { tx: 24, ty: 9 };
 const VILLAGE_WELL = { tx: 26, ty: 13 };
+const NOTICE_BOARD = { tx: 21, ty: 10 };
+const CAMPFIRE_POS = { tx: 31, ty: 25 };
 const TEMPLE_RECT = { tx: 44, ty: 5, w: 5, h: 4 };
 const PARK_RECT = { tx: 10, ty: 38, w: 9, h: 7 };
 const PLAYGROUND_RECT = { tx: 22, ty: 39, w: 8, h: 6 };
@@ -68,13 +77,16 @@ const WINDMILL_POS = { tx: 5, ty: 19 };
 const POND_RECT = { tx: 29, ty: 11, w: 3, h: 3 };
 const PIER_RECT = { tx: 25, ty: 53, w: 3, h: 5 };
 
-const RIVER_MIN_TX = 36, RIVER_MAX_TX = 38, BRIDGE_MIN_TY = 18, BRIDGE_MAX_TY = 21;
-const BRIDGE2_MIN_TY = 35, BRIDGE2_MAX_TY = 37;
+const RIVER_MIN_TX = 36, RIVER_MAX_TX = 38;
+// Every east-west path crossing the river now gets a long aligned bridge
+const BRIDGE_TYS = [10, 19.5, 29, 36.5];
 
 const TREE_SPOTS = [
   [1,1],[6,1],[13,1],[20,1],[28,1],[33,1],[42,1],[51,1],[54,6],
   [1,8],[1,22],[1,34],[1,44],[5,48],[16,49],[21,49],[32,48],
-  [41,11],[52,13],[53,24],[42,30],[52,36],[43,47],[51,49],[33,27],[29,6]
+  [41,11],[52,13],[53,24],[42,30],[52,36],[43,47],[51,49],[33,27],[29,6],
+  [7,24],[7,28],[8,42],[8,46],[20,46],[31,43],[32,40],[49,18],[49,32],
+  [51,22],[52,42],[2,18]
 ];
 let villageTrees = TREE_SPOTS.map(([tx, ty], i) => ({
   id: `t_${i}`, tx, ty, hp: 3, maxHp: 3, cutAt: 0, respawnMs: 28000, shakeUntil: 0, mesh: null
@@ -101,6 +113,8 @@ let giftBag = {}, foodBag = {}, receivedGifts = [], sentGifts = {}, shopTab = 'g
 let farmPlayer = { x: 14 * FARM_TILE, y: 26 * FARM_TILE, angle: -Math.PI / 2, paletteIdx: 0, walkPhase: 0, moving: false };
 let swordSwingUntil = 0;
 let floatingTexts = [];
+let interactionCooldowns = { bell: 0, board: 0, fish: 0, camp: 0, bench: 0, slide: 0, swing: 0 };
+let playerActionAnim = { type: null, until: 0 };
 
 let farmJoystick = { active: false, pointerId: null, originX: 0, originY: 0, knobX: 0, knobY: 0, radius: 54, dx: 0, dy: 0 };
 let camOrbit = { active: false, pointerId: null, lastX: 0, lastY: 0, yaw: 0.32, pitch: 0.68, dist: 330 };
@@ -108,16 +122,20 @@ let camCurrentPos = { x: 0, y: 220, z: 220 };
 
 const AI_NPCS = [
   { id: 'aarav', name: 'Aarav', x: 15 * FARM_TILE, y: 10 * FARM_TILE, homeX: 15 * FARM_TILE, homeY: 10 * FARM_TILE, tx: 18 * FARM_TILE, ty: 10 * FARM_TILE, angle: 0, walkPhase: 0, moving: false, pauseAt: 0, lineIdx: 0, paletteIdx: 2, lines: ['Dry crops wither! Keep watering.', 'Try walking right inside the Dress Shop!', 'Visit the Well in the plaza for fresh water.'] },
-  { id: 'meera', name: 'Meera', x: 24.5 * FARM_TILE, y: 28 * FARM_TILE, homeX: 24.5 * FARM_TILE, homeY: 28 * FARM_TILE, tx: 22 * FARM_TILE, ty: 28 * FARM_TILE, angle: Math.PI, walkPhase: 0, moving: false, pauseAt: 0, lineIdx: 0, paletteIdx: 3, lines: ['The mannequins inside the Dress Shop have new gowns!', 'Temple on the NE hill is so peaceful.', 'Logs sell great in Gear Shop!'] },
-  { id: 'kabir', name: 'Kabir', x: 28 * FARM_TILE, y: 21 * FARM_TILE, homeX: 28 * FARM_TILE, homeY: 21 * FARM_TILE, tx: 25 * FARM_TILE, ty: 21 * FARM_TILE, angle: Math.PI, walkPhase: 0, moving: false, pauseAt: 0, lineIdx: 0, paletteIdx: 1, lines: ['Food Shop door is right here!', 'The park and playground are south of the farm.', 'Watch out for wolves past the bridges.'] },
-  { id: 'pujari', name: 'Pandit ji', x: 46.5 * FARM_TILE, y: 10.2 * FARM_TILE, homeX: 46.5 * FARM_TILE, homeY: 10.2 * FARM_TILE, tx: 46.5 * FARM_TILE, ty: 10.2 * FARM_TILE, angle: Math.PI / 2, walkPhase: 0, moving: false, pauseAt: 999999999, lineIdx: 0, paletteIdx: 1, lines: ['Blessings to your farm and village!', 'Ring the temple bell for good fortune.'] }
+  { id: 'meera', name: 'Meera', x: 24.5 * FARM_TILE, y: 28 * FARM_TILE, homeX: 24.5 * FARM_TILE, homeY: 28 * FARM_TILE, tx: 22 * FARM_TILE, ty: 28 * FARM_TILE, angle: Math.PI, walkPhase: 0, moving: false, pauseAt: 0, lineIdx: 0, paletteIdx: 3, lines: ['The mannequins inside the Dress Shop have new gowns!', 'All 4 bridges cross the river now.', 'Logs sell great in Gear Shop!'] },
+  { id: 'kabir', name: 'Kabir', x: 28 * FARM_TILE, y: 21 * FARM_TILE, homeX: 28 * FARM_TILE, homeY: 21 * FARM_TILE, tx: 25 * FARM_TILE, ty: 21 * FARM_TILE, angle: Math.PI, walkPhase: 0, moving: false, pauseAt: 0, lineIdx: 0, paletteIdx: 1, lines: ['Food Shop door is right here!', 'The park benches and playground swings are interactable.', 'Watch out for wolves past the bridges.'] },
+  { id: 'pujari', name: 'Pandit ji', x: 46.5 * FARM_TILE, y: 10.2 * FARM_TILE, homeX: 46.5 * FARM_TILE, homeY: 10.2 * FARM_TILE, tx: 46.5 * FARM_TILE, ty: 10.2 * FARM_TILE, angle: Math.PI / 2, walkPhase: 0, moving: false, pauseAt: 999999999, lineIdx: 0, paletteIdx: 1, lines: ['Blessings to your farm and village!', 'Ring the temple bell for good fortune.'] },
+  { id: 'rohan', name: 'Rohan', x: 26 * FARM_TILE, y: 51.5 * FARM_TILE, homeX: 26 * FARM_TILE, homeY: 51.5 * FARM_TILE, tx: 26 * FARM_TILE, ty: 54 * FARM_TILE, angle: Math.PI / 2, walkPhase: 0, moving: false, pauseAt: 0, lineIdx: 0, paletteIdx: 0, lines: ['Walk out on the pier and press Action to fish!', 'Ocean breeze feels awesome today.'] },
+  { id: 'sunita', name: 'Sunita', x: 14 * FARM_TILE, y: 40 * FARM_TILE, homeX: 14 * FARM_TILE, homeY: 40 * FARM_TILE, tx: 16 * FARM_TILE, ty: 42 * FARM_TILE, angle: 0, walkPhase: 0, moving: false, pauseAt: 0, lineIdx: 0, paletteIdx: 3, lines: ['Sit on the park benches to restore stamina!', 'I love the fountain in the center.'] }
 ];
 
 const FARM_ANIMALS = [
   { kind: 'cow', icon: '🐄', color: 0xf8fafc, x: 10 * FARM_TILE, y: 28 * FARM_TILE, hx: 10 * FARM_TILE, hy: 28 * FARM_TILE, tx: 13 * FARM_TILE, ty: 28 * FARM_TILE, angle: 0, walk: 0, pauseAt: 0, bob: 0, petAt: 0, sound: 'Moo!' },
   { kind: 'sheep', icon: '🐑', color: 0xfef3c7, x: 42 * FARM_TILE, y: 15 * FARM_TILE, hx: 42 * FARM_TILE, hy: 15 * FARM_TILE, tx: 44 * FARM_TILE, ty: 16 * FARM_TILE, angle: 0, walk: 0, pauseAt: 0, bob: 2.1, petAt: 0, sound: 'Baa!' },
   { kind: 'chicken', icon: '🐔', color: 0xfde047, x: 22 * FARM_TILE, y: 11 * FARM_TILE, hx: 22 * FARM_TILE, hy: 11 * FARM_TILE, tx: 25 * FARM_TILE, ty: 11 * FARM_TILE, angle: 0, walk: 0, pauseAt: 0, bob: 3.0, petAt: 0, sound: 'Cluck!' },
-  { kind: 'cow', icon: '🐄', color: 0xe2e8f0, x: 13 * FARM_TILE, y: 29 * FARM_TILE, hx: 13 * FARM_TILE, hy: 29 * FARM_TILE, tx: 15 * FARM_TILE, ty: 27 * FARM_TILE, angle: 0, walk: 0, pauseAt: 0, bob: 1.2, petAt: 0, sound: 'Moo!' }
+  { kind: 'cow', icon: '🐄', color: 0xe2e8f0, x: 13 * FARM_TILE, y: 29 * FARM_TILE, hx: 13 * FARM_TILE, hy: 29 * FARM_TILE, tx: 15 * FARM_TILE, ty: 27 * FARM_TILE, angle: 0, walk: 0, pauseAt: 0, bob: 1.2, petAt: 0, sound: 'Moo!' },
+  { kind: 'sheep', icon: '🐑', color: 0xf1f5f9, x: 18 * FARM_TILE, y: 39 * FARM_TILE, hx: 18 * FARM_TILE, hy: 39 * FARM_TILE, tx: 15 * FARM_TILE, ty: 41 * FARM_TILE, angle: 0, walk: 0, pauseAt: 0, bob: 0.5, petAt: 0, sound: 'Baa!' },
+  { kind: 'chicken', icon: '🐔', color: 0xfdba74, x: 31 * FARM_TILE, y: 22 * FARM_TILE, hx: 31 * FARM_TILE, hy: 22 * FARM_TILE, tx: 33 * FARM_TILE, ty: 24 * FARM_TILE, angle: 0, walk: 0, pauseAt: 0, bob: 1.7, petAt: 0, sound: 'Cluck!' }
 ];
 
 const shopOverlay = document.getElementById('shopOverlay');
@@ -140,7 +158,7 @@ function isRoomActiveSafe() {
   return !!window.canvasState?.roomActive;
 }
 function addFloatingText(wx, wy, wz, text, color = '#fde047') {
-  floatingTexts.push({ wx, wy, wz, text, color, born: performance.now(), ttl: 1050 });
+  floatingTexts.push({ wx, wy, wz, text, color, born: performance.now(), ttl: 1100 });
 }
 
 // Suppress any legacy/false lower toolbar rendered outside #villageCategoryDock
@@ -338,6 +356,7 @@ let tPlayerRig = null, tRemoteRigs = {}, tNpcRigs = {}, tAnimalRigs = [], tMobRi
 let tTileMeshes = {}, tLanternLights = [], tSwordArc = null;
 let tTargetBox = null, tCanvasEl = null, tHudCanvas = null, tHudCtx = null;
 let tDressRoof = null, tMannequins = [], tWindmillBlades = null, tFountainWater = null;
+let tBridgeRects = [], tParkBenches = [], tSlideSpot = null, tSwingSpot = null, tSwingGroup = null, tCampFlame = null;
 let lastVW = 0, lastVH = 0;
 const WORLD_OFFSET = FARM_SIZE / 2;
 
@@ -357,12 +376,24 @@ function getRiverCurve() {
     new THREE.Vector3(baseX - 130, 2.6, -WORLD_OFFSET - 160),
     new THREE.Vector3(baseX + 55,  2.6, -WORLD_OFFSET * 0.6),
     new THREE.Vector3(baseX - 64,  2.6, -WORLD_OFFSET * 0.22),
-    new THREE.Vector3(baseX + 8,   2.6, ((BRIDGE_MIN_TY + BRIDGE_MAX_TY + 1) / 2) * FARM_TILE - WORLD_OFFSET),
+    new THREE.Vector3(baseX + 8,   2.6, 19.5 * FARM_TILE - WORLD_OFFSET),
     new THREE.Vector3(baseX + 84,  2.6, WORLD_OFFSET * 0.24),
     new THREE.Vector3(baseX - 48,  2.6, WORLD_OFFSET * 0.66),
     new THREE.Vector3(baseX + 34,  2.6, WORLD_OFFSET + 200)
   ];
   return new THREE.CatmullRomCurve3(pts);
+}
+
+// Find exact river X coordinate at a given world Z coordinate
+function getRiverXAtZ(targetZ) {
+  if (!tRiverCurve) return ((RIVER_MIN_TX + RIVER_MAX_TX + 1) / 2) * FARM_TILE - WORLD_OFFSET;
+  let bestX = 0, bestDist = Infinity;
+  for (let i = 0; i <= 140; i++) {
+    const p = tRiverCurve.getPointAt(i / 140);
+    const d = Math.abs(p.z - targetZ);
+    if (d < bestDist) { bestDist = d; bestX = p.x; }
+  }
+  return bestX;
 }
 
 function buildRibbonGeometry(curve, segments, halfWidthFn, yLift) {
@@ -423,6 +454,42 @@ function buildCurvedRiverMesh(curve) {
   return group;
 }
 
+function buildAllBridges() {
+  const g = new THREE.Group();
+  const bMat = new THREE.MeshStandardMaterial({ map: makeWoodTexture('#a66f42', '#4a2e1b') });
+  const railMat = new THREE.MeshStandardMaterial({ color: 0x5c3422, roughness: 0.85 });
+  tBridgeRects = [];
+
+  for (const ty of BRIDGE_TYS) {
+    const bz = (ty + 0.5) * FARM_TILE - WORLD_OFFSET;
+    const bx = getRiverXAtZ(bz);
+    const lenX = 390; // extra long so both ends sit well past the curved banks
+    const widZ = FARM_TILE * 3.1;
+
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(lenX, 8, widZ), bMat);
+    deck.position.set(bx, 6.2, bz); deck.castShadow = true; deck.receiveShadow = true; g.add(deck);
+
+    // Side railings
+    for (const side of [-1, 1]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(lenX, 5, 6), railMat);
+      rail.position.set(bx, 18, bz + side * (widZ / 2 - 4)); rail.castShadow = true; g.add(rail);
+      for (let px = -lenX / 2 + 12; px <= lenX / 2 - 12; px += 90) {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(8, 16, 8), railMat);
+        post.position.set(bx + px, 12, bz + side * (widZ / 2 - 4)); g.add(post);
+      }
+    }
+
+    // Store world-space collision override rect
+    tBridgeRects.push({
+      minX: (bx + WORLD_OFFSET) - lenX / 2 - 10,
+      maxX: (bx + WORLD_OFFSET) + lenX / 2 + 10,
+      minY: (bz + WORLD_OFFSET) - widZ / 2 + 8,
+      maxY: (bz + WORLD_OFFSET) + widZ / 2 - 8
+    });
+  }
+  return g;
+}
+
 function buildPond() {
   const g = new THREE.Group();
   const px = (POND_RECT.tx + POND_RECT.w / 2) * FARM_TILE - WORLD_OFFSET;
@@ -437,6 +504,43 @@ function buildPond() {
     const pad = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 1.2, 10), padMat);
     pad.position.set(px + ox, 3.8, pz + oz); g.add(pad);
   }
+  return g;
+}
+
+function buildNoticeBoard() {
+  const g = new THREE.Group();
+  const cx = (NOTICE_BOARD.tx + 0.5) * FARM_TILE - WORLD_OFFSET;
+  const cz = (NOTICE_BOARD.ty + 0.5) * FARM_TILE - WORLD_OFFSET;
+  const wood = new THREE.MeshStandardMaterial({ color: 0x7c4a24 });
+  for (const ox of [-16, 16]) {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(5, 38, 5), wood);
+    post.position.set(cx + ox, 19, cz); g.add(post);
+  }
+  const board = new THREE.Mesh(new THREE.BoxGeometry(44, 28, 4), new THREE.MeshStandardMaterial({ color: 0xd4a373 }));
+  board.position.set(cx, 32, cz); board.castShadow = true; g.add(board);
+  const paper = new THREE.Mesh(new THREE.PlaneGeometry(14, 16), new THREE.MeshBasicMaterial({ color: 0xfef9c3 }));
+  paper.position.set(cx - 8, 32, cz + 2.5); g.add(paper);
+  return g;
+}
+
+function buildCampfire() {
+  const g = new THREE.Group();
+  const cx = (CAMPFIRE_POS.tx + 0.5) * FARM_TILE - WORLD_OFFSET;
+  const cz = (CAMPFIRE_POS.ty + 0.5) * FARM_TILE - WORLD_OFFSET;
+  const stoneMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.95 });
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    const st = new THREE.Mesh(new THREE.DodecahedronGeometry(6), stoneMat);
+    st.position.set(cx + Math.cos(a) * 18, 4, cz + Math.sin(a) * 18); g.add(st);
+  }
+  const logMat = new THREE.MeshStandardMaterial({ color: 0x5c3422 });
+  const l1 = new THREE.Mesh(new THREE.CylinderGeometry(3.5, 3.5, 28, 6), logMat);
+  l1.rotation.z = Math.PI / 2; l1.position.set(cx, 5, cz); g.add(l1);
+  const l2 = l1.clone(); l2.rotation.y = Math.PI / 2; g.add(l2);
+  tCampFlame = new THREE.Mesh(new THREE.ConeGeometry(9, 24, 8), new THREE.MeshBasicMaterial({ color: 0xf97316 }));
+  tCampFlame.position.set(cx, 16, cz); g.add(tCampFlame);
+  const light = new THREE.PointLight(0xfb923c, 1.35, 190);
+  light.position.set(cx, 24, cz); g.add(light);
   return g;
 }
 
@@ -464,7 +568,6 @@ function buildDressShop() {
   const cx = (s.tx + s.w / 2) * FARM_TILE - WORLD_OFFSET;
   const cz = (s.ty + s.h / 2) * FARM_TILE - WORLD_OFFSET;
 
-  // Checkered boutique floor
   const fc = document.createElement('canvas'); fc.width = 64; fc.height = 64;
   const fg = fc.getContext('2d');
   fg.fillStyle = '#fdf2f8'; fg.fillRect(0, 0, 64, 64);
@@ -475,16 +578,12 @@ function buildDressShop() {
 
   const wallMat = new THREE.MeshStandardMaterial({ color: 0xfce7f3, roughness: 0.78, side: THREE.DoubleSide });
   const t = 8;
-  // Back wall
   const backW = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, t), wallMat);
   backW.position.set(cx, bh / 2, cz - bd / 2 + t / 2); backW.castShadow = true; g.add(backW);
-  // Left wall
   const leftW = new THREE.Mesh(new THREE.BoxGeometry(t, bh, bd), wallMat);
   leftW.position.set(cx - bw / 2 + t / 2, bh / 2, cz); leftW.castShadow = true; g.add(leftW);
-  // Right wall
   const rightW = new THREE.Mesh(new THREE.BoxGeometry(t, bh, bd), wallMat);
   rightW.position.set(cx + bw / 2 - t / 2, bh / 2, cz); rightW.castShadow = true; g.add(rightW);
-  // Front wall split with wide open doorway
   const sideW = (bw - 72) / 2;
   const fLeft = new THREE.Mesh(new THREE.BoxGeometry(sideW, bh, t), wallMat);
   fLeft.position.set(cx - bw / 2 + sideW / 2, bh / 2, cz + bd / 2 - t / 2); g.add(fLeft);
@@ -493,17 +592,14 @@ function buildDressShop() {
   const lintel = new THREE.Mesh(new THREE.BoxGeometry(76, 18, t), wallMat);
   lintel.position.set(cx, bh - 9, cz + bd / 2 - t / 2); g.add(lintel);
 
-  // Welcome mat
   const mat = new THREE.Mesh(new THREE.BoxGeometry(62, 1.5, 22), new THREE.MeshStandardMaterial({ color: 0xdb2777 }));
   mat.position.set(cx, 2.2, cz + bd / 2 + 6); g.add(mat);
 
-  // Interior Counter & Mirror
   const counter = new THREE.Mesh(new THREE.BoxGeometry(78, 22, 22), new THREE.MeshStandardMaterial({ color: 0x831843, roughness: 0.5 }));
   counter.position.set(cx, 12, cz - bd / 2 + 26); g.add(counter);
   const mirror = new THREE.Mesh(new THREE.BoxGeometry(44, 52, 3), new THREE.MeshStandardMaterial({ color: 0xe0f2fe, metalness: 0.65, roughness: 0.1 }));
   mirror.position.set(cx - bw / 2 + 12, 30, cz); mirror.rotation.y = Math.PI / 2; g.add(mirror);
 
-  // 3 Rotating Display Mannequins inside
   tMannequins = [];
   BOUTIQUE_OUTFITS.forEach((out, idx) => {
     const mx = cx + (idx - 1) * 66;
@@ -525,22 +621,18 @@ function buildDressShop() {
     tMannequins.push({ outfit: out, group: man, wx: (s.tx + s.w / 2) * FARM_TILE + (idx - 1) * 66, wy: (s.ty + s.h / 2) * FARM_TILE + 6 });
   });
 
-  // Interior warm light
   const interiorLight = new THREE.PointLight(0xffe4e6, 1.15, 220);
   interiorLight.position.set(cx, 54, cz); g.add(interiorLight);
 
-  // Fadeable roof
   const roofMat = new THREE.MeshStandardMaterial({ color: s.roof, roughness: 0.55, transparent: true, opacity: 1 });
   tDressRoof = new THREE.Mesh(new THREE.ConeGeometry(Math.max(bw, bd) * 0.72, 42, 4), roofMat);
   tDressRoof.rotation.y = Math.PI / 4; tDressRoof.position.set(cx, bh + 21, cz); tDressRoof.castShadow = true; g.add(tDressRoof);
 
-  // Exterior Sign
   const sign = new THREE.Mesh(
     new THREE.PlaneGeometry(bw * 0.76, 26),
     new THREE.MeshBasicMaterial({ map: makeSignTexture('👗', 'DRESS SHOP', '#fce7f3'), side: THREE.DoubleSide })
   );
   sign.position.set(cx, bh + 18, cz + bd / 2 + 6); g.add(sign);
-
   return g;
 }
 
@@ -578,7 +670,6 @@ function buildTemple() {
   const sanctum = new THREE.Mesh(new THREE.BoxGeometry(bw * 0.62, 68, bd * 0.56), marble);
   sanctum.position.set(cx, 48, cz - 14); sanctum.castShadow = true; g.add(sanctum);
 
-  // Shikhara stepped tower
   const s1 = new THREE.Mesh(new THREE.ConeGeometry(54, 52, 4), saffron);
   s1.rotation.y = Math.PI / 4; s1.position.set(cx, 108, cz - 14); s1.castShadow = true; g.add(s1);
   const s2 = new THREE.Mesh(new THREE.ConeGeometry(32, 44, 4), saffron);
@@ -586,7 +677,6 @@ function buildTemple() {
   const kalash = new THREE.Mesh(new THREE.SphereGeometry(8, 10, 10), goldMat);
   kalash.position.set(cx, 168, cz - 14); g.add(kalash);
 
-  // Pillars & hanging bell
   for (const ox of [-58, 58]) {
     const pil = new THREE.Mesh(new THREE.CylinderGeometry(7, 8, 56, 8), marble);
     pil.position.set(cx + ox, 42, cz + bd / 2 - 22); pil.castShadow = true; g.add(pil);
@@ -611,7 +701,6 @@ function buildPark() {
   const lawn = new THREE.Mesh(new THREE.BoxGeometry(pw, 1.8, pd), new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.9 }));
   lawn.position.set(cx, 0.9, cz); lawn.receiveShadow = true; g.add(lawn);
 
-  // Central stone fountain
   const basin = new THREE.Mesh(new THREE.CylinderGeometry(42, 46, 14, 18), new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.8 }));
   basin.position.set(cx, 7, cz); basin.castShadow = true; g.add(basin);
   const pool = new THREE.Mesh(new THREE.CircleGeometry(36, 18), new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.15 }));
@@ -619,13 +708,14 @@ function buildPark() {
   tFountainWater = new THREE.Mesh(new THREE.ConeGeometry(12, 34, 10), new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.72 }));
   tFountainWater.position.set(cx, 30, cz); g.add(tFountainWater);
 
-  // Benches
+  // Interactable Benches
+  tParkBenches = [];
   const wood = new THREE.MeshStandardMaterial({ color: 0x78350f });
   for (const [bx, bz, ry] of [[-95, 0, Math.PI / 2], [95, 0, Math.PI / 2], [0, -85, 0], [0, 85, 0]]) {
     const bench = new THREE.Mesh(new THREE.BoxGeometry(44, 8, 14), wood);
     bench.position.set(cx + bx, 7, cz + bz); bench.rotation.y = ry; bench.castShadow = true; g.add(bench);
+    tParkBenches.push({ x: cx + bx + WORLD_OFFSET, y: cz + bz + WORLD_OFFSET });
   }
-  // Flower beds
   const fColors = [0xf43f5e, 0xfacc15, 0xa855f7, 0xf97316];
   for (let i = 0; i < 16; i++) {
     const ang = (i / 16) * Math.PI * 2;
@@ -645,7 +735,7 @@ function buildPlayground() {
   const sand = new THREE.Mesh(new THREE.BoxGeometry(pw, 1.8, pd), new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 1 }));
   sand.position.set(cx, 0.9, cz); sand.receiveShadow = true; g.add(sand);
 
-  // Slide
+  // Slide (interactable)
   const sMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.4 });
   const plat = new THREE.Mesh(new THREE.BoxGeometry(28, 4, 28), sMat);
   plat.position.set(cx - 85, 38, cz - 20); g.add(plat);
@@ -655,8 +745,9 @@ function buildPlayground() {
   }
   const chute = new THREE.Mesh(new THREE.BoxGeometry(22, 4, 62), new THREE.MeshStandardMaterial({ color: 0x3b82f6, roughness: 0.3 }));
   chute.position.set(cx - 85, 20, cz + 18); chute.rotation.x = 0.58; chute.castShadow = true; g.add(chute);
+  tSlideSpot = { x: cx - 85 + WORLD_OFFSET, y: cz + WORLD_OFFSET };
 
-  // Swing set frame
+  // Swing set frame (animated & interactable)
   const metal = new THREE.MeshStandardMaterial({ color: 0x0f766e });
   const bar = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.2, 86, 8), metal);
   bar.rotation.z = Math.PI / 2; bar.position.set(cx + 55, 58, cz - 25); g.add(bar);
@@ -664,10 +755,16 @@ function buildPlayground() {
     const leg = new THREE.Mesh(new THREE.CylinderGeometry(3, 3, 62, 8), metal);
     leg.position.set(cx + 55 + ox, 29, cz - 25); g.add(leg);
   }
+  tSwingGroup = new THREE.Group();
+  tSwingGroup.position.set(cx + 55, 58, cz - 25);
   for (const sx of [-16, 16]) {
+    const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 42, 6), metal);
+    rope.position.set(sx, -21, 0); tSwingGroup.add(rope);
     const seat = new THREE.Mesh(new THREE.BoxGeometry(16, 3, 12), new THREE.MeshStandardMaterial({ color: 0xf59e0b }));
-    seat.position.set(cx + 55 + sx, 16, cz - 25); g.add(seat);
+    seat.position.set(sx, -42, 0); tSwingGroup.add(seat);
   }
+  g.add(tSwingGroup);
+  tSwingSpot = { x: cx + 55 + WORLD_OFFSET, y: cz - 25 + WORLD_OFFSET };
 
   // Seesaw
   const pivot = new THREE.Mesh(new THREE.ConeGeometry(10, 14, 6), metal);
@@ -1037,7 +1134,10 @@ function build3DScene() {
 
   tRiverCurve = getRiverCurve();
   tScene.add(buildCurvedRiverMesh(tRiverCurve));
+  tScene.add(buildAllBridges());
   tScene.add(buildPond());
+  tScene.add(buildNoticeBoard());
+  tScene.add(buildCampfire());
   tScene.add(buildMarketStall());
   tScene.add(buildDressShop());
   tScene.add(buildVillageWell());
@@ -1048,16 +1148,6 @@ function build3DScene() {
   tScene.add(buildPier());
   tScene.add(buildClouds());
   tScene.add(buildMountainsAndOcean());
-
-  const rw = (RIVER_MAX_TX - RIVER_MIN_TX + 1) * FARM_TILE * 1.6;
-  const bMat = new THREE.MeshStandardMaterial({ map: makeWoodTexture('#a66f42', '#4a2e1b') });
-  const bridge1 = new THREE.Mesh(new THREE.BoxGeometry(rw + 32, 8, (BRIDGE_MAX_TY - BRIDGE_MIN_TY + 1) * FARM_TILE), bMat);
-  bridge1.position.set(((RIVER_MIN_TX + RIVER_MAX_TX + 1) / 2) * FARM_TILE - WORLD_OFFSET + 8, 7.2, ((BRIDGE_MIN_TY + BRIDGE_MAX_TY + 1) / 2) * FARM_TILE - WORLD_OFFSET);
-  bridge1.castShadow = true; bridge1.receiveShadow = true; tScene.add(bridge1);
-
-  const bridge2 = new THREE.Mesh(new THREE.BoxGeometry(rw + 32, 8, (BRIDGE2_MAX_TY - BRIDGE2_MIN_TY + 1) * FARM_TILE), bMat);
-  bridge2.position.set(((RIVER_MIN_TX + RIVER_MAX_TX + 1) / 2) * FARM_TILE - WORLD_OFFSET - 16, 7.2, ((BRIDGE2_MIN_TY + BRIDGE2_MAX_TY + 1) / 2) * FARM_TILE - WORLD_OFFSET);
-  bridge2.castShadow = true; bridge2.receiveShadow = true; tScene.add(bridge2);
 
   const fx = PLOT_MIN_X * FARM_TILE - WORLD_OFFSET, fz = PLOT_MIN_Y * FARM_TILE - WORLD_OFFSET;
   const fw = (PLOT_MAX_X - PLOT_MIN_X + 1) * FARM_TILE, fd = (PLOT_MAX_Y - PLOT_MIN_Y + 1) * FARM_TILE;
@@ -1115,6 +1205,11 @@ function animateEnvironment(dt, nowSec) {
   if (tFountainWater) {
     const s = 0.85 + Math.sin(nowSec * 6) * 0.18;
     tFountainWater.scale.set(1, s, 1);
+  }
+  if (tSwingGroup) tSwingGroup.rotation.x = Math.sin(nowSec * 2.2) * (performance.now() < playerActionAnim.until && playerActionAnim.type === 'swing' ? 0.55 : 0.16);
+  if (tCampFlame) {
+    const f = 0.9 + Math.sin(nowSec * 12) * 0.2;
+    tCampFlame.scale.set(f, 0.85 + Math.cos(nowSec * 9) * 0.25, f);
   }
   for (const man of tMannequins) man.group.rotation.y += dt * 0.7;
   for (const c of tClouds) {
@@ -1208,7 +1303,7 @@ function updateStaminaHUD() {
   if (shopStaminaEl) shopStaminaEl.textContent = String(pct);
 }
 function consumeStamina(cost) {
-  if (farmStamina < cost) { showToastSafe('Low stamina! Buy food at Food Shop', 1500); return false; }
+  if (farmStamina < cost) { showToastSafe('Low stamina! Rest on a park bench or eat food', 1500); return false; }
   farmStamina = Math.max(0, farmStamina - cost); updateStaminaHUD(); return true;
 }
 function saveFarmLocal() {
@@ -1373,34 +1468,29 @@ function isInsideDressShop(x, y) {
 }
 
 function isBridgeWorldPos(x, y) {
-  const bx1 = ((RIVER_MIN_TX + RIVER_MAX_TX + 1) / 2) * FARM_TILE + 8;
-  const by1 = ((BRIDGE_MIN_TY + BRIDGE_MAX_TY + 1) / 2) * FARM_TILE;
-  const bx2 = ((RIVER_MIN_TX + RIVER_MAX_TX + 1) / 2) * FARM_TILE - 16;
-  const by2 = ((BRIDGE2_MIN_TY + BRIDGE2_MAX_TY + 1) / 2) * FARM_TILE;
-  const halfW = ((RIVER_MAX_TX - RIVER_MIN_TX + 1) * FARM_TILE) * 1.4;
-  return (Math.abs(x - bx1) <= halfW && Math.abs(y - by1) <= ((BRIDGE_MAX_TY - BRIDGE_MIN_TY + 1) * FARM_TILE) * 0.62)
-      || (Math.abs(x - bx2) <= halfW && Math.abs(y - by2) <= ((BRIDGE2_MAX_TY - BRIDGE2_MIN_TY + 1) * FARM_TILE) * 0.62);
+  for (const r of tBridgeRects) {
+    if (x >= r.minX && x <= r.maxX && y >= r.minY && y <= r.maxY) return true;
+  }
+  return false;
 }
 
 function isNearCurvedRiver(x, y) {
   if (!tRiverCurve || isBridgeWorldPos(x, y)) return false;
   const wx = x - WORLD_OFFSET, wz = y - WORLD_OFFSET;
   let minD2 = Infinity;
-  for (let i = 0; i <= 56; i++) {
-    const p = tRiverCurve.getPointAt(i / 56);
+  for (let i = 0; i <= 70; i++) {
+    const p = tRiverCurve.getPointAt(i / 70);
     const d2 = (p.x - wx) ** 2 + (p.z - wz) ** 2;
     if (d2 < minD2) minD2 = d2;
   }
-  const riverHalfW = ((RIVER_MAX_TX - RIVER_MIN_TX + 1) * FARM_TILE) * 0.56;
+  const riverHalfW = ((RIVER_MAX_TX - RIVER_MIN_TX + 1) * FARM_TILE) * 0.44;
   return minD2 < riverHalfW * riverHalfW;
 }
 
 function isSolidPoint(x, y) {
-  // Allow walking onto the ocean pier
   const onPier = x >= PIER_RECT.tx * FARM_TILE && x <= (PIER_RECT.tx + PIER_RECT.w) * FARM_TILE && y >= PIER_RECT.ty * FARM_TILE && y <= (PIER_RECT.ty + PIER_RECT.h) * FARM_TILE;
   if (!onPier && (x < 18 || y < 18 || x > FARM_SIZE - 18 || y > FARM_SIZE - 18)) return true;
 
-  // Enterable Dress Shop walls (only block perimeter, leaving front doorway open!)
   const ds = DRESS_SHOP;
   const dsMinX = ds.tx * FARM_TILE, dsMaxX = (ds.tx + ds.w) * FARM_TILE;
   const dsMinY = ds.ty * FARM_TILE, dsMaxY = (ds.ty + ds.h) * FARM_TILE;
@@ -1422,6 +1512,7 @@ function isSolidPoint(x, y) {
   if (tx === MARKET_STALL.tx && ty === MARKET_STALL.ty) return true;
   if (Math.hypot(x - (VILLAGE_WELL.tx + 0.5) * FARM_TILE, y - (VILLAGE_WELL.ty + 0.5) * FARM_TILE) < 28) return true;
   if (Math.hypot(x - (WINDMILL_POS.tx + 0.5) * FARM_TILE, y - (WINDMILL_POS.ty + 0.5) * FARM_TILE) < 30) return true;
+  if (Math.hypot(x - (CAMPFIRE_POS.tx + 0.5) * FARM_TILE, y - (CAMPFIRE_POS.ty + 0.5) * FARM_TILE) < 20) return true;
   if (isNearCurvedRiver(x, y)) return true;
   return false;
 }
@@ -1443,6 +1534,32 @@ function getNearbyMannequin() {
 }
 function getNearbyWell() {
   return Math.hypot(farmPlayer.x - (VILLAGE_WELL.tx + 0.5) * FARM_TILE, farmPlayer.y - (VILLAGE_WELL.ty + 0.5) * FARM_TILE) < 76;
+}
+function getNearbyBench() {
+  for (const b of tParkBenches) {
+    if (Math.hypot(farmPlayer.x - b.x, farmPlayer.y - b.y) < 54) return b;
+  }
+  return null;
+}
+function getNearbySlide() {
+  return tSlideSpot && Math.hypot(farmPlayer.x - tSlideSpot.x, farmPlayer.y - tSlideSpot.y) < 62;
+}
+function getNearbySwing() {
+  return tSwingSpot && Math.hypot(farmPlayer.x - tSwingSpot.x, farmPlayer.y - tSwingSpot.y) < 62;
+}
+function getNearbyCampfire() {
+  return Math.hypot(farmPlayer.x - (CAMPFIRE_POS.tx + 0.5) * FARM_TILE, farmPlayer.y - (CAMPFIRE_POS.ty + 0.5) * FARM_TILE) < 68;
+}
+function getNearbyNoticeBoard() {
+  return Math.hypot(farmPlayer.x - (NOTICE_BOARD.tx + 0.5) * FARM_TILE, farmPlayer.y - (NOTICE_BOARD.ty + 0.5) * FARM_TILE) < 64;
+}
+function getNearbyTempleBell() {
+  const bx = (TEMPLE_RECT.tx + TEMPLE_RECT.w / 2) * FARM_TILE;
+  const by = (TEMPLE_RECT.ty + TEMPLE_RECT.h - 0.5) * FARM_TILE;
+  return Math.hypot(farmPlayer.x - bx, farmPlayer.y - by) < 72;
+}
+function isOnPierEnd() {
+  return farmPlayer.x >= PIER_RECT.tx * FARM_TILE && farmPlayer.x <= (PIER_RECT.tx + PIER_RECT.w) * FARM_TILE && farmPlayer.y >= (PIER_RECT.ty + 2.5) * FARM_TILE;
 }
 function getNearbyTree() {
   for (const tr of villageTrees) {
@@ -1505,9 +1622,65 @@ function getTargetFarmTile() {
 
 function useFarmTool() {
   if (!window.farmActive) return;
+  const nowMs = Date.now(), p3 = to3D(farmPlayer.x, farmPlayer.y);
 
   if (getNearbyMannequin() || isInsideDressShop(farmPlayer.x, farmPlayer.y)) {
     shopTab = 'dress'; renderShopModal(); shopOverlay?.classList.add('open'); return;
+  }
+  if (getNearbySlide()) {
+    if (nowMs < interactionCooldowns.slide) return;
+    interactionCooldowns.slide = nowMs + 2500;
+    farmStamina = Math.min(100, farmStamina + 10); updateStaminaHUD();
+    playerActionAnim = { type: 'slide', until: performance.now() + 900 };
+    addFloatingText(p3.wx, 52, p3.wz, 'Wheeee! 🛝', '#38bdf8');
+    showToastSafe('Slid down the slide! +10 Stamina', 1400); return;
+  }
+  if (getNearbySwing()) {
+    if (nowMs < interactionCooldowns.swing) return;
+    interactionCooldowns.swing = nowMs + 3000;
+    farmStamina = Math.min(100, farmStamina + 12); updateStaminaHUD();
+    playerActionAnim = { type: 'swing', until: performance.now() + 2600 };
+    addFloatingText(p3.wx, 52, p3.wz, 'Swinging! 🎈', '#fde047');
+    showToastSafe('Relaxed on the swings! +12 Stamina', 1400); return;
+  }
+  if (getNearbyBench()) {
+    if (nowMs < interactionCooldowns.bench) return;
+    interactionCooldowns.bench = nowMs + 4000;
+    farmStamina = Math.min(100, farmStamina + 20); updateStaminaHUD();
+    addFloatingText(p3.wx, 46, p3.wz, '+20 Stamina 🪑', '#86efac');
+    showToastSafe('Rested on the park bench! +20 Stamina', 1400); return;
+  }
+  if (getNearbyCampfire()) {
+    if (nowMs < interactionCooldowns.camp) return;
+    interactionCooldowns.camp = nowMs + 5000;
+    farmStamina = Math.min(100, farmStamina + 25); updateStaminaHUD();
+    addFloatingText(p3.wx, 48, p3.wz, '+25 Stamina 🔥', '#fb923c');
+    showToastSafe('Warmed up by the campfire! +25 Stamina', 1400); return;
+  }
+  if (getNearbyTempleBell()) {
+    if (nowMs < interactionCooldowns.bell) { showToastSafe('Wait a moment before ringing again', 1100); return; }
+    interactionCooldowns.bell = nowMs + 15000;
+    farmGold += 10; if (farmGoldEl) farmGoldEl.textContent = String(farmGold);
+    window.syncFarmGold?.(farmGold);
+    addFloatingText(p3.wx, 60, p3.wz, 'Ding! +10g 🛕', '#fde047');
+    showToastSafe('Temple bell blessed you with +10g!', 1600); return;
+  }
+  if (getNearbyNoticeBoard()) {
+    if (nowMs < interactionCooldowns.board) { showToastSafe('Already read today\'s notice', 1200); return; }
+    interactionCooldowns.board = nowMs + 25000;
+    farmGold += 15; if (farmGoldEl) farmGoldEl.textContent = String(farmGold);
+    window.syncFarmGold?.(farmGold);
+    addFloatingText(p3.wx, 54, p3.wz, 'Tip! +15g 📋', '#fde047');
+    showToastSafe('Village Notice Board reward: +15g!', 1600); return;
+  }
+  if (isOnPierEnd()) {
+    if (nowMs < interactionCooldowns.fish) return;
+    interactionCooldowns.fish = nowMs + 3200;
+    const reward = 8 + Math.floor(Math.random() * 14);
+    farmGold += reward; if (farmGoldEl) farmGoldEl.textContent = String(farmGold);
+    window.syncFarmGold?.(farmGold);
+    addFloatingText(p3.wx, 52, p3.wz, `Caught Fish! +${reward}g 🐟`, '#38bdf8');
+    showToastSafe(`Caught an ocean fish! +${reward}g`, 1500); return;
   }
   if (getNearbyWell()) {
     farmStamina = Math.min(100, farmStamina + 25); updateStaminaHUD();
@@ -1708,6 +1881,13 @@ function stepFarm(dt) {
   if (farmZoneEl) {
     if (man) farmZoneEl.textContent = `👗 ${man.outfit.name} (${man.outfit.price}g)`;
     else if (isInsideDressShop(farmPlayer.x, farmPlayer.y)) farmZoneEl.textContent = '👗 Dress Boutique';
+    else if (getNearbySlide()) farmZoneEl.textContent = '🛝 Slide (Action)';
+    else if (getNearbySwing()) farmZoneEl.textContent = '🎈 Swings (Action)';
+    else if (getNearbyBench()) farmZoneEl.textContent = '🪑 Park Bench (+20)';
+    else if (getNearbyCampfire()) farmZoneEl.textContent = '🔥 Campfire (+25)';
+    else if (getNearbyTempleBell()) farmZoneEl.textContent = '🛕 Ring Bell (+10g)';
+    else if (getNearbyNoticeBoard()) farmZoneEl.textContent = '📋 Notice Board';
+    else if (isOnPierEnd()) farmZoneEl.textContent = '🐟 Fish (Action)';
     else if (getNearbyWell()) farmZoneEl.textContent = '💧 Village Well (+25)';
     else if (shop) farmZoneEl.textContent = `${shop.icon} ${shop.name}`;
     else if (mob) farmZoneEl.textContent = `${mob.icon} ${mob.name} (${mob.hp}HP)`;
@@ -1762,12 +1942,17 @@ function drawHudOverlay(vw, vh) {
     tHudCtx.fillStyle = color;
     tHudCtx.fillRect(mx + r.tx * FARM_TILE * scale, my + r.ty * FARM_TILE * scale, (r.w || 1) * FARM_TILE * scale, (r.h || 1) * FARM_TILE * scale);
   };
+  for (const r of tBridgeRects) {
+    tHudCtx.fillStyle = '#a66f42';
+    tHudCtx.fillRect(mx + r.minX * scale, my + r.minY * scale, (r.maxX - r.minX) * scale, (r.maxY - r.minY) * scale);
+  }
   drawRect({ tx: PLOT_MIN_X, ty: PLOT_MIN_Y, w: PLOT_MAX_X - PLOT_MIN_X + 1, h: PLOT_MAX_Y - PLOT_MIN_Y + 1 }, '#735133');
   drawRect(DRESS_SHOP, '#db2777');
   drawRect(TEMPLE_RECT, '#ea580c');
   drawRect(PARK_RECT, '#22c55e');
   drawRect(PLAYGROUND_RECT, '#fde047');
   drawRect(PIER_RECT, '#9a6133');
+  for (const h of VILLAGE_HOUSES) drawRect(h, '#cbd5e1');
   for (const s of VILLAGE_SHOPS) drawRect(s, '#' + s.roof.toString(16).padStart(6, '0'));
   tHudCtx.fillStyle = '#ef4444';
   for (const m of FOREST_MOBS) if (m.hp > 0) {
@@ -1805,7 +1990,11 @@ window.renderFarm = () => {
   for (const wm of tWindowMats) wm.emissiveIntensity = 0.05 + nightAmt * 0.95;
 
   const p3 = to3D(farmPlayer.x, farmPlayer.y);
-  tPlayerRig.root.position.set(p3.wx, 0, p3.wz);
+  let py = 0;
+  if (performance.now() < playerActionAnim.until && playerActionAnim.type === 'slide') {
+    py = 14 * Math.sin(((playerActionAnim.until - performance.now()) / 900) * Math.PI);
+  }
+  tPlayerRig.root.position.set(p3.wx, py, p3.wz);
   tPlayerRig.root.rotation.y = -farmPlayer.angle + Math.PI / 2;
   const swing = farmPlayer.moving ? Math.sin(farmPlayer.walkPhase) * 0.65 : 0;
   tPlayerRig.leftLeg.rotation.x = swing; tPlayerRig.rightLeg.rotation.x = -swing;
