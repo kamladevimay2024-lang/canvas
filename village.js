@@ -87,9 +87,9 @@ const AI_NPCS = [
 ];
 
 const FARM_ANIMALS = [
-  { kind: 'cow', icon: '🐄', color: 0xf8fafc, x: 8 * FARM_TILE, y: 26 * FARM_TILE, hx: 8 * FARM_TILE, hy: 26 * FARM_TILE, tx: 11 * FARM_TILE, ty: 26 * FARM_TILE, pauseAt: 0, bob: 0, sound: 'Moo!' },
-  { kind: 'sheep', icon: '🐑', color: 0xfef3c7, x: 30 * FARM_TILE, y: 11 * FARM_TILE, hx: 30 * FARM_TILE, hy: 11 * FARM_TILE, tx: 32 * FARM_TILE, ty: 12 * FARM_TILE, pauseAt: 0, bob: 2.1, sound: 'Baa!' },
-  { kind: 'chicken', icon: '🐔', color: 0xfde047, x: 19 * FARM_TILE, y: 7 * FARM_TILE, hx: 19 * FARM_TILE, hy: 7 * FARM_TILE, tx: 22 * FARM_TILE, ty: 7 * FARM_TILE, pauseAt: 0, bob: 3.0, sound: 'Cluck!' }
+  { kind: 'cow', icon: '🐄', color: 0xf8fafc, x: 8 * FARM_TILE, y: 26 * FARM_TILE, hx: 8 * FARM_TILE, hy: 26 * FARM_TILE, tx: 11 * FARM_TILE, ty: 26 * FARM_TILE, angle: 0, walk: 0, pauseAt: 0, bob: 0, sound: 'Moo!' },
+  { kind: 'sheep', icon: '🐑', color: 0xfef3c7, x: 30 * FARM_TILE, y: 11 * FARM_TILE, hx: 30 * FARM_TILE, hy: 11 * FARM_TILE, tx: 32 * FARM_TILE, ty: 12 * FARM_TILE, angle: 0, walk: 0, pauseAt: 0, bob: 2.1, sound: 'Baa!' },
+  { kind: 'chicken', icon: '🐔', color: 0xfde047, x: 19 * FARM_TILE, y: 7 * FARM_TILE, hx: 19 * FARM_TILE, hy: 7 * FARM_TILE, tx: 22 * FARM_TILE, ty: 7 * FARM_TILE, angle: 0, walk: 0, pauseAt: 0, bob: 3.0, sound: 'Cluck!' }
 ];
 
 const shopOverlay = document.getElementById('shopOverlay');
@@ -333,8 +333,9 @@ function renderCategoryDock() {
 // Three.js state
 let threeLoading = null;
 let tRenderer = null, tScene = null, tCamera = null, tSun = null, tAmbient = null;
-let tRiverCurve = null, tRiverRipples = [], tRiverSwimmers = [];
-let tPlayerRig = null, tRemoteRigs = {}, tNpcRigs = {}, tAnimalMeshes = [], tTileMeshes = {}, tLanternLights = [], tSwordArc = null;
+let tRiverCurve = null, tRiverRipples = [], tRiverSwimmers = [], tOceanMesh = null;
+let tPlayerRig = null, tRemoteRigs = {}, tNpcRigs = {}, tAnimalRigs = [], tMobRigs = {};
+let tTileMeshes = {}, tLanternLights = [], tSwordArc = null;
 let tTargetBox = null, tCanvasEl = null, tHudCanvas = null, tHudCtx = null;
 const WORLD_OFFSET = FARM_SIZE / 2;
 
@@ -349,35 +350,27 @@ function getRiverCurve() {
     new THREE.Vector3(baseX + 6,   2.6, ((BRIDGE_MIN_TY + BRIDGE_MAX_TY + 1) / 2) * FARM_TILE - WORLD_OFFSET),
     new THREE.Vector3(baseX + 74,  2.6, WORLD_OFFSET * 0.34),
     new THREE.Vector3(baseX - 44,  2.6, WORLD_OFFSET * 0.72),
-    new THREE.Vector3(baseX + 26,  2.6, WORLD_OFFSET + 140)
+    new THREE.Vector3(baseX + 26,  2.6, WORLD_OFFSET + 180)
   ];
   return new THREE.CatmullRomCurve3(pts);
 }
 
 function buildRibbonGeometry(curve, segments, halfWidthFn, yLift) {
-  const positions = [];
-  const uvs = [];
-  const indices = [];
-
+  const positions = [], uvs = [], indices = [];
   for (let i = 0; i <= segments; i++) {
     const t = i / segments;
     const p = curve.getPointAt(t);
     const tan = curve.getTangentAt(t);
-    const sideX = -tan.z;
-    const sideZ = tan.x;
+    const sideX = -tan.z, sideZ = tan.x;
     const w = halfWidthFn(t);
-
     positions.push(p.x - sideX * w, yLift, p.z - sideZ * w);
     positions.push(p.x + sideX * w, yLift, p.z + sideZ * w);
     uvs.push(0, t * 14, 1, t * 14);
-
     if (i < segments) {
       const a = i * 2, b = a + 1, c = a + 2, d = a + 3;
-      // Upward-facing counter-clockwise winding in XZ plane
       indices.push(a, b, c, b, d, c);
     }
   }
-
   const geom = new THREE.BufferGeometry();
   geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
@@ -390,89 +383,193 @@ function buildCurvedRiverMesh(curve) {
   const group = new THREE.Group();
   const baseHalfW = ((RIVER_MAX_TX - RIVER_MIN_TX + 1) * FARM_TILE) * 0.88;
 
-  // Sandy/pebble bank underneath
-  const bankGeom = buildRibbonGeometry(
-    curve,
-    96,
-    t => baseHalfW * 1.24 * (0.92 + 0.16 * Math.sin(t * Math.PI * 3)),
-    1.6
-  );
-  const bankMat = new THREE.MeshStandardMaterial({
-    color: 0xc29b61,
-    roughness: 0.95,
-    side: THREE.DoubleSide
-  });
-  group.add(new THREE.Mesh(bankGeom, bankMat));
+  const bankGeom = buildRibbonGeometry(curve, 96, t => baseHalfW * 1.24 * (0.92 + 0.16 * Math.sin(t * Math.PI * 3)), 1.6);
+  group.add(new THREE.Mesh(bankGeom, new THREE.MeshStandardMaterial({ color: 0xc29b61, roughness: 0.95, side: THREE.DoubleSide })));
 
-  // Main curved river water
-  const waterGeom = buildRibbonGeometry(
-    curve,
-    96,
-    t => baseHalfW * (0.92 + 0.18 * Math.sin(t * Math.PI * 3)),
-    2.8
-  );
-  const waterMat = new THREE.MeshStandardMaterial({
-    color: 0x0ea5e9,
-    emissive: 0x0369a1,
-    emissiveIntensity: 0.25,
-    roughness: 0.16,
-    metalness: 0.12,
-    side: THREE.DoubleSide,
-    polygonOffset: true,
-    polygonOffsetFactor: -1,
-    polygonOffsetUnits: -1
-  });
-  group.add(new THREE.Mesh(waterGeom, waterMat));
+  const waterGeom = buildRibbonGeometry(curve, 96, t => baseHalfW * (0.92 + 0.18 * Math.sin(t * Math.PI * 3)), 2.8);
+  group.add(new THREE.Mesh(waterGeom, new THREE.MeshStandardMaterial({
+    color: 0x0ea5e9, emissive: 0x0369a1, emissiveIntensity: 0.25, roughness: 0.16, metalness: 0.12,
+    side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1
+  })));
 
-  // Animated foam/ripple rings along curve
   tRiverRipples = [];
-  const rippleMat = new THREE.MeshBasicMaterial({
-    color: 0xe0f2fe,
-    transparent: true,
-    opacity: 0.55,
-    side: THREE.DoubleSide,
-    depthWrite: false
-  });
+  const rippleMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false });
   for (let i = 0; i < 20; i++) {
     const seg = new THREE.Mesh(new THREE.RingGeometry(7, 16, 12), rippleMat.clone());
     seg.rotation.x = -Math.PI / 2;
-    const phase = i / 20;
-    const pt = curve.getPointAt(phase);
+    const phase = i / 20, pt = curve.getPointAt(phase);
     seg.position.set(pt.x, 3.2, pt.z);
     group.add(seg);
     tRiverRipples.push({ mesh: seg, phase, speed: 0.035 + (i % 3) * 0.01 });
   }
 
-  // Three.js r128-safe swimmers (fish & ducks)
   tRiverSwimmers = [];
   for (let i = 0; i < 6; i++) {
     const swimmer = new THREE.Group();
     const isDuck = i % 2 === 0;
-    const body = new THREE.Mesh(
-      new THREE.CylinderGeometry(4.5, 3.5, 15, 8),
-      new THREE.MeshStandardMaterial({ color: isDuck ? 0xfef08a : 0xf97316, roughness: 0.35 })
-    );
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(4.5, 3.5, 15, 8), new THREE.MeshStandardMaterial({ color: isDuck ? 0xfef08a : 0xf97316, roughness: 0.35 }));
     body.rotation.x = Math.PI / 2;
     swimmer.add(body);
     if (isDuck) {
-      const head = new THREE.Mesh(
-        new THREE.SphereGeometry(4.4, 8, 8),
-        new THREE.MeshStandardMaterial({ color: 0xffffff })
-      );
+      const head = new THREE.Mesh(new THREE.SphereGeometry(4.4, 8, 8), new THREE.MeshStandardMaterial({ color: 0xffffff }));
       head.position.set(0, 5, 5);
       swimmer.add(head);
     }
     group.add(swimmer);
-    tRiverSwimmers.push({
-      mesh: swimmer,
-      phase: i / 6,
-      offset: ((i % 3) - 1) * 16,
-      speed: 0.022 + (i % 2) * 0.012,
-      bobPhase: i * 1.1
-    });
+    tRiverSwimmers.push({ mesh: swimmer, phase: i / 6, offset: ((i % 3) - 1) * 16, speed: 0.022 + (i % 2) * 0.012, bobPhase: i * 1.1 });
+  }
+  return group;
+}
+
+// Sculpted perimeter: Mountains on North (-Z), West (-X), East (+X); Ocean on South (+Z)
+function buildMountainsAndOcean() {
+  const group = new THREE.Group();
+  const half = FARM_SIZE / 2;
+  const rockMat = new THREE.MeshStandardMaterial({ color: 0x57606f, roughness: 0.94, flatShading: true });
+  const ridgeMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.96, flatShading: true });
+  const snowMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.7, flatShading: true });
+
+  const addPeak = (x, z, r, h, hasSnow = true) => {
+    const m = new THREE.Mesh(new THREE.ConeGeometry(r, h, 7), rockMat);
+    m.position.set(x, h * 0.44, z);
+    m.rotation.y = (x * 0.013 + z * 0.017) % (Math.PI * 2);
+    group.add(m);
+    if (hasSnow && h > 230) {
+      const cap = new THREE.Mesh(new THREE.ConeGeometry(r * 0.34, h * 0.28, 7), snowMat);
+      cap.position.set(x, h * 0.79, z);
+      group.add(cap);
+    }
+  };
+
+  // North (-Z), West (-X), East (+X) mountain ranges
+  for (let i = -8; i <= 8; i++) {
+    const x = i * 155;
+    addPeak(x, -half - 135, 165 + (Math.abs(i) % 3) * 32, 270 + ((i * 37) % 120), true);
+    addPeak(x + 70, -half - 290, 210, 390 + ((Math.abs(i) * 53) % 140), true);
+  }
+  for (let i = -7; i <= 7; i++) {
+    const z = i * 155;
+    addPeak(-half - 135, z, 165 + (Math.abs(i) % 3) * 30, 260 + ((Math.abs(i) * 41) % 120), true);
+    addPeak(-half - 295, z - 60, 215, 380 + ((Math.abs(i) * 47) % 130), true);
+
+    addPeak(half + 135, z, 165 + (Math.abs(i) % 3) * 28, 255 + ((Math.abs(i) * 29) % 115), true);
+    addPeak(half + 295, z + 60, 210, 375 + ((Math.abs(i) * 59) % 135), true);
   }
 
+  // Foothill base berm along N/W/E edges so valley feels grounded
+  const bermN = new THREE.Mesh(new THREE.BoxGeometry(FARM_SIZE + 950, 36, 220), ridgeMat);
+  bermN.position.set(0, 14, -half - 65); group.add(bermN);
+  const bermW = new THREE.Mesh(new THREE.BoxGeometry(220, 36, FARM_SIZE + 550), ridgeMat);
+  bermW.position.set(-half - 65, 14, -60); group.add(bermW);
+  const bermE = new THREE.Mesh(new THREE.BoxGeometry(220, 36, FARM_SIZE + 550), ridgeMat);
+  bermE.position.set(half + 65, 14, -60); group.add(bermE);
+
+  // Sandy beach strip on South (+Z) edge
+  const beach = new THREE.Mesh(new THREE.BoxGeometry(FARM_SIZE + 700, 5, 190), new THREE.MeshStandardMaterial({ color: 0xe6cc98, roughness: 0.95 }));
+  beach.position.set(0, 1.5, half + 55); group.add(beach);
+
+  // Ocean on South (+Z) side
+  const oceanGeom = new THREE.PlaneGeometry(FARM_SIZE + 2600, 1800, 48, 24);
+  oceanGeom.rotateX(-Math.PI / 2);
+  const pos = oceanGeom.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const vx = pos.getX(i), vz = pos.getZ(i);
+    pos.setY(i, Math.sin(vx * 0.015 + vz * 0.02) * 3.5);
+  }
+  oceanGeom.computeVertexNormals();
+  tOceanMesh = new THREE.Mesh(oceanGeom, new THREE.MeshStandardMaterial({
+    color: 0x0369a1, emissive: 0x0c4a6e, emissiveIntensity: 0.25, roughness: 0.22, metalness: 0.2
+  }));
+  tOceanMesh.position.set(0, 1.0, half + 920);
+  group.add(tOceanMesh);
+
   return group;
+}
+
+// Detailed multi-part animals (no rectangle blocks)
+function makeAnimalRig(kind, colorHex) {
+  const root = new THREE.Group();
+  const bodyMat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.72 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 });
+  const pinkMat = new THREE.MeshStandardMaterial({ color: 0xfda4af, roughness: 0.6 });
+
+  if (kind === 'chicken') {
+    const body = new THREE.Mesh(new THREE.SphereGeometry(9, 12, 10), bodyMat);
+    body.scale.set(0.95, 0.85, 1.25); body.position.set(0, 10, 0); root.add(body);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(5.5, 10, 10), bodyMat);
+    head.position.set(0, 18, 7); root.add(head);
+    const beak = new THREE.Mesh(new THREE.ConeGeometry(2.2, 5, 6), new THREE.MeshStandardMaterial({ color: 0xf97316 }));
+    beak.rotation.x = Math.PI / 2; beak.position.set(0, 17.5, 13); root.add(beak);
+    const comb = new THREE.Mesh(new THREE.BoxGeometry(2.2, 4, 5), new THREE.MeshStandardMaterial({ color: 0xdc2626 }));
+    comb.position.set(0, 24, 7); root.add(comb);
+    const lLeg = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 7, 6), new THREE.MeshStandardMaterial({ color: 0xeab308 }));
+    lLeg.position.set(-3.5, 3.5, 0); root.add(lLeg);
+    const rLeg = lLeg.clone(); rLeg.position.x = 3.5; root.add(rLeg);
+    return { root, legs: [lLeg, rLeg], isBird: true };
+  }
+
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry ? new THREE.CapsuleGeometry(8, 14, 4, 8) : new THREE.SphereGeometry(11, 12, 10), bodyMat);
+  if (body.geometry.type === 'SphereGeometry') body.scale.set(0.95, 0.82, 1.45);
+  else body.rotation.x = Math.PI / 2;
+  body.position.set(0, 14, 0); root.add(body);
+
+  const head = new THREE.Mesh(new THREE.SphereGeometry(6.8, 12, 10), kind === 'sheep' ? darkMat : bodyMat);
+  head.position.set(0, 18, 14); root.add(head);
+  const snout = new THREE.Mesh(new THREE.BoxGeometry(6.5, 4.5, 5), kind === 'cow' ? pinkMat : darkMat);
+  snout.position.set(0, 16.5, 19); root.add(snout);
+
+  const lEar = new THREE.Mesh(new THREE.BoxGeometry(5, 2.2, 2.5), kind === 'cow' ? bodyMat : darkMat);
+  lEar.position.set(-8.5, 20, 14); root.add(lEar);
+  const rEar = lEar.clone(); rEar.position.x = 8.5; root.add(rEar);
+
+  if (kind === 'cow') {
+    const spotMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 });
+    const s1 = new THREE.Mesh(new THREE.SphereGeometry(5.5, 8, 8), spotMat); s1.scale.set(0.4, 0.9, 1.1); s1.position.set(9, 15, 2); root.add(s1);
+    const s2 = s1.clone(); s2.position.set(-9, 14, -4); root.add(s2);
+    const hornMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7 });
+    const h1 = new THREE.Mesh(new THREE.ConeGeometry(1.6, 5, 6), hornMat); h1.position.set(-4.5, 25, 14); h1.rotation.z = 0.35; root.add(h1);
+    const h2 = h1.clone(); h2.position.x = 4.5; h2.rotation.z = -0.35; root.add(h2);
+  }
+
+  const legGeo = new THREE.CylinderGeometry(2.2, 1.8, 10, 6);
+  const legs = [
+    [-6.5, 5, 8], [6.5, 5, 8], [-6.5, 5, -8], [6.5, 5, -8]
+  ].map(([lx, ly, lz]) => {
+    const leg = new THREE.Mesh(legGeo, darkMat);
+    leg.position.set(lx, ly, lz);
+    root.add(leg);
+    return leg;
+  });
+
+  const tail = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.7, 9, 6), darkMat);
+  tail.position.set(0, 15, -14); tail.rotation.x = 0.55; root.add(tail);
+
+  return { root, legs, isBird: false };
+}
+
+function makeMobRig(name, colorHex) {
+  const root = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.55 });
+  if (name === 'Slime') {
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(13, 14, 12, 0, Math.PI * 2, 0, Math.PI * 0.65), mat);
+    dome.scale.set(1.1, 0.9, 1.1); dome.position.y = 4; root.add(dome);
+    const eyeMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+    const e1 = new THREE.Mesh(new THREE.SphereGeometry(2.2, 8, 8), eyeMat); e1.position.set(-4.5, 11, 10.5); root.add(e1);
+    const e2 = e1.clone(); e2.position.x = 4.5; root.add(e2);
+    return { root, core: dome };
+  }
+  const body = new THREE.Mesh(new THREE.SphereGeometry(10, 12, 10), mat);
+  body.scale.set(0.85, 0.9, 1.55); body.position.set(0, 13, 0); root.add(body);
+  const head = new THREE.Mesh(new THREE.ConeGeometry(7.5, 13, 8), mat);
+  head.rotation.x = Math.PI / 2; head.position.set(0, 17, 16); root.add(head);
+  const earGeo = new THREE.ConeGeometry(3, 8, 6);
+  const e1 = new THREE.Mesh(earGeo, mat); e1.position.set(-4.5, 24, 13); root.add(e1);
+  const e2 = e1.clone(); e2.position.x = 4.5; root.add(e2);
+  const legGeo = new THREE.CylinderGeometry(2.1, 1.6, 10, 6);
+  for (const [lx, lz] of [[-5.5, 8], [5.5, 8], [-5.5, -8], [5.5, -8]]) {
+    const leg = new THREE.Mesh(legGeo, mat); leg.position.set(lx, 5, lz); root.add(leg);
+  }
+  return { root, core: body };
 }
 
 function loadThreeJS() {
@@ -622,12 +719,12 @@ function build3DScene() {
   tRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   tRenderer.setSize(window.innerWidth, window.innerHeight);
 
-  tScene = new THREE.Scene(); tScene.background = new THREE.Color(0x7cc6fe); tScene.fog = new THREE.FogExp2(0x7cc6fe, 0.00072);
-  tCamera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 1, 3200);
-  tAmbient = new THREE.HemisphereLight(0xdff4ff, 0x3b6e35, 0.92); tScene.add(tAmbient);
-  tSun = new THREE.DirectionalLight(0xfff4d6, 0.98); tSun.position.set(480, 760, 380); tScene.add(tSun);
+  tScene = new THREE.Scene(); tScene.background = new THREE.Color(0x7cc6fe); tScene.fog = new THREE.FogExp2(0x7cc6fe, 0.00058);
+  tCamera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 1, 4500);
+  tAmbient = new THREE.HemisphereLight(0xdff4ff, 0x3b6e35, 0.95); tScene.add(tAmbient);
+  tSun = new THREE.DirectionalLight(0xfff4d6, 1.0); tSun.position.set(480, 760, 380); tScene.add(tSun);
 
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(FARM_SIZE + 1000, FARM_SIZE + 1000), new THREE.MeshStandardMaterial({ map: makeGrassTexture(), roughness: 1 }));
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(FARM_SIZE + 260, FARM_SIZE + 260), new THREE.MeshStandardMaterial({ map: makeGrassTexture(), roughness: 1 }));
   ground.rotation.x = -Math.PI / 2; tScene.add(ground);
 
   const pathMat = new THREE.MeshStandardMaterial({ color: 0xc9a473, roughness: 0.95 });
@@ -640,6 +737,7 @@ function build3DScene() {
 
   tRiverCurve = getRiverCurve();
   tScene.add(buildCurvedRiverMesh(tRiverCurve));
+  tScene.add(buildMountainsAndOcean());
 
   const rw = (RIVER_MAX_TX - RIVER_MIN_TX + 1) * FARM_TILE * 1.75;
   const bridge = new THREE.Mesh(new THREE.BoxGeometry(rw + 28, 8, (BRIDGE_MAX_TY - BRIDGE_MIN_TY + 1) * FARM_TILE), new THREE.MeshStandardMaterial({ map: makeWoodTexture('#a66f42', '#4a2e1b') }));
@@ -672,9 +770,10 @@ function build3DScene() {
   }
 
   for (const m of FOREST_MOBS) {
-    m.mesh = new THREE.Mesh(new THREE.BoxGeometry(24, 20, 24), new THREE.MeshStandardMaterial({ color: m.color }));
-    m.mesh.position.set(m.x - WORLD_OFFSET, 10, m.y - WORLD_OFFSET);
-    tScene.add(m.mesh);
+    const rig = makeMobRig(m.name, m.color);
+    tMobRigs[m.id] = rig;
+    rig.root.position.set(m.x - WORLD_OFFSET, 0, m.y - WORLD_OFFSET);
+    tScene.add(rig.root);
   }
 
   const hlGeom = new THREE.BoxGeometry(FARM_TILE - 4, 3, FARM_TILE - 4);
@@ -695,13 +794,15 @@ function build3DScene() {
     const rig = makeAvatarRig(OUTFIT_COLORS[n.paletteIdx % OUTFIT_COLORS.length], false);
     tNpcRigs[n.id] = rig; tScene.add(rig.root);
   }
-  tAnimalMeshes = FARM_ANIMALS.map(a => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(24, 15, 16), new THREE.MeshStandardMaterial({ color: a.color }));
-    tScene.add(m); return m;
+  tAnimalRigs = FARM_ANIMALS.map(a => {
+    const rig = makeAnimalRig(a.kind, a.color);
+    tScene.add(rig.root);
+    return rig;
   });
 }
 
 function animateRiver(dt, nowSec) {
+  if (tOceanMesh) tOceanMesh.position.z = FARM_SIZE / 2 + 920 + Math.sin(nowSec * 0.8) * 8;
   if (!tRiverCurve) return;
   for (const r of tRiverRipples) {
     r.phase = (r.phase + r.speed * dt) % 1;
@@ -717,11 +818,7 @@ function animateRiver(dt, nowSec) {
     const tan = tRiverCurve.getTangentAt(sw.phase);
     const sideX = -tan.z, sideZ = tan.x;
     const sway = Math.sin(nowSec * 4.5 + sw.bobPhase) * 6;
-    sw.mesh.position.set(
-      pt.x + sideX * (sw.offset + sway),
-      4.2 + Math.sin(nowSec * 5 + sw.bobPhase) * 0.7,
-      pt.z + sideZ * (sw.offset + sway)
-    );
+    sw.mesh.position.set(pt.x + sideX * (sw.offset + sway), 4.2 + Math.sin(nowSec * 5 + sw.bobPhase) * 0.7, pt.z + sideZ * (sw.offset + sway));
     sw.mesh.rotation.y = Math.atan2(tan.x, tan.z) + Math.sin(nowSec * 6 + sw.bobPhase) * 0.14;
   }
 }
@@ -939,11 +1036,30 @@ document.getElementById('tabSent')?.addEventListener('click', () => { shopTab = 
 document.getElementById('btnCloseShop')?.addEventListener('click', () => shopOverlay?.classList.remove('open'));
 shopOverlay?.addEventListener('click', e => { if (e.target === shopOverlay) shopOverlay.classList.remove('open'); });
 
-function isRiverTile(tx, ty) { return tx >= RIVER_MIN_TX && tx <= RIVER_MAX_TX; }
-function isBridgeTile(tx, ty) { return isRiverTile(tx, ty) && ty >= BRIDGE_MIN_TY && ty <= BRIDGE_MAX_TY; }
+function isBridgeWorldPos(x, y) {
+  const bx = ((RIVER_MIN_TX + RIVER_MAX_TX + 1) / 2) * FARM_TILE + 6;
+  const by = ((BRIDGE_MIN_TY + BRIDGE_MAX_TY + 1) / 2) * FARM_TILE;
+  const halfW = ((RIVER_MAX_TX - RIVER_MIN_TX + 1) * FARM_TILE) * 1.35;
+  const halfH = ((BRIDGE_MAX_TY - BRIDGE_MIN_TY + 1) * FARM_TILE) * 0.62;
+  return Math.abs(x - bx) <= halfW && Math.abs(y - by) <= halfH;
+}
+
+function isNearCurvedRiver(x, y) {
+  if (!tRiverCurve) return false;
+  if (isBridgeWorldPos(x, y)) return false;
+  const wx = x - WORLD_OFFSET, wz = y - WORLD_OFFSET;
+  let minD2 = Infinity;
+  for (let i = 0; i <= 48; i++) {
+    const p = tRiverCurve.getPointAt(i / 48);
+    const d2 = (p.x - wx) ** 2 + (p.z - wz) ** 2;
+    if (d2 < minD2) minD2 = d2;
+  }
+  const riverHalfW = ((RIVER_MAX_TX - RIVER_MIN_TX + 1) * FARM_TILE) * 0.72;
+  return minD2 < riverHalfW * riverHalfW;
+}
+
 function isSolidVillageTile(tx, ty) {
   if (tx < 0 || ty < 0 || tx >= FARM_GRID || ty >= FARM_GRID) return true;
-  if (isRiverTile(tx, ty) && !isBridgeTile(tx, ty)) return true;
   for (const h of VILLAGE_HOUSES) if (tx >= h.tx && tx < h.tx + h.w && ty >= h.ty && ty < h.ty + h.h) return true;
   for (const s of VILLAGE_SHOPS) if (tx >= s.tx && tx < s.tx + s.w && ty >= s.ty && ty < s.ty + s.h) return true;
   if (tx >= POND_RECT.tx && tx < POND_RECT.tx + POND_RECT.w && ty >= POND_RECT.ty && ty < POND_RECT.ty + POND_RECT.h) return true;
@@ -1104,6 +1220,13 @@ function useFarmTool() {
 
 if (farmActionBtn) farmActionBtn.onclick = useFarmTool;
 
+function canMoveTo(nx, ny) {
+  if (nx < 18 || ny < 18 || nx > FARM_SIZE - 18 || ny > FARM_SIZE - 18) return false;
+  if (isSolidVillageTile(Math.floor(nx / FARM_TILE), Math.floor(ny / FARM_TILE))) return false;
+  if (isNearCurvedRiver(nx, ny)) return false;
+  return true;
+}
+
 function stepFarm(dt) {
   const now = performance.now(), nowEpoch = Date.now();
   if (farmStamina < 100) { farmStamina = Math.min(100, farmStamina + dt * 1.2); updateStaminaHUD(); }
@@ -1115,9 +1238,10 @@ function stepFarm(dt) {
   for (const m of FOREST_MOBS) {
     if (m.hp <= 0 && nowEpoch - m.deadAt > 35000) { m.hp = m.maxHp; m.x = m.hx; m.y = m.hy; }
     m.bob += dt * 4;
-    if (m.mesh) {
-      m.mesh.visible = m.hp > 0;
-      m.mesh.position.set(m.x - WORLD_OFFSET, 10 + Math.abs(Math.sin(m.bob)) * 4, m.y - WORLD_OFFSET);
+    const rig = tMobRigs[m.id];
+    if (rig) {
+      rig.root.visible = m.hp > 0;
+      rig.root.position.set(m.x - WORLD_OFFSET, Math.abs(Math.sin(m.bob)) * 4, m.y - WORLD_OFFSET);
     }
   }
   for (const a of FARM_ANIMALS) {
@@ -1132,7 +1256,7 @@ function stepFarm(dt) {
     } else {
       const step = Math.min(dist, 26 * dt);
       const nx = a.x + (dx / dist) * step, ny = a.y + (dy / dist) * step;
-      if (!isSolidVillageTile(Math.floor(nx / FARM_TILE), Math.floor(ny / FARM_TILE))) { a.x = nx; a.y = ny; }
+      if (canMoveTo(nx, ny)) { a.x = nx; a.y = ny; a.angle = Math.atan2(dx, dy); a.walk += dt * 7; }
       else { a.tx = a.hx; a.ty = a.hy; }
     }
   }
@@ -1148,9 +1272,8 @@ function stepFarm(dt) {
     }
     const step = Math.min(dist, 56 * dt);
     const nx = n.x + (dx / dist) * step, ny = n.y + (dy / dist) * step;
-    if (!isSolidVillageTile(Math.floor(nx / FARM_TILE), Math.floor(ny / FARM_TILE))) {
-      n.x = nx; n.y = ny; n.angle = Math.atan2(dy, dx); n.moving = true; n.walkPhase += dt * 9;
-    } else { n.tx = n.homeX; n.ty = n.homeY; }
+    if (canMoveTo(nx, ny)) { n.x = nx; n.y = ny; n.angle = Math.atan2(dy, dx); n.moving = true; n.walkPhase += dt * 9; }
+    else { n.tx = n.homeX; n.ty = n.homeY; }
   }
 
   if (farmJoystick.active && (farmJoystick.dx || farmJoystick.dy)) {
@@ -1167,10 +1290,10 @@ function stepFarm(dt) {
 
       farmPlayer.angle = moveAng; farmPlayer.moving = true; farmPlayer.walkPhase += dt * 11 * mag;
       const speed = 195 * mag;
-      const nx = Math.max(18, Math.min(FARM_SIZE - 18, farmPlayer.x + Math.cos(moveAng) * speed * dt));
-      const ny = Math.max(18, Math.min(FARM_SIZE - 18, farmPlayer.y + Math.sin(moveAng) * speed * dt));
-      if (!isSolidVillageTile(Math.floor(nx / FARM_TILE), Math.floor(farmPlayer.y / FARM_TILE))) farmPlayer.x = nx;
-      if (!isSolidVillageTile(Math.floor(farmPlayer.x / FARM_TILE), Math.floor(ny / FARM_TILE))) farmPlayer.y = ny;
+      const nx = farmPlayer.x + Math.cos(moveAng) * speed * dt;
+      const ny = farmPlayer.y + Math.sin(moveAng) * speed * dt;
+      if (canMoveTo(nx, farmPlayer.y)) farmPlayer.x = nx;
+      if (canMoveTo(farmPlayer.x, ny)) farmPlayer.y = ny;
     } else farmPlayer.moving = false;
   } else farmPlayer.moving = false;
 
@@ -1236,7 +1359,7 @@ window.renderFarm = () => {
   const cycle = (nowMs % 120000) / 120000, nightAmt = Math.max(0, Math.sin((cycle - 0.5) * Math.PI * 2));
   const skyColor = nightAmt > 0.35 ? 0x0f172a : 0x7cc6fe;
   tScene.background.setHex(skyColor); tScene.fog.color.setHex(skyColor);
-  tAmbient.intensity = 0.92 - nightAmt * 0.55; tSun.intensity = 0.98 - nightAmt * 0.7;
+  tAmbient.intensity = 0.95 - nightAmt * 0.55; tSun.intensity = 1.0 - nightAmt * 0.7;
 
   const p3 = to3D(farmPlayer.x, farmPlayer.y);
   tPlayerRig.root.position.set(p3.wx, 0, p3.wz);
@@ -1284,8 +1407,12 @@ window.renderFarm = () => {
     rig.leftLeg.rotation.x = nSwing; rig.rightLeg.rotation.x = -nSwing;
   }
   FARM_ANIMALS.forEach((a, i) => {
-    const a3 = to3D(a.x, a.y);
-    tAnimalMeshes[i].position.set(a3.wx, 8 + Math.abs(Math.sin(a.bob)) * 3, a3.wz);
+    const a3 = to3D(a.x, a.y), rig = tAnimalRigs[i];
+    if (!rig) return;
+    rig.root.position.set(a3.wx, Math.abs(Math.sin(a.bob)) * 2.2, a3.wz);
+    rig.root.rotation.y = a.angle || 0;
+    const lSwing = Math.sin(a.walk) * 0.45;
+    rig.legs.forEach((leg, idx) => { leg.rotation.x = idx % 2 === 0 ? lSwing : -lSwing; });
   });
   sync3DFarmTiles(nowMs);
 
